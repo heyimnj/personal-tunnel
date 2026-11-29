@@ -827,3 +827,14 @@
 "Сервер отвечает" = "The server answers";
 "Туннель" = "Tunnel";
 "%@ · адресов: %@" = "%@ · addresses: %@";
+"Скорость" = "Speed";
+"Измерить скорость" = "Measure the speed";
+"Измеряется…" = "Measuring…";
+"Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика." = "Download and upload via %@, up to 8 seconds each way; uses up to 130 MB of traffic.";
+"%@ Мбит/с" = "%@ Mbit/s";
+"%@ с" = "%@ s";
+"без VPN" = "without VPN";
+"Загрузка: %@" = "Download: %@";
+"Отдача: %@" = "Upload: %@";
+"Отменено" = "Cancelled";
+"Нет данных" = "No data";

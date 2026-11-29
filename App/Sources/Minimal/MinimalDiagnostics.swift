@@ -15,6 +15,8 @@ final class ModernDiagnosticsViewController: UIViewController {
         case checking
         case passed(figure: String, caption: String)
         case failed(String)
+        /// The speed test's figure while it runs.
+        case running(String)
     }
 
     private let scroll = UIScrollView()
@@ -28,6 +30,14 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let checkButton = UIButton(type: .system)
+    /// 3.7 beta 1 (the owner: the first of the 3.7 notes): the speed test, its own
+    /// button — it spends traffic, so it is never part of the check.
+    private var download: Probe = .idle
+    private var upload: Probe = .idle
+    private var measuring = false
+    private var speedTest: SpeedTest?
+    private let speedBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
+    private let speedButton = UIButton(type: .system)
     private weak var copyButton: UIButton?
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -35,6 +45,13 @@ final class ModernDiagnosticsViewController: UIViewController {
         // Layer colours are fixed values: the frames follow the theme here.
         copyButton?.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
         checkButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
+        speedButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Off the page, the test stops: it spends traffic.
+        if isMovingFromParent || navigationController?.isBeingDismissed == true || isBeingDismissed { speedTest?.cancel() }
     }
 
     override func viewDidLoad() {
@@ -86,9 +103,23 @@ final class ModernDiagnosticsViewController: UIViewController {
             copy.heightAnchor.constraint(equalToConstant: 50).isActive = true
             probeNote.textAlignment = .center
         }
-        for item in [checkButton, probeNote, copy] as [UIView] { content.addArrangedSubview(item) }
+        // The speed test: its two steps, its button, what it costs.
+        let speedTitle = header(L("Скорость"))
+        speedButton.addTarget(self, action: #selector(measureSpeed), for: .touchUpInside)
+        speedButton.layer.cornerRadius = 25
+        speedButton.layer.borderWidth = 1.5
+        speedButton.layer.borderColor = Theme.accent.cgColor
+        speedButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        let speedNote = UILabel(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host),
+                                font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
+        speedNote.textAlignment = .center
+        for item in [checkButton, probeNote, speedTitle, speedBody, speedButton, speedNote, copy] as [UIView] { content.addArrangedSubview(item) }
         content.setCustomSpacing(8, after: checkButton)
-        content.setCustomSpacing(12, after: probeNote)
+        content.setCustomSpacing(26, after: probeNote)
+        content.setCustomSpacing(12, after: speedTitle)
+        content.setCustomSpacing(22, after: speedBody)
+        content.setCustomSpacing(8, after: speedButton)
+        content.setCustomSpacing(18, after: speedNote)
         content.setCustomSpacing(30, after: copy)
 
         // The warnings, as the Classic page has them. PTLab 2.27 (the owner: they drew
@@ -136,20 +167,27 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     private func show() {
-        for view in body.arrangedSubviews { view.removeFromSuperview() }
+        for view in body.arrangedSubviews + speedBody.arrangedSubviews { view.removeFromSuperview() }
         showSteps()
+        probeStep(download, L("Загрузка"), into: speedBody)
+        probeStep(upload, L("Отдача"), into: speedBody)
         let title = checking ? L("Проверяется…") : L("Проверить соединение")
         checkButton.setTitle(title, for: .normal)
-        checkButton.isEnabled = !checking
+        checkButton.isEnabled = !checking && !measuring
         checkButton.titleLabel?.font = Theme.font(.body, .semibold)
         checkButton.tintColor = Theme.accent
+        speedButton.setTitle(measuring ? L("Измеряется…") : L("Измерить скорость"), for: .normal)
+        speedButton.isEnabled = !checking && !measuring
+        speedButton.titleLabel?.font = Theme.font(.body, .semibold)
+        speedButton.tintColor = Theme.accent
     }
 
     // MARK: Г · Steps
 
     private enum Mark { case ok, failed, idle, busy, warn }
 
-    private func step(_ mark: Mark, _ title: String, _ detail: String, _ figure: String?) {
+    private func step(_ mark: Mark, _ title: String, _ detail: String, _ figure: String?, into target: UIStackView? = nil) {
+        let body = target ?? self.body
         let circle = UIView()
         circle.layer.cornerRadius = 13
         circle.translatesAutoresizingMaskIntoConstraints = false
@@ -212,12 +250,13 @@ final class ModernDiagnosticsViewController: UIViewController {
         body.addArrangedSubview(line)
     }
 
-    private func probeStep(_ probe: Probe, _ title: String) {
+    private func probeStep(_ probe: Probe, _ title: String, into target: UIStackView? = nil) {
         switch probe {
-        case .idle: step(.idle, title, L("Не проверено"), nil)
-        case .checking: step(.busy, title, L("Проверяется…"), nil)
-        case let .passed(figure, caption): step(.ok, title, caption, figure)
-        case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil)
+        case .idle: step(.idle, title, L("Не проверено"), nil, into: target)
+        case .checking: step(.busy, title, L("Проверяется…"), nil, into: target)
+        case let .running(figure): step(.busy, title, L("Измеряется…"), figure, into: target)
+        case let .passed(figure, caption): step(.ok, title, caption, figure, into: target)
+        case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil, into: target)
         }
     }
 
@@ -273,6 +312,57 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
+    /// Download, then upload; each step's figure follows the last second while it runs.
+    @objc private func measureSpeed() {
+        guard !measuring, !checking else { return }
+        Haptics.tap()
+        measuring = true
+        download = .checking
+        upload = .idle
+        show()
+        let route: String
+        if App.shared.tunnel.state.value.isOn, let node = App.shared.library.activeNode {
+            let name = App.shared.library.activeSubscription.map { App.shared.store.label(of: node, in: $0).text } ?? node.name
+            route = Lf("через «%@»", name)
+        } else {
+            route = L("без VPN")
+        }
+        Task { @MainActor in
+            var passed = true
+            for direction in [SpeedTest.Direction.download, .upload] {
+                let test = SpeedTest(direction) { [weak self] mbps in
+                    guard let self, self.measuring else { return }
+                    self.set(direction, .running(Lf("%@ Мбит/с", SpeedMeter.format(mbps))))
+                    self.show()
+                }
+                self.speedTest = test
+                self.set(direction, .checking)
+                self.show()
+                do {
+                    let result = try await test.run()
+                    let caption = Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route
+                    self.set(direction, .passed(figure: Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)), caption: caption))
+                } catch {
+                    passed = false
+                    self.set(direction, .failed((error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))
+                }
+                self.show()
+                if self.viewIfLoaded?.window == nil { break }
+            }
+            self.speedTest = nil
+            self.measuring = false
+            Haptics.result(passed)
+            self.show()
+        }
+    }
+
+    private func set(_ direction: SpeedTest.Direction, _ probe: Probe) {
+        switch direction {
+        case .download: download = probe
+        case .upload: upload = probe
+        }
+    }
+
     private enum Resolved {
         case success(Int, Int)
         case failure(String)
@@ -317,6 +407,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case .checking: return L("Проверяется…")
         case let .passed(figure, caption): return figure + " · " + caption
         case let .failed(reason): return Lf("Не отвечает: %@", reason)
+        case let .running(figure): return figure
         }
     }
 
@@ -326,6 +417,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             "\(TunnelController.appName) \(AboutViewController.version)",
             App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
             Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)),
+            Lf("Загрузка: %@", Self.text(download)), Lf("Отдача: %@", Self.text(upload)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
             MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)).map { $0.line } ?? "",

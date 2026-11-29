@@ -16,6 +16,18 @@ final class DiagnosticsViewController: UIViewController {
     private var proxyPassed = false
     private var internetPassed = false
     private var checking = false
+    /// 3.7 beta 1: the speed test, as on the Modern page.
+    private let speed = UILabel(font: Theme.font(20, .semibold), lines: 0)
+    private let speedDetail = UILabel(font: Theme.font(14), color: .secondaryLabel, lines: 0)
+    private var downloadResult = L("Не проверено")
+    private var uploadResult = L("Не проверено")
+    private var measuring = false
+    private var speedTest: SpeedTest?
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isMovingFromParent || navigationController?.isBeingDismissed == true || isBeingDismissed { speedTest?.cancel() }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -42,6 +54,9 @@ final class DiagnosticsViewController: UIViewController {
             note(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются.")),
             action(L("Проверить соединение"), #selector(check)),
             note(L("Проверка обращается к www.gstatic.com/generate_204: через выбранный outbound и через системный маршрут; таймаут до 8 секунд.")),
+            speed, speedDetail,
+            action(L("Измерить скорость"), #selector(measureSpeed)),
+            note(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host)),
             // 3.5.25 (the owner): no «Открыть журнал службы» — the log opens this page,
             // and the two led into each other without end.
             action(L("Скопировать отчёт"), #selector(copyReport)),
@@ -51,6 +66,7 @@ final class DiagnosticsViewController: UIViewController {
         stack.setCustomSpacing(4, after: stack.arrangedSubviews[0])
         stack.setCustomSpacing(4, after: proxy)
         stack.setCustomSpacing(4, after: internet)
+        stack.setCustomSpacing(4, after: speed)
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -68,6 +84,8 @@ final class DiagnosticsViewController: UIViewController {
         proxyDetail.text = proxyResult
         internet.text = L("Интернет · системный маршрут: ") + (internetPassed ? L("проверено") : internetResult)
         internetDetail.text = internetResult
+        speed.text = L("Скорость")
+        speedDetail.text = Lf("Загрузка: %@", downloadResult) + "\n" + Lf("Отдача: %@", uploadResult)
         // The extension's last memory sample: kept in the group even when the log is not.
         if let sample = MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)) {
             let time = DateFormatter.localizedString(from: sample.date, dateStyle: .short, timeStyle: .medium)
@@ -113,6 +131,43 @@ final class DiagnosticsViewController: UIViewController {
         }
     }
 
+    @objc private func measureSpeed() {
+        guard !measuring else { return }
+        measuring = true
+        downloadResult = L("Измеряется…")
+        uploadResult = L("Не проверено")
+        show()
+        let route: String
+        if App.shared.tunnel.state.value.isOn, let node = App.shared.library.activeNode {
+            route = Lf("через «%@»", node.name)
+        } else {
+            route = L("без VPN")
+        }
+        Task { @MainActor in
+            for direction in [SpeedTest.Direction.download, .upload] {
+                func set(_ text: String) {
+                    if direction == .download { self.downloadResult = text } else { self.uploadResult = text }
+                    self.show()
+                }
+                let test = SpeedTest(direction) { [weak self] mbps in
+                    guard self?.measuring == true else { return }
+                    set(L("Измеряется…") + " " + Lf("%@ Мбит/с", SpeedMeter.format(mbps)))
+                }
+                self.speedTest = test
+                set(L("Измеряется…"))
+                do {
+                    let result = try await test.run()
+                    set(Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)) + " · " + Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route)
+                } catch {
+                    set(Lf("Не отвечает: %@", (error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))
+                }
+                if self.viewIfLoaded?.window == nil { break }
+            }
+            self.speedTest = nil
+            self.measuring = false
+        }
+    }
+
     @objc private func openLog() {
         navigationController?.pushViewController(ServiceLogViewController(), animated: true)
     }
@@ -121,6 +176,7 @@ final class DiagnosticsViewController: UIViewController {
         let library = App.shared.library
         let report = [
             "\(TunnelController.appName) \(AboutViewController.version)", tunnel.text ?? "", Lf("Прокси: %@", "\(proxyResult)"), Lf("Интернет: %@", "\(internetResult)"),
+            Lf("Загрузка: %@", downloadResult), Lf("Отдача: %@", uploadResult),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore, memory.text ?? "",
         ].joined(separator: "\n")
