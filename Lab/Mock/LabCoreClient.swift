@@ -32,6 +32,7 @@ final class CoreClient {
     /// often: every 10 s), so «Трафик по времени» fills from the first minutes.
     private var timeline = TrafficTimeline()
     private var ticks = 0
+    private var memoryPeak: Double = 0
 
     static func setUp(paths _: SharedPaths) {}
 
@@ -140,6 +141,10 @@ final class CoreClient {
         history.value = next
         ticks += 1
         if ticks % 10 == 0 {
+            // 2.27: the extension's memory, as the extension notes it (the diagnostics read it).
+            let used = Double(value.memory) / 1_048_576 * 0.8
+            memoryPeak = max(memoryPeak, used)
+            AppGroup.defaults.set(MemorySample(used: used, peak: memoryPeak, available: max(0, 50 - used)).encoded(), forKey: SharedKey.tunnelMemory)
             timeline.append(.init(time: Int64(Date().timeIntervalSince1970), up: totals.up, down: totals.down))
             AppGroup.defaults.set(timeline.encoded, forKey: SharedKey.trafficTimeline)
         }

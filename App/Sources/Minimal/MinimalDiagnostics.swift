@@ -86,15 +86,20 @@ final class ModernDiagnosticsViewController: UIViewController {
         switch style {
         case .summary:
             copy.titleLabel?.font = Theme.font(.body)
-            copy.tintColor = Theme.accent
+            copy.tintColor = .secondaryLabel
             copy.contentHorizontalAlignment = .leading
         case .steps:
             checkButton.layer.cornerRadius = 25
             checkButton.layer.borderWidth = 1.5
             checkButton.layer.borderColor = Theme.accent.cgColor
             checkButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
-            copy.titleLabel?.font = Theme.font(.subheadline)
+            // PTLab 2.27 (the owner): an outline as the check's, grey.
+            copy.titleLabel?.font = Theme.font(.body, .semibold)
             copy.tintColor = .secondaryLabel
+            copy.layer.cornerRadius = 25
+            copy.layer.borderWidth = 1.5
+            copy.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+            copy.heightAnchor.constraint(equalToConstant: 50).isActive = true
             probeNote.textAlignment = .center
         }
         for item in [checkButton, probeNote, copy] as [UIView] { content.addArrangedSubview(item) }
@@ -102,23 +107,44 @@ final class ModernDiagnosticsViewController: UIViewController {
         content.setCustomSpacing(style == .summary ? 14 : 12, after: probeNote)
         content.setCustomSpacing(30, after: copy)
 
-        // The warnings, as the Classic page has them.
-        let hintsTitle = header(L("Если не подключается"))
-        content.addArrangedSubview(hintsTitle)
-        content.setCustomSpacing(10, after: hintsTitle)
+        // The warnings, as the Classic page has them. PTLab 2.27 (the owner: they drew
+        // too much attention): the hints fold into one quiet line that opens them.
+        let hints = UIStackView(.vertical, spacing: 10, alignment: .fill, [])
         for (tag, text) in [
             ("REALITY", L("SNI, ключ, short ID, время и ограничения версии Xray на сервере. Журнал показывает конкретную причину отказа.")),
             ("TLS", L("Сертификат, SNI и доступность маскировочного сайта.")),
             ("DNS", L("Резолвер и маршрут к нему.")),
             (L("Транспорт"), L("Соответствие TCP/WS/gRPC и пути серверу.")),
         ] {
-            let row = hint(tag, text)
-            content.addArrangedSubview(row)
-            content.setCustomSpacing(10, after: row)
+            hints.addArrangedSubview(hint(tag, text))
         }
+        hints.isHidden = true
+        hints.alpha = 0
+        let fold = UIButton(type: .system)
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = AttributedString(L("Если не подключается"), attributes: AttributeContainer([.font: Theme.font(.footnote, .medium)]))
+        config.image = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.caption2, .semibold)))
+        config.imagePlacement = .trailing
+        config.imagePadding = 6
+        config.contentInsets = .zero
+        config.baseForegroundColor = .secondaryLabel
+        fold.configuration = config
+        fold.contentHorizontalAlignment = .leading
+        fold.addAction(UIAction { [weak self, weak fold] _ in
+            let open = hints.isHidden
+            UIView.animate(withDuration: 0.25) {
+                hints.isHidden = !open
+                hints.alpha = open ? 1 : 0
+                fold?.imageView?.transform = open ? CGAffineTransform(rotationAngle: .pi / 2) : .identity
+                self?.content.layoutIfNeeded()
+            }
+        }, for: .touchUpInside)
+        content.addArrangedSubview(fold)
+        content.setCustomSpacing(12, after: fold)
+        content.addArrangedSubview(hints)
+        content.setCustomSpacing(18, after: hints)
         let warning = UILabel(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются."),
-                              font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-        if let last = content.arrangedSubviews.last { content.setCustomSpacing(20, after: last) }
+                              font: Theme.font(.caption2), color: .tertiaryLabel, lines: 0)
         content.addArrangedSubview(warning)
 
         App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
@@ -136,7 +162,7 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     private func hint(_ tag: String, _ text: String) -> UIView {
-        let body = UILabel(text, font: Theme.font(.footnote), color: style == .summary ? .label : .secondaryLabel, lines: 0)
+        let body = UILabel(text, font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
         switch style {
         case .summary:
             let key = UILabel(font: Theme.font(11, .semibold), color: .secondaryLabel)
@@ -144,7 +170,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             key.widthAnchor.constraint(equalToConstant: 96).isActive = true
             return UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [key, body])
         case .steps:
-            let key = UILabel(tag, font: Theme.font(.footnote, .semibold))
+            let key = UILabel(tag, font: Theme.font(.caption1, .semibold), color: .secondaryLabel)
             return UIStackView(.vertical, spacing: 2, alignment: .fill, [key, body])
         }
     }
@@ -276,6 +302,9 @@ final class ModernDiagnosticsViewController: UIViewController {
             NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: circle.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
         }
         let column = UIStackView(.vertical, spacing: 0, alignment: .center, [circle, UIView()])
+        // PTLab 2.27 (the owner: the marks stood crooked): the mark's column is its width.
+        column.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        column.setContentHuggingPriority(.required, for: .horizontal)
         var failed = false
         if case .failed = mark { failed = true }
         let text = UIStackView(.vertical, spacing: 2, alignment: .fill, [
