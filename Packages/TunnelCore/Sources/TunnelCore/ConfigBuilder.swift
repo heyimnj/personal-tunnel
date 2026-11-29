@@ -48,8 +48,38 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or
     /// past it, before the built-in bypasses.
     public var rules: [RoutingRule] = []
+    /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
+    /// unless its subscription already says how (`TLSFragment.apply`).
+    public var tlsFragment = TLSFragment.off
 
     public init() {}
+}
+
+/// 3.7 beta 4 (the owner): «Фрагментация TLS» for any server. Before, only a server
+/// whose subscription asked for it (Xray `fragment`) had it. The core splits the
+/// TLS ClientHello so DPI that reads the server name from one packet misses it:
+/// `records` — into several TLS records (`record_fragment`: costs nothing);
+/// `full` — into several TLS records and TCP segments (`fragment` too: a slower
+/// handshake, harder to read).
+public enum TLSFragment: String, Codable, CaseIterable, Sendable {
+    case off, records, full
+
+    /// QUIC-based protocols: their TLS is inside QUIC, there is nothing to split.
+    static let quicTypes: Set<String> = ["hysteria", "hysteria2", "tuic"]
+
+    /// The outbound with the split, when it sends TLS over TCP and its own settings
+    /// say nothing about it; otherwise as it was.
+    public func apply(to object: JSONValue) -> JSONValue {
+        guard self != .off, var fields = object.objectValue, var tls = fields["tls"]?.objectValue,
+              tls["enabled"]?.boolValue == true,
+              let type = fields["type"]?.stringValue?.lowercased(), !Self.quicTypes.contains(type),
+              fields["transport"]?["type"]?.stringValue?.lowercased() != "quic",
+              tls["fragment"] == nil, tls["record_fragment"] == nil else { return object }
+        tls["record_fragment"] = true
+        if self == .full { tls["fragment"] = true }
+        fields["tls"] = .object(tls)
+        return .object(fields)
+    }
 }
 
 public enum AdBlockLevel: String, Codable, CaseIterable, Sendable {
@@ -198,6 +228,7 @@ public enum ConfigBuilder {
         var mtus: [Int] = []
 
         func add(_ object: JSONValue) throws {
+            let object = options.tlsFragment.apply(to: object)
             guard let tag = object["tag"]?.stringValue, !tag.isEmpty, let type = object["type"]?.stringValue else {
                 throw ImportError(CoreText.t("У сервера нет тега или типа: конфигурация повреждена."))
             }

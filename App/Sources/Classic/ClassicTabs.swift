@@ -512,6 +512,12 @@ final class ClassicSettingsViewController: ClassicPage {
             Classic.body(L("VPN включается сам при подключении к Wi-Fi не из «Моих сетей». В своих сетях и по сотовой связи сам не включается. Выключили VPN кнопкой в неизвестной сети — в ней он не включится сам, пока вы снова не включите его."), 12, .regular, .secondaryLabel, lines: 0),
             toggle(L("Kill switch"), Prefs.killSwitch) { Prefs.killSwitch = $0; App.shared.tunnel.applySettings() },
             Classic.body(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения."), 12, .regular, .secondaryLabel, lines: 0),
+            // 3.7 beta 4: TLS fragmentation for any server.
+            menu(L("Фрагментация TLS"), Prefs.tlsFragmentOptions, Prefs.tlsFragment.rawValue) {
+                Prefs.tlsFragment = TLSFragment(rawValue: $0) ?? .off
+                App.shared.networkSettingsChanged()
+            },
+            Classic.body(Prefs.tlsFragmentNote, 12, .regular, .secondaryLabel, lines: 0),
         ], spacing: 14))
         content.addArrangedSubview(section(L("МАРШРУТИЗАЦИЯ"), [
             link(L("Блокировка рекламы")) { AdBlockViewController() },

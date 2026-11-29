@@ -387,8 +387,21 @@ enum Prefs {
         options.autoSelect = autoSelect
         options.directResolvers = DirectResolvers.addresses(directResolvers)
         options.rules = routingRules
+        options.tlsFragment = tlsFragment
         return options
     }
+
+    /// 3.7 beta 4: «Фрагментация TLS» for every server whose subscription says nothing of it.
+    static var tlsFragment: TLSFragment {
+        get { defaults.string(forKey: "pt.tlsFragment").flatMap(TLSFragment.init(rawValue:)) ?? .off }
+        set { defaults.set(newValue.rawValue, forKey: "pt.tlsFragment") }
+    }
+
+    static var tlsFragmentOptions: [(value: String, title: String)] {
+        [(TLSFragment.off.rawValue, L("Выключена")), (TLSFragment.records.rawValue, L("Записи TLS")), (TLSFragment.full.rawValue, L("Записи и пакеты"))]
+    }
+
+    static var tlsFragmentNote: String { L("Делит начало TLS-соединения с сервером на части, чтобы блокировка по имени сайта его не узнала. «Записи TLS» почти ничего не стоит; «Записи и пакеты» сильнее, но соединение устанавливается медленнее. Для серверов, где подписка уже задала фрагментацию, и для Hysteria, TUIC и QUIC не действует. Включайте, если серверы перестали подключаться.") }
 
     /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or past it.
     static var routingRules: [RoutingRule] {

@@ -33,17 +33,15 @@ final class MinimalSettingsViewController: FormViewController {
             FormSection([
                 .link(symbol: "folder", title: L("Управление подписками")) { [weak self] in self?.push(SubscriptionsViewController()) },
             ]),
-            // 3.7 beta 3 (the owner): «Правила» under «Подключение»; «Резервные копии»
-            // with «Журнал службы»; «Конфиденциальность» with «О приложении».
+            // 3.7 beta 4 (the owner): «Подключение» and «Правила» together; «Резервные
+            // копии», «Журнал службы», «Конфиденциальность» and «О приложении» together.
             FormSection(security + [
                 .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController(.connection)) },
                 .link(symbol: "arrow.triangle.branch", title: L("Правила")) { [weak self] in self?.push(RulesViewController()) },
             ]),
-            FormSection([
+            FormSection(footer: AboutViewController.version, [
                 .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
                 .link(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
-            ]),
-            FormSection(footer: AboutViewController.version, [
                 .link(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
                 .link(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
             ]),
@@ -247,6 +245,12 @@ final class NetworkSettingsViewController: FormViewController {
                 .link(symbol: nil, title: L("Мои сети")) { [weak self] in self?.navigationController?.pushViewController(TrustedNetworksViewController(), animated: true) },
                 .toggle(title: L("Kill switch"), get: { Prefs.killSwitch }, set: { Prefs.killSwitch = $0; App.shared.tunnel.applySettings() }),
                 .note(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения.")),
+            ]),
+            // 3.7 beta 4: TLS fragmentation for any server.
+            FormSection(L("Фрагментация TLS"), [
+                .picker(title: L("Фрагментация"), options: Prefs.tlsFragmentOptions, get: { Prefs.tlsFragment.rawValue },
+                        set: { Prefs.tlsFragment = TLSFragment(rawValue: $0) ?? .off; App.shared.networkSettingsChanged() }),
+                .note(Prefs.tlsFragmentNote),
             ]),
         ] + routingSections() + pingSections()
         }

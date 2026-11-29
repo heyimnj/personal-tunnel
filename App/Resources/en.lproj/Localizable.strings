@@ -853,3 +853,9 @@
 "Всегда через VPN, даже если сайт в списке обхода российских сайтов." = "Always through the VPN, even if the site is in the Russian sites bypass list.";
 "Мимо VPN, с вашим настоящим IP. Реклама блокируется и здесь." = "Past the VPN, with your real IP. Ads are blocked here too.";
 "Свои правила важнее встроенных. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения." = "Your rules come before the built-in ones. Of two rules the more precise one applies: music.yandex.ru over yandex.ru. Changes apply at once, without reconnecting.";
+"Фрагментация TLS" = "TLS fragmentation";
+"Фрагментация" = "Fragmentation";
+"Выключена" = "Off";
+"Записи TLS" = "TLS records";
+"Записи и пакеты" = "Records and packets";
+"Делит начало TLS-соединения с сервером на части, чтобы блокировка по имени сайта его не узнала. «Записи TLS» почти ничего не стоит; «Записи и пакеты» сильнее, но соединение устанавливается медленнее. Для серверов, где подписка уже задала фрагментацию, и для Hysteria, TUIC и QUIC не действует. Включайте, если серверы перестали подключаться." = "Splits the start of the TLS connection to the server into parts, so blocking by the site's name does not recognise it. «TLS records» costs almost nothing; «Records and packets» is stronger, but connections take longer to set up. Does not apply to servers whose subscription already sets fragmentation, nor to Hysteria, TUIC and QUIC. Turn it on if servers stopped connecting.";

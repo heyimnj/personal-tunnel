@@ -85,3 +85,45 @@ final class RoutingRulesTests: XCTestCase {
         XCTAssertFalse((plain.at("route", "rules")?.arrayValue ?? []).contains { $0["domain_suffix"] != nil })
     }
 }
+
+final class TLSFragmentTests: XCTestCase {
+    private let vless: JSONValue = ["type": "vless", "tag": "a", "server": "example.com", "server_port": 443,
+                                    "tls": ["enabled": true, "server_name": "example.com"]]
+
+    func testModes() {
+        XCTAssertEqual(TLSFragment.off.apply(to: vless), vless)
+        XCTAssertEqual(TLSFragment.records.apply(to: vless)["tls"]?["record_fragment"], true)
+        XCTAssertNil(TLSFragment.records.apply(to: vless)["tls"]?["fragment"])
+        XCTAssertEqual(TLSFragment.full.apply(to: vless)["tls"]?["fragment"], true)
+        XCTAssertEqual(TLSFragment.full.apply(to: vless)["tls"]?["record_fragment"], true)
+    }
+
+    /// What the subscription said stands; QUIC and plain servers are left alone.
+    func testLeftAlone() {
+        let own: JSONValue = ["type": "trojan", "tag": "b", "tls": ["enabled": true, "fragment": false]]
+        XCTAssertEqual(TLSFragment.full.apply(to: own), own)
+        let hy2: JSONValue = ["type": "hysteria2", "tag": "c", "tls": ["enabled": true]]
+        XCTAssertEqual(TLSFragment.full.apply(to: hy2), hy2)
+        let quic: JSONValue = ["type": "vmess", "tag": "d", "tls": ["enabled": true], "transport": ["type": "quic"]]
+        XCTAssertEqual(TLSFragment.full.apply(to: quic), quic)
+        let plain: JSONValue = ["type": "shadowsocks", "tag": "e", "method": "aes-128-gcm"]
+        XCTAssertEqual(TLSFragment.full.apply(to: plain), plain)
+        let off: JSONValue = ["type": "vless", "tag": "f", "tls": ["enabled": false]]
+        XCTAssertEqual(TLSFragment.full.apply(to: off), off)
+    }
+
+    /// In the tunnel and in the app's tests alike.
+    func testInTheConfiguration() throws {
+        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
+        let subscription = Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
+        var options = TunnelOptions()
+        options.tlsFragment = .records
+        for config in [try ConfigBuilder.build(subscription: subscription, selected: nil, options: options),
+                       try ConfigBuilder.probe(subscription: subscription, options: options)] {
+            let withTLS = (config["outbounds"]?.arrayValue ?? []).filter { $0["tls"]?["enabled"] == true && $0["type"] != "hysteria2" && $0["type"] != "tuic" }
+            for outbound in withTLS where outbound["transport"]?["type"] != "quic" {
+                XCTAssertNotNil(outbound["tls"]?["record_fragment"] ?? outbound["tls"]?["fragment"], "\(outbound)")
+            }
+        }
+    }
+}

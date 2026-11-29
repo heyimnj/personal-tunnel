@@ -158,6 +158,13 @@ try write("legacy-1x-subscription", carried)
 try write("legacy-1x-auto-select", carried) { $0.autoSelect = true }
 try write("ad-block-extended", try samples[0].1.map(ShareLink.parse)) { $0.adBlockLevel = .extended }
 try write("ad-block-basic", try samples[0].1.map(ShareLink.parse)) { $0.adBlockLevel = .basic }
+// 3.7 beta 3–4: the owner's rules and TLS fragmentation for every server.
+try write("rules-and-tls-fragment", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { options in
+    options.rules = [RoutingRule("ozon.ru", .proxy), RoutingRule("music.yandex.ru", .proxy), RoutingRule("yandex.ru", .direct),
+                     RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct), RoutingRule("2001:db8::/32", .proxy)]
+    options.tlsFragment = .full
+}
+try write("tls-fragment-records", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { $0.tlsFragment = .records }
 // 3.5.17: a WebSocket path with its own query (a relay's token), to a local
 // server — `scripts/e2e-local.sh` runs real traffic through it.
 try write("e2e-local-ws-query", [try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:30443?security=none&type=ws&host=relay.example&path=%2Frelay%3Ftoken%3Dabc%26pool%3Dde#Local WS")])
