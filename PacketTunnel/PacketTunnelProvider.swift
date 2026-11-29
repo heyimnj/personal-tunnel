@@ -51,6 +51,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// 3.5.23: the session's traffic over time, noted on the memory timer and
     /// stored with the memory sample (no wake-up or write of its own).
     private var traffic = TrafficTimeline()
+    /// 3.6.21: what the session's earlier core instances counted (see `TrafficCarry`).
+    private var carry = TrafficCarry(started: 0)
 
     // MARK: Lifecycle
 
@@ -67,6 +69,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // 3.3 beta 4: an extension of an older build ended by installing a newer
             // one is not a crash.
             defaults.set(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String, forKey: SharedKey.tunnelStartedBuild)
+            // 3.6.21: a new session counts from zero.
+            self.carry = TrafficCarry(started: Int64(Date().timeIntervalSince1970))
+            defaults.set(self.carry.encoded, forKey: SharedKey.trafficCarry)
             do {
                 try self.start(options: options)
                 defaults.removeObject(forKey: SharedKey.lastTunnelError)
@@ -262,6 +267,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func startService(_ document: JSONValue) throws {
         guard let commandServer else { throw TunnelError("Командный сервер не запущен.") }
+        carryTraffic()
         let rules = Bundle.main.resourceURL?.appendingPathComponent("Rules", isDirectory: true).path ?? ""
         // 3.1.7: the kill switch («include all networks») takes gVisor; sing-tun
         // refuses the `mixed` stack with it and the tunnel stopped at once.
@@ -510,7 +516,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func noteTraffic() {
         guard let total = commandServer?.trafficTotal() else { return }
-        traffic.append(.init(time: Int64(Date().timeIntervalSince1970), up: total.uplink, down: total.downlink))
+        traffic.append(.init(time: Int64(Date().timeIntervalSince1970), up: carry.up + total.uplink, down: carry.down + total.downlink))
+    }
+
+    /// 3.6.21 (the owner: analytics «started again» after 19 hours): before a new
+    /// core instance replaces the running one, its counters are kept — the new
+    /// one counts from zero. Stored for the app before the reload, so it is there
+    /// when the new instance's first status comes.
+    private func carryTraffic() {
+        guard let total = commandServer?.trafficTotal(), total.uplink > 0 || total.downlink > 0 else { return }
+        noteTraffic()
+        carry = carry.adding(up: total.uplink, down: total.downlink)
+        AppGroup.defaults.set(carry.encoded, forKey: SharedKey.trafficCarry)
     }
 
     /// Close to the limit: the core returns what it can to the system at once,

@@ -485,6 +485,9 @@ struct LatencyProgress: Equatable {
 final class LatencyService {
     /// Key: `subscriptionID:tag`.
     private(set) var results: [String: LatencyEntry] = [:]
+    /// 3.6.21 (the owner: analytics showed «timeout» instead of the delay): the
+    /// last answer of each server, kept when a later test fails.
+    private var lastDelays: [String: LatencyEntry] = [:]
     /// Keys changed by the last batch.
     let changed = Observable<Set<String>>([])
     let progress = Observable(LatencyProgress())
@@ -507,6 +510,9 @@ final class LatencyService {
     }
 
     func entry(_ subscription: Int64, _ tag: String) -> LatencyEntry? { results[LatencyService.key(subscription, tag)] }
+
+    /// The server's last delay that came back, whatever came after it.
+    func lastDelay(_ subscription: Int64, _ tag: String) -> LatencyEntry? { lastDelays[LatencyService.key(subscription, tag)] }
 
     func isTesting(_ subscription: Int64, _ tag: String) -> Bool { testing.contains(LatencyService.key(subscription, tag)) }
 
@@ -680,7 +686,9 @@ final class LatencyService {
                         let key = subscription.map { LatencyService.key($0, tag) } ?? tag
                         self.results[key] = LatencyEntry(result: result, date: Date())
                         switch result {
-                        case .delay: self.answered += 1
+                        case .delay:
+                            self.answered += 1
+                            self.lastDelays[key] = self.results[key]
                         case let .failed(reason): self.tally[reason, default: 0] += 1
                         }
                         self.testing.remove(key)
@@ -770,6 +778,7 @@ final class LatencyService {
         cancel()
         let keys = Set(results.keys)
         results = [:]
+        lastDelays = [:]
         FailureNotes.shared.clearAll()
         if !keys.isEmpty { changed.value = keys }
     }

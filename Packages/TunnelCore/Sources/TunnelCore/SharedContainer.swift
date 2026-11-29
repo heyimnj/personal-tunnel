@@ -126,6 +126,9 @@ public enum SharedKey {
     /// 3.6.8: the last session's totals (`SessionSummary`, 32 bytes), written when
     /// the tunnel stops; analytics shows it while the VPN is off.
     public static let lastSession = "pt.tunnel.lastSession"
+    /// 3.6.21: what the session's earlier core instances counted (`TrafficCarry`,
+    /// 32 bytes), written by the extension before each reload of the core.
+    public static let trafficCarry = "pt.tunnel.trafficCarry"
 }
 
 /// Start options and messages the app sends to the packet tunnel.

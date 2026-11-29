@@ -1462,7 +1462,16 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         if let subscription = library.activeSubscription, let node = library.activeNode {
             testing = App.shared.latency.isTesting(subscription.id, node.id)
             let name = App.shared.store.label(of: node, in: subscription).text
-            if let entry = App.shared.latency.entry(subscription.id, node.id) {
+            var caption = Lf("%@ до «%@»", kind, name)
+            // 3.6.21 (the owner): the connection's last delay stays shown when a
+            // later test fails; the failure is said under it.
+            var entry = App.shared.latency.entry(subscription.id, node.id)
+            if case let .failed(reason)? = entry?.result, let since = App.shared.tunnel.connectedSince.value,
+               let last = App.shared.latency.lastDelay(subscription.id, node.id), last.date >= since {
+                entry = last
+                caption += "\n" + Lf("последняя проверка: %@", reason.title)
+            }
+            if let entry {
                 switch entry.result {
                 case let .delay(value):
                     delayValue.text = "\(value) ms"
@@ -1478,7 +1487,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 delayValue.textColor = .label
                 delayGauge.value = nil
             }
-            delayCaption.text = testing ? L("Проверка") + "…" : Lf("%@ до «%@»", kind, name)
+            delayCaption.text = testing ? L("Проверка") + "…" : caption
         } else {
             delayValue.text = "—"
             delayValue.textColor = .label

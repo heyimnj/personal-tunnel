@@ -131,6 +131,11 @@ final class CoreClient {
     /// Owned by `parse`: the routes at the last «Сбросить статистику» (3.5.27).
     private var routesBase: [String: Int64] = [:]
     private var counted: [String: Int64] = [:]
+    /// Owned by `parse` (3.6.21): the routes of the session's earlier core
+    /// instances, and the carry (`TrafficCarry`) they belong to. A reload of the
+    /// core starts its connections again; what they moved stays in the session.
+    private var routesCarried: [String: Int64] = [:]
+    private var routesCarry: (started: Int64, generation: Int64) = (0, 0)
 
     static func setUp(paths: SharedPaths) {
         let options = LibboxSetupOptions()
@@ -168,15 +173,54 @@ final class CoreClient {
         disconnect()
         status.value = nil
         connections.value = CoreConnections()
-        parse.async { self.store = nil; self.sessionRoutes = [:]; self.routesBase = [:]; self.counted = [:]; self.routeOf = [:] }
+        parse.async { self.store = nil; self.forgetRoutes() }
+    }
+
+    /// On `parse`: a new session — none of the routes counted so far are its.
+    private func forgetRoutes() {
+        sessionRoutes = [:]
+        routesBase = [:]
+        counted = [:]
+        routeOf = [:]
+        routesCarried = [:]
+        routesCarry = (0, 0)
+    }
+
+    /// What the session's earlier core instances counted, as the extension stored it.
+    private static func storedCarry() -> TrafficCarry? {
+        AppGroup.defaults.data(forKey: SharedKey.trafficCarry).flatMap(TrafficCarry.init(encoded:))
+    }
+
+    /// On `parse` (3.6.21): a new core instance in the same session moves the
+    /// routes counted so far aside, its connections count from zero; a new
+    /// session forgets them.
+    private func followCarry() {
+        guard let carry = Self.storedCarry() else { return }
+        if carry.started != routesCarry.started {
+            if routesCarry.started != 0 { forgetRoutes() }
+        } else if carry.generation != routesCarry.generation {
+            for (route, value) in sessionRoutes { routesCarried[route, default: 0] += value }
+            sessionRoutes = [:]
+            counted = [:]
+            routeOf = [:]
+        }
+        routesCarry = (carry.started, carry.generation)
+    }
+
+    /// On `parse`: the session's routes, the earlier instances' with the running one's.
+    private var allRoutes: [String: Int64] {
+        sessionRoutes.merging(routesCarried, uniquingKeysWith: +)
     }
 
     /// The core's totals at the last «Сбросить статистику» (3.1.6): the core keeps
     /// counting from the tunnel's start, so the cards show what came after it.
     private var totalsBase: (up: Int64, down: Int64) = (0, 0)
-    /// The core's own totals, as they last came.
+    /// The session's totals, as they last came: the core's own counters plus what
+    /// its earlier instances counted (3.6.21, `TrafficCarry`).
     private var rawTotals: (up: Int64, down: Int64) = (0, 0)
-    /// 3.5.23: the core's own running totals (not after «Сбросить статистику»), the
+    /// The session the reset base belongs to (`TrafficCarry.started`).
+    private var totalsSession: Int64 = 0
+    /// 3.5.23: the session's running totals (not after «Сбросить статистику»), the
     /// same counters the extension's timeline notes.
     var coreTotals: (up: Int64, down: Int64) { rawTotals }
 
@@ -190,7 +234,7 @@ final class CoreClient {
         history.value = TrafficHistory()
         samples.value = CoreSamples()
         connections.value = CoreConnections()
-        parse.async { self.routesBase = self.sessionRoutes }
+        parse.async { self.routesBase = self.allRoutes }
     }
 
     /// A line from the app itself; the core's own lines arrive over the socket.
@@ -302,10 +346,22 @@ final class CoreClient {
 
     fileprivate func apply(_ value: CoreStatus) {
         var value = value
+        // 3.6.21: a reload of the core starts its counters from zero within the
+        // session; the extension keeps what the earlier instances counted.
+        let carry = Self.storedCarry()
+        if let carry {
+            value.uplinkTotal += carry.up
+            value.downlinkTotal += carry.down
+        }
         // A new tunnel starts its count again from zero; so does the base.
-        if value.uplinkTotal < totalsBase.up || value.downlinkTotal < totalsBase.down { totalsBase = (0, 0) }
-        // …and the routes of the last one go with it (3.5.14).
-        if value.uplinkTotal < rawTotals.up || value.downlinkTotal < rawTotals.down { parse.async { self.sessionRoutes = [:]; self.routesBase = [:]; self.counted = [:]; self.routeOf = [:] } }
+        if let carry, carry.started != 0 {
+            if carry.started != totalsSession { totalsBase = (0, 0); totalsSession = carry.started }
+        } else if value.uplinkTotal < totalsBase.up || value.downlinkTotal < totalsBase.down {
+            totalsBase = (0, 0)
+        }
+        // …and the routes of the last one go with it (3.5.14; 3.6.21: told by the
+        // carry, see `followCarry`; an extension without one, by the fall).
+        if carry == nil, value.uplinkTotal < rawTotals.up || value.downlinkTotal < rawTotals.down { parse.async { self.forgetRoutes() } }
         // 3.3 beta 4: a reload starts the core's counters again, and its first rate
         // came out negative: the graph drew far below its card.
         value.uplink = max(0, value.uplink)
@@ -361,6 +417,7 @@ final class CoreClient {
         // and on every new stream (a return to the app) the core sends the session's
         // closed connections again: those were lost to «Без разбивки».
         if let events {
+            followCarry()
             countRoutes(events)
             store.apply(events)
         }
@@ -394,7 +451,7 @@ final class CoreClient {
         // «Сбросить статистику»: what came before it is taken off (the snapshot
         // counts from the tunnel's start).
         result.routes = [:]
-        for (route, value) in sessionRoutes {
+        for (route, value) in allRoutes {
             let shown = value - routesBase[route, default: 0]
             if shown > 0 { result.routes[route] = shown }
         }

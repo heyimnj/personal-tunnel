@@ -801,3 +801,4 @@
 "Полный отчёт" = "Full report";
 "подробный отчёт выключен: прошло 30 минут" = "detailed report off: 30 minutes passed";
 "подробный отчёт: %@" = "detailed report: %@";
+"последняя проверка: %@" = "last check: %@";
