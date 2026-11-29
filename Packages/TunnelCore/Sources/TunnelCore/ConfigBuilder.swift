@@ -45,6 +45,9 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// the local network (lvi.su, say) timed out there, so a subscription could
     /// not be updated with the VPN on.
     public var subscriptionHosts: [String] = []
+    /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or
+    /// past it, before the built-in bypasses.
+    public var rules: [RoutingRule] = []
 
     public init() {}
 }
@@ -353,6 +356,20 @@ public enum ConfigBuilder {
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["A"], "action": "predefined", "answer": ["*. 300 IN A 0.0.0.0"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["AAAA"], "action": "predefined", "answer": ["*. 300 IN AAAA ::"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "action": "predefined", "rcode": "NOERROR"])
+            }
+        }
+        // 3.7 beta 3: the owner's rules — after the ad blocking (a blocked name stays
+        // blocked), before the local network and the Russian lists, so «через VPN» wins
+        // over the bypass. The most precise first; a name past the VPN is resolved
+        // outside it, a name through the VPN through it.
+        for group in RuleInput.ordered(options.rules) {
+            let outbound: JSONValue = group.target == .proxy ? .string(selectorTag) : "direct"
+            if !group.domains.isEmpty {
+                routeRules.append(["domain_suffix": JSONValue(group.domains), "outbound": outbound])
+                dnsRules.append(["domain_suffix": JSONValue(group.domains), "server": group.target == .proxy ? "dns-remote" : "dns-direct"])
+            }
+            if !group.networks.isEmpty {
+                routeRules.append(["ip_cidr": JSONValue(group.networks), "outbound": outbound])
             }
         }
         if options.bypassPrivate {

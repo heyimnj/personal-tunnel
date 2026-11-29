@@ -386,7 +386,17 @@ enum Prefs {
         options.blockQUIC = blockQUIC
         options.autoSelect = autoSelect
         options.directResolvers = DirectResolvers.addresses(directResolvers)
+        options.rules = routingRules
         return options
+    }
+
+    /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or past it.
+    static var routingRules: [RoutingRule] {
+        get {
+            guard let data = defaults.data(forKey: "pt.routing.rules") else { return [] }
+            return (try? JSONDecoder().decode([RoutingRule].self, from: data)) ?? []
+        }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.routing.rules") }
     }
 
     /// 3.3 beta 4: «Автообновление подписок» — every subscription is fetched at each

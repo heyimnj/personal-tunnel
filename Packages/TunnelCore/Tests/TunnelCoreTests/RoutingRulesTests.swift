@@ -1,0 +1,87 @@
+import XCTest
+@testable import TunnelCore
+
+final class RoutingRulesTests: XCTestCase {
+    /// What the owner types becomes a plain domain or address.
+    func testNormalize() {
+        XCTAssertEqual(RuleInput.normalize("Ozon.ru"), "ozon.ru")
+        XCTAssertEqual(RuleInput.normalize("https://www.ozon.ru/cart?x=1"), "www.ozon.ru")
+        XCTAssertEqual(RuleInput.normalize("*.example.com"), "example.com")
+        XCTAssertEqual(RuleInput.normalize(".example.com."), "example.com")
+        XCTAssertEqual(RuleInput.normalize("example.com:8443"), "example.com")
+        XCTAssertEqual(RuleInput.normalize("ПРИМЕР.РФ"), "пример.рф")
+        XCTAssertEqual(RuleInput.normalize("1.2.3.4"), "1.2.3.4")
+        XCTAssertEqual(RuleInput.normalize("1.2.3.4:443"), "1.2.3.4")
+        XCTAssertEqual(RuleInput.normalize("10.0.0.0/8"), "10.0.0.0/8")
+        XCTAssertEqual(RuleInput.normalize("http://1.2.3.4/path"), "1.2.3.4")
+        XCTAssertEqual(RuleInput.normalize("2001:db8::1"), "2001:db8::1")
+        XCTAssertEqual(RuleInput.normalize("[2001:db8::1]:443"), "2001:db8::1")
+        XCTAssertEqual(RuleInput.normalize("2001:db8::/32"), "2001:db8::/32")
+        for wrong in ["", "ozon", "ozon..ru", "-a.ru", "1.2.3.256", "1.2.3", "10.0.0.0/33", "a b.ru", "1.2.3.4.5", "2001:db8::1::2", "ozon.ru!"] {
+            XCTAssertNil(RuleInput.normalize(wrong), wrong)
+        }
+    }
+
+    /// Several at once; one wrong entry takes none.
+    func testParse() {
+        XCTAssertEqual(try RuleInput.parse("ozon.ru, wildberries.ru\nya.ru; ozon.ru").get(), ["ozon.ru", "wildberries.ru", "ya.ru"])
+        XCTAssertEqual(RuleInput.parse("ozon.ru nonsense"), .failure(.invalid("nonsense")))
+        XCTAssertEqual(RuleInput.parse("  "), .failure(.empty))
+    }
+
+    /// Cyrillic domains reach the core in Punycode.
+    func testPunycode() {
+        XCTAssertEqual(RuleInput.ascii("пример.рф"), "xn--e1afmkfd.xn--p1ai")
+        XCTAssertEqual(RuleInput.ascii("президент.рф"), "xn--d1abbgf6aiiy.xn--p1ai")
+        XCTAssertEqual(RuleInput.ascii("пример.испытание"), "xn--e1afmkfd.xn--80akhbyknj4f")
+        XCTAssertEqual(RuleInput.ascii("ozon.ru"), "ozon.ru")
+    }
+
+    /// The most precise rule comes first, whichever list it is in.
+    func testOrder() {
+        let rules = [
+            RoutingRule("yandex.ru", .direct), RoutingRule("music.yandex.ru", .proxy), RoutingRule("ozon.ru", .direct),
+            RoutingRule("10.0.0.0/8", .proxy), RoutingRule("10.1.2.3", .direct),
+        ]
+        let ordered = RuleInput.ordered(rules)
+        XCTAssertEqual(ordered.count, 4)
+        XCTAssertEqual(ordered[0].target, .proxy)
+        XCTAssertEqual(ordered[0].domains, ["music.yandex.ru"])
+        XCTAssertEqual(ordered[1].target, .direct)
+        XCTAssertEqual(ordered[1].domains, ["yandex.ru", "ozon.ru"])
+        XCTAssertEqual(ordered[2].target, .direct)
+        XCTAssertEqual(ordered[2].networks, ["10.1.2.3/32"])
+        XCTAssertEqual(ordered[3].target, .proxy)
+        XCTAssertEqual(ordered[3].networks, ["10.0.0.0/8"])
+    }
+
+    /// In the tunnel: after the ad blocking, before the Russian bypass, in route and
+    /// DNS alike; nothing when there are no rules.
+    func testRulesInTheConfiguration() throws {
+        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
+        let subscription = Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
+        var options = TunnelOptions()
+        options.rules = [RoutingRule("ozon.ru", .proxy), RoutingRule("example.com", .direct), RoutingRule("203.0.113.0/24", .direct)]
+        let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        let rules = config.at("route", "rules")?.arrayValue ?? []
+        let proxy = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
+        XCTAssertEqual(rules[proxy]["outbound"], "proxy")
+        let direct = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["example.com"] })
+        XCTAssertEqual(rules[direct]["outbound"], "direct")
+        XCTAssertNotNil(rules.firstIndex { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["outbound"] == "direct" })
+        let ads = try XCTUnwrap(rules.firstIndex { $0["action"] == "reject" })
+        let russia = try XCTUnwrap(rules.firstIndex { $0["rule_set"]?.stringList.contains("pt-ru-domains") == true && $0["outbound"] == "direct" })
+        XCTAssertLessThan(ads, proxy)
+        XCTAssertLessThan(proxy, russia)
+        XCTAssertLessThan(direct, russia)
+        let dns = config.at("dns", "rules")?.arrayValue ?? []
+        let remote = try XCTUnwrap(dns.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
+        XCTAssertEqual(dns[remote]["server"], "dns-remote")
+        XCTAssertEqual(dns.first { $0["domain_suffix"] == ["example.com"] }?["server"], "dns-direct")
+        let russianDNS = try XCTUnwrap(dns.firstIndex { $0["server"] == .string(DirectResolvers.russianTag) })
+        XCTAssertLessThan(remote, russianDNS)
+
+        let plain = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
+        XCTAssertFalse((plain.at("route", "rules")?.arrayValue ?? []).contains { $0["domain_suffix"] != nil })
+    }
+}
