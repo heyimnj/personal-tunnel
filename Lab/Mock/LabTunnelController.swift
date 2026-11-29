@@ -35,7 +35,7 @@ final class TunnelController {
         state.set(.connecting)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.connectTime) { [weak self] in
             guard let self, self.step == current else { return }
-            self.connectedSince.set(Date())
+            self.connectedSince.set(LabSettings.longSession ? Self.writeLongSession() : Date())
             self.state.set(.connected)
         }
     }
@@ -58,6 +58,31 @@ final class TunnelController {
             self.connectedSince.set(nil)
             self.state.set(.disconnected)
         }
+    }
+
+    /// 3.6.21: a pretend 19-hour session — the extension's timeline as it would
+    /// have stored it. Returns when it started.
+    static func writeLongSession() -> Date {
+        let now = Date()
+        let start = now.addingTimeInterval(-19 * 3600)
+        var timeline = TrafficTimeline()
+        var up: Int64 = 0, down: Int64 = 0
+        var time = start.addingTimeInterval(120)
+        while time < now {
+            let hours = time.timeIntervalSince(start) / 3600
+            // Busy for the first five hours, a quiet night with one short burst, busy again for the last three.
+            let rate: Double
+            if hours < 5 { rate = Double.random(in: 4_000_000 ... 14_000_000) }
+            else if hours > 10.5, hours < 11 { rate = 1_500_000 }
+            else if hours < 16 { rate = 0 }
+            else { rate = Double.random(in: 2_000_000 ... 12_000_000) }
+            down += Int64(rate)
+            up += Int64(rate * Double.random(in: 0.02 ... 0.06))
+            timeline.append(.init(time: Int64(time.timeIntervalSince1970), up: up, down: down))
+            time.addTimeInterval(120)
+        }
+        AppGroup.defaults.set(timeline.encoded, forKey: SharedKey.trafficTimeline)
+        return start
     }
 
     func removeConfiguration(_ done: @escaping () -> Void) {

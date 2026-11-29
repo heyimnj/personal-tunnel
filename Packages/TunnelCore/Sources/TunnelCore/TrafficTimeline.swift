@@ -90,6 +90,33 @@ public struct TrafficTimeline: Equatable, Sendable {
         return (0 ..< count).map { Bucket(start: start + Int64($0) * width, up: Int64(up[$0].rounded()), down: Int64(down[$0].rounded())) }
     }
 
+    /// 3.6.21 (the owner: half the chart was the night's empty dashes): a run of at
+    /// least `minimumRun` empty columns becomes one column marked as a break
+    /// (`gaps`: its index). Shorter quiet spells stay as they are.
+    public static func collapsingIdle(_ buckets: [Bucket], minimumRun: Int = 4) -> (buckets: [Bucket], gaps: Set<Int>) {
+        guard minimumRun > 1 else { return (buckets, []) }
+        var result: [Bucket] = []
+        var gaps = Set<Int>()
+        var index = 0
+        while index < buckets.count {
+            guard buckets[index].total == 0 else {
+                result.append(buckets[index])
+                index += 1
+                continue
+            }
+            var end = index
+            while end < buckets.count, buckets[end].total == 0 { end += 1 }
+            if end - index >= minimumRun {
+                gaps.insert(result.count)
+                result.append(Bucket(start: buckets[index].start, up: 0, down: 0))
+            } else {
+                result.append(contentsOf: buckets[index ..< end])
+            }
+            index = end
+        }
+        return (result, gaps)
+    }
+
     /// Columns joined so that there are at most `limit` (a long session stays readable):
     /// 2 minutes, then 10, 30, 60 and so on.
     public static func coarsened(_ buckets: [Bucket], width: Int64, limit: Int) -> (buckets: [Bucket], width: Int64) {

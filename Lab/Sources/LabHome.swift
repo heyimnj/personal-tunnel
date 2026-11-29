@@ -13,6 +13,8 @@ final class LabHomeViewController: UIViewController {
     private let themeButton = UIButton(type: .system)
     private let slowButton = UIButton(type: .system)
     private let pressButton = UIButton(type: .system)
+    /// 3.6.21: the analytics look under trial, and the long pretend session.
+    private let analyticsButton = UIButton(type: .system)
     private let note = UILabel()
     private let button = LabPowerButton()
     private let canvas = GlyphCanvas()
@@ -64,8 +66,10 @@ final class LabHomeViewController: UIViewController {
 
         pressButton.showsMenuAsPrimaryAction = true
         pressButton.contentHorizontalAlignment = .leading
+        analyticsButton.showsMenuAsPrimaryAction = true
+        analyticsButton.contentHorizontalAlignment = .leading
 
-        for item in [variantButton, themeButton, slowButton, note, pressButton, button, status, capsule, hint] as [UIView] {
+        for item in [variantButton, themeButton, slowButton, note, pressButton, analyticsButton, button, status, capsule, hint] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
@@ -85,6 +89,9 @@ final class LabHomeViewController: UIViewController {
             pressButton.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 12),
             pressButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             pressButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+            analyticsButton.topAnchor.constraint(equalTo: pressButton.bottomAnchor, constant: 12),
+            analyticsButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            analyticsButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
 
             button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             button.centerYAnchor.constraint(equalTo: guide.centerYAnchor, constant: -60),
@@ -120,6 +127,7 @@ final class LabHomeViewController: UIViewController {
         phaseChanged(.off)
         showVariant()
         showPress()
+        showAnalytics()
         showTheme()
         showSlow()
     }
@@ -223,6 +231,37 @@ final class LabHomeViewController: UIViewController {
         })
         button.style = current
         capsule.style = current
+    }
+
+    private func showAnalytics() {
+        let unified = AnalyticsLook.unified
+        var title = AttributedString("Аналитика: " + (unified ? "новая (макет)" : "как в 3.6.20") + "  ▾")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = title
+        config.subtitle = unified
+            ? "Цвета от акцента, плотные карточки на своём фоне, крупное кольцо, маршруты одним кольцом, ночь — одним разрывом"
+            : "Как в приложении сейчас"
+        config.titleLineBreakMode = .byWordWrapping
+        config.contentInsets = .zero
+        config.titlePadding = 3
+        analyticsButton.configuration = config
+        let looks = [(true, "Новая (макет)"), (false, "Как в 3.6.20")].map { value, name in
+            UIAction(title: name, state: value == unified ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(value, forKey: AnalyticsLook.key)
+                // The app's interface is built again with the chosen look.
+                Prefs.appearanceChanged.fire()
+                self?.showAnalytics()
+            }
+        }
+        let long = UIAction(title: "Длинный сеанс (19 ч) при подключении", state: LabSettings.longSession ? .on : .off) { [weak self] _ in
+            LabSettings.longSession.toggle()
+            self?.showAnalytics()
+        }
+        analyticsButton.menu = UIMenu(title: "Вид аналитики", children: [
+            UIMenu(options: .displayInline, children: looks),
+            UIMenu(title: "Длинный сеанс — со следующего подключения", options: .displayInline, children: [long]),
+        ])
     }
 
     private func nextTheme() {

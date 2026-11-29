@@ -44,6 +44,16 @@ final class CoreClient {
         totalsBase = (0, 0)
         routes = [:]
         routesBase = [:]
+        // 3.6.21: a long pretend session (`LabSettings.longSession`) goes on from
+        // what its timeline counted.
+        if LabSettings.longSession,
+           let last = AppGroup.defaults.data(forKey: SharedKey.trafficTimeline).flatMap(TrafficTimeline.init(encoded:))?.samples.last {
+            totals = (last.up, last.down)
+            let all = last.up + last.down
+            routes[App.shared.library.activeNode?.id ?? "proxy"] = all * 9 / 10
+            routes[CoreConnections.direct] = all / 14
+            routes[CoreConnections.dns] = all / 40
+        }
         open = []
         appendCore(4, "inbound/tun[tun-in]: started at utun4")
         appendCore(4, "outbound/selector[select]: selected the server")

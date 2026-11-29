@@ -28,3 +28,25 @@ final class TrafficCarryTests: XCTestCase {
         XCTAssertEqual(buckets.map(\.down), [2_000, 1_500])
     }
 }
+
+final class TimelineIdleTests: XCTestCase {
+    private func buckets(_ totals: [Int64]) -> [TrafficTimeline.Bucket] {
+        totals.enumerated().map { TrafficTimeline.Bucket(start: Int64($0.offset) * 60, up: 0, down: $0.element) }
+    }
+
+    func testLongQuietSpellBecomesOneBreak() {
+        let (joined, gaps) = TrafficTimeline.collapsingIdle(buckets([5, 0, 0, 0, 0, 0, 7, 0, 0, 3]), minimumRun: 4)
+        XCTAssertEqual(joined.map(\.down), [5, 0, 7, 0, 0, 3])
+        XCTAssertEqual(gaps, [1])
+        XCTAssertEqual(joined[1].start, 60)
+        XCTAssertEqual(joined[2].start, 360)
+    }
+
+    func testQuietEndAndNothingToJoin() {
+        XCTAssertEqual(TrafficTimeline.collapsingIdle(buckets([1, 0, 0, 0, 0]), minimumRun: 4).gaps, [1])
+        let plain = TrafficTimeline.collapsingIdle(buckets([1, 2, 0, 3]), minimumRun: 4)
+        XCTAssertEqual(plain.buckets.map(\.down), [1, 2, 0, 3])
+        XCTAssertTrue(plain.gaps.isEmpty)
+        XCTAssertTrue(TrafficTimeline.collapsingIdle([], minimumRun: 4).buckets.isEmpty)
+    }
+}

@@ -1,18 +1,78 @@
 import TunnelCore
 import UIKit
 
+/// 3.6.21 (the owner: analytics «does not look beautiful and harmonious»): a
+/// look under trial in PTLab — one palette from the accent (download the accent,
+/// upload its soft shade, servers its shades, the rest grey), cards that hold
+/// over a background of one's own, a larger traffic ring, the routes in one
+/// ring, the night's empty columns joined into one break. The app keeps the
+/// shipped look until the owner chooses.
+enum AnalyticsLook {
+    static let key = "pt.lab.analyticsUnified"
+
+    static var unified: Bool {
+        #if LAB
+        UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
+        #else
+        false
+        #endif
+    }
+
+    /// Download: the accent.
+    static var download: UIColor { Theme.accent }
+
+    /// Upload: the accent, lighter in the light theme and deeper in the dark one.
+    static var upload: UIColor { shade(of: Theme.accent, 0.5) }
+
+    /// The servers of the routes ring: the accent, then its shades.
+    static func server(_ index: Int) -> UIColor {
+        [0, 0.35, 0.6, 0.78].map { shade(of: Theme.accent, $0) }[index % 4]
+    }
+
+    /// `color` moved towards the card's tone by `amount` (0: itself).
+    static func shade(of color: UIColor, _ amount: CGFloat) -> UIColor {
+        guard amount > 0 else { return color }
+        return UIColor { traits in
+            let base = color.resolvedColor(with: traits)
+            let toward: UIColor = traits.userInterfaceStyle == .dark ? UIColor(white: 0.16, alpha: 1) : .white
+            return mix(base, toward, amount * (traits.userInterfaceStyle == .dark ? 0.85 : 1))
+        }
+    }
+
+    static func mix(_ a: UIColor, _ b: UIColor, _ t: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        a.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        b.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t, blue: b1 + (b2 - b1) * t, alpha: 1)
+    }
+
+    /// The cards: as set in «Внешний вид»; over a background of one's own, at
+    /// least 85 % solid, so the figures read on any colour.
+    static var card: UIColor {
+        guard unified else { return Theme.card }
+        let plain = Theme.card
+        let own = UIColor(hex: Prefs.cardHex)
+        let fill = max(CGFloat(Prefs.cardFill), 0.85)
+        return UIColor { traits in
+            guard Wallpaper.active(traits), !UIAccessibility.isReduceTransparencyEnabled else { return plain.resolvedColor(with: traits) }
+            return (own ?? .systemBackground).resolvedColor(with: traits).withAlphaComponent(fill)
+        }
+    }
+}
+
 /// A rounded card of the analytics page.
 final class AnalyticsCard: UIView {
     let stack = UIStackView(.vertical, spacing: 10, alignment: .leading, [])
 
     init(insets: UIEdgeInsets = UIEdgeInsets(top: 18, left: 18, bottom: 18, right: 18)) {
         super.init(frame: .zero)
-        backgroundColor = Theme.card
+        backgroundColor = AnalyticsLook.card
         layer.cornerRadius = 20
         layer.cornerCurve = .continuous
         addSubview(stack)
         stack.pin(to: self, insets: insets)
-        Prefs.appearanceChanged.observe(self) { [weak self] in self?.backgroundColor = Theme.card }
+        Prefs.appearanceChanged.observe(self) { [weak self] in self?.backgroundColor = AnalyticsLook.card }
     }
 
     @available(*, unavailable)
@@ -86,8 +146,9 @@ final class SpeedGraphView: UIView {
 
     /// The neutral colours follow the theme (layers keep a resolved colour).
     private func paint() {
-        let downColor = Self.liveDownColor.resolvedColor(with: traitCollection)
-        let upColor = Self.liveUpColor.resolvedColor(with: traitCollection)
+        let unified = AnalyticsLook.unified
+        let downColor = (unified ? AnalyticsLook.download : Self.liveDownColor).resolvedColor(with: traitCollection)
+        let upColor = (unified ? AnalyticsLook.upload : Self.liveUpColor).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
         down.strokeColor = downColor.cgColor
@@ -103,6 +164,9 @@ final class SpeedGraphView: UIView {
         super.traitCollectionDidChange(previous)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { paint() }
     }
+
+    /// A new accent (3.6.21: the unified look draws in it).
+    func repaint() { paint() }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -240,6 +304,8 @@ final class GaugeView: UIView {
     /// Where the colours change, ascending, with the colour below each.
     var zones: [(upTo: Double, color: UIColor)] = [(150, .systemGreen), (400, .systemOrange), (.infinity, .systemRed)]
     var lineWidth: CGFloat = 10
+    /// 3.6.21 (unified look): one quiet track; only the arc to the value has a colour.
+    var neutralTrack = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -264,7 +330,13 @@ final class GaugeView: UIView {
         context.setLineCap(.round)
         // The track, tinted by zone.
         var start = 0.0
-        for zone in zones {
+        if neutralTrack {
+            context.setStrokeColor(UIColor.label.withAlphaComponent(0.09).cgColor)
+            context.addArc(center: center, radius: radius, startAngle: .pi, endAngle: 2 * .pi, clockwise: false)
+            context.strokePath()
+            start = .infinity
+        }
+        for zone in zones where start.isFinite {
             let end = min(zone.upTo, maximum)
             guard end > start else { continue }
             // 3.5.28 (the owner): the three zones are seen on the track (0.16 was lost).
@@ -363,6 +435,12 @@ final class TimelineBarsView: UIView {
         ? UIColor(red: 0.29, green: 0.29, blue: 0.32, alpha: 1) : UIColor(red: 0.78, green: 0.78, blue: 0.8, alpha: 1) }
     static var upColor: UIColor { Theme.accent }
     var buckets: [TrafficTimeline.Bucket] = [] { didSet { if buckets != oldValue { setNeedsDisplay() } } }
+    /// 3.6.21 (unified look): the columns' own colours, and the places where a long
+    /// quiet spell was joined into one break.
+    var downTint: UIColor = TimelineBarsView.downColor { didSet { setNeedsDisplay() } }
+    var upTint: UIColor { get { upTintStored ?? Self.upColor } set { upTintStored = newValue; setNeedsDisplay() } }
+    private var upTintStored: UIColor?
+    var gaps: Set<Int> = [] { didSet { if gaps != oldValue { setNeedsDisplay() } } }
     /// 3.5.25: columns the card has room for — the session fills them from the left
     /// (one column at the start of a session no longer took the whole card).
     var slots = 30 { didSet { if slots != oldValue { setNeedsDisplay() } } }
@@ -404,6 +482,21 @@ final class TimelineBarsView: UIView {
             let left = snap(CGFloat(index) * (width + gap))
             let right = snap(CGFloat(index) * (width + gap) + width)
             let barWidth = max(1 / scale, right - left)
+            if gaps.contains(index) {
+                // A break: two short slanted strokes on the floor, «//».
+                context.saveGState()
+                context.setStrokeColor(UIColor.tertiaryLabel.resolvedColor(with: traitCollection).cgColor)
+                context.setLineWidth(1.5)
+                context.setLineCap(.round)
+                let mid = left + barWidth / 2
+                for dx in [-2.5, 2.5] as [CGFloat] {
+                    context.move(to: CGPoint(x: mid + dx - 2, y: height))
+                    context.addLine(to: CGPoint(x: mid + dx + 2, y: height - 9))
+                }
+                context.strokePath()
+                context.restoreGState()
+                continue
+            }
             // 3.6.19 (the owner: one busy half hour flattened the rest into dashes):
             // heights by the square root of the traffic — a column of a twentieth of
             // the busiest still stands at a fifth of it; «больше всего» keeps the bytes.
@@ -423,14 +516,14 @@ final class TimelineBarsView: UIView {
             let low = total < radius * 2 + 4
             let upShare = bucket.total > 0 ? CGFloat(bucket.up) / CGFloat(bucket.total) : 0
             let base: UIColor = bucket.total == 0 ? UIColor.label.withAlphaComponent(0.1)
-                : (low && upShare > 0.5 ? Self.upColor : Self.downColor).resolvedColor(with: traitCollection)
+                : (low && upShare > 0.5 ? upTint : downTint).resolvedColor(with: traitCollection)
             context.setFillColor(base.cgColor)
             context.addPath(UIBezierPath(roundedRect: shape, cornerRadius: radius).cgPath)
             context.fillPath()
             if bucket.up > 0, !low {
                 let up = upShare >= 1 ? total : snap(min(total - radius - 2, max(radius + 1, total * upShare)))
                 context.setBlendMode(.sourceAtop)
-                context.setFillColor(Self.upColor.resolvedColor(with: traitCollection).cgColor)
+                context.setFillColor(upTint.resolvedColor(with: traitCollection).cgColor)
                 context.fill(CGRect(x: left - 1, y: top - 1, width: barWidth + 2, height: up + 1))
             }
             context.endTransparencyLayer()
@@ -545,12 +638,12 @@ final class AnalyticsGroup: UIView {
 
     init() {
         super.init(frame: .zero)
-        backgroundColor = Theme.card
+        backgroundColor = AnalyticsLook.card
         layer.cornerRadius = 20
         layer.cornerCurve = .continuous
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 2, left: 14, bottom: 2, right: 14))
-        Prefs.appearanceChanged.observe(self) { [weak self] in self?.backgroundColor = Theme.card }
+        Prefs.appearanceChanged.observe(self) { [weak self] in self?.backgroundColor = AnalyticsLook.card }
     }
 
     @available(*, unavailable)
@@ -665,6 +758,12 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var tcpRow: AnalyticsRow!
     private var udpRow: AnalyticsRow!
     private let routeRings = RouteRingsView()
+    /// 3.6.21 (unified look): the routes as one ring of shares.
+    private let routeRing = RingChart()
+    /// The look this page was built with (PTLab switches it; the app keeps the shipped one).
+    private let unified = AnalyticsLook.unified
+    private var downTint: UIColor { unified ? AnalyticsLook.download : SpeedGraphView.downColor }
+    private var upTint: UIColor { unified ? AnalyticsLook.upload : SpeedGraphView.upColor }
     /// 3.5.23: «Трафик по времени».
     private let timelineBars = TimelineBarsView()
     /// 3.5.28 (the owner: the «Сейчас | Сеанс» switch did not fit): one card, the
@@ -789,7 +888,14 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         super.viewDidLoad()
         // 3.5: over Home's wallpaper when the owner chose one.
         showBackground()
-        Prefs.appearanceChanged.observe(self) { [weak self] in self?.showBackground() }
+        Prefs.appearanceChanged.observe(self) { [weak self] in
+            guard let self else { return }
+            self.showBackground()
+            // The unified look draws in the accent: a new one shows at the next turn.
+            self.graph.repaint()
+            self.timelineShownAt = nil
+            self.behind = true
+        }
         scroll.alwaysBounceVertical = true
         // The page's insets come from Home (see pageInsets), never from UIKit: inside
         // the pager UIKit hands this page its status-bar inset late, which first
@@ -856,8 +962,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
         // The session's traffic: a ring, the total inside.
         trafficRing.translatesAutoresizingMaskIntoConstraints = false
-        trafficRing.lineWidth = 9
-        NSLayoutConstraint.activate([trafficRing.widthAnchor.constraint(equalToConstant: 76), trafficRing.heightAnchor.constraint(equalToConstant: 76)])
+        trafficRing.lineWidth = unified ? 10 : 9
+        // 3.6.21 (unified look): larger, with room round the figure inside.
+        let ringSide: CGFloat = unified ? 96 : 76
+        NSLayoutConstraint.activate([trafficRing.widthAnchor.constraint(equalToConstant: ringSide), trafficRing.heightAnchor.constraint(equalToConstant: ringSide)])
+        if unified { trafficTotal.font = Theme.digits(Theme.font(.subheadline).pointSize, .semibold) }
         trafficTotal.textAlignment = .center
         trafficTotal.adjustsFontSizeToFitWidth = true
         trafficTotal.minimumScaleFactor = 0.6
@@ -865,7 +974,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         trafficTotal.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             trafficTotal.centerXAnchor.constraint(equalTo: trafficRing.centerXAnchor), trafficTotal.centerYAnchor.constraint(equalTo: trafficRing.centerYAnchor),
-            trafficTotal.widthAnchor.constraint(equalToConstant: 54),
+            trafficTotal.widthAnchor.constraint(equalToConstant: unified ? 62 : 54),
         ])
         // In the tile: «↓ 1.6 MB   ↑ 988 KB» on one line under the ring.
         func amount(_ symbol: String, _ color: UIColor, _ label: UILabel) -> UIView {
@@ -879,7 +988,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             return UIStackView(.horizontal, spacing: 3, alignment: .center, [icon, label])
         }
         let tileLegend = UIStackView(.horizontal, spacing: 10, alignment: .center, [
-            amount("arrow.down", SpeedGraphView.downColor, downTotal), amount("arrow.up", SpeedGraphView.upColor, upTotal),
+            amount("arrow.down", downTint, downTotal), amount("arrow.up", upTint, upTotal),
         ])
         let traffic = tile()
         trafficNote.textAlignment = .center
@@ -899,6 +1008,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // The delay: a half-circle gauge. 3.5: a tap tests the connected server again.
         delayGauge.translatesAutoresizingMaskIntoConstraints = false
         delayGauge.lineWidth = 8
+        delayGauge.neutralTrack = unified
         NSLayoutConstraint.activate([delayGauge.widthAnchor.constraint(equalToConstant: 110), delayGauge.heightAnchor.constraint(equalToConstant: 58)])
         delayValue.adjustsFontSizeToFitWidth = true
         delayValue.minimumScaleFactor = 0.6
@@ -935,8 +1045,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Connections (3.5.2, the owner: back as in beta 4): columns of the open
         // TCP and UDP connections over the last minute, then a row for each that
         // opens its list. The highest column's count stands on the right.
-        columns.lowerColor = Self.tcpColor
-        columns.upperColor = Self.udpColor
+        let tcpTint = unified ? AnalyticsLook.download : Self.tcpColor
+        let udpTint = unified ? AnalyticsLook.upload : Self.udpColor
+        columns.lowerColor = tcpTint
+        columns.upperColor = udpTint
         columns.heightAnchor.constraint(equalToConstant: 40).isActive = true
         columnsPeak.textAlignment = .right
         columnsPeak.setContentHuggingPriority(.required, for: .horizontal)
@@ -952,7 +1064,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
         chevron.tintColor = .tertiaryLabel
-        let countsRow = UIStackView(.horizontal, spacing: 18, alignment: .center, [count(Self.tcpColor, tcpCount), count(Self.udpColor, udpCount), UIView(), chevron])
+        let countsRow = UIStackView(.horizontal, spacing: 18, alignment: .center, [count(tcpTint, tcpCount), count(udpTint, udpCount), UIView(), chevron])
         let connectionsHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [small(L("Соединения")), UIView(), columnsPeak])
         let connectionsCard = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 12, right: 14))
         connectionsCard.stack.alignment = .fill
@@ -967,16 +1079,20 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let routes = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
         routes.stack.alignment = .fill
         routes.stack.spacing = 10
-        routeRings.setContentHuggingPriority(.defaultLow, for: .vertical)
-        routeRings.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        routeRings.widthAnchor.constraint(equalTo: routeRings.heightAnchor).isActive = true
+        let ringView: UIView = unified ? routeRing : routeRings
+        routeRing.lineWidth = 14
+        ringView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        ringView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        ringView.widthAnchor.constraint(equalTo: ringView.heightAnchor).isActive = true
         routesEmpty.textAlignment = .left
         routeLegend.spacing = 6
         routeLegend.addArrangedSubview(routesEmpty)
         let above = UIView(), below = UIView()
         let legendColumn = UIStackView(.vertical, spacing: 0, alignment: .fill, [above, routeLegend, below])
         above.heightAnchor.constraint(equalTo: below.heightAnchor).isActive = true
-        let routesBody = UIStackView(.horizontal, spacing: 16, alignment: .fill, [routeRings, legendColumn])
+        let routesBody = UIStackView(.horizontal, spacing: unified ? 20 : 16, alignment: .fill, [ringView, legendColumn])
+        // 3.6.21 (unified look): the ring no larger than it needs to be beside its legend.
+        if unified { routeRing.heightAnchor.constraint(lessThanOrEqualToConstant: 120).isActive = true }
         // 3.5.26 (the owner): no note for the routes at all.
         for item in [small(L("Маршруты за сеанс")), routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
@@ -1149,8 +1265,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
-            speed(downSpeed, downUnit, "arrow.down", SpeedGraphView.liveDownColor),
-            speed(upSpeed, upUnit, "arrow.up", SpeedGraphView.liveUpColor), graph,
+            speed(downSpeed, downUnit, "arrow.down", unified ? AnalyticsLook.download : SpeedGraphView.liveDownColor),
+            speed(upSpeed, upUnit, "arrow.up", unified ? AnalyticsLook.upload : SpeedGraphView.liveUpColor), graph,
         ])
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
@@ -1259,10 +1375,18 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let now = Int64(Date().timeIntervalSince1970)
         let start = Int64(since.timeIntervalSince1970)
         let fine = timeline.buckets(from: start, width: 120, now: .init(time: now, up: totals.up, down: totals.down))
-        let (buckets, width) = TrafficTimeline.coarsened(fine, width: 120, limit: 40)
+        let (coarse, width) = TrafficTimeline.coarsened(fine, width: 120, limit: 40)
+        // 3.6.21 (unified look): two hours and more of nothing become one break.
+        let joined = unified ? TrafficTimeline.collapsingIdle(coarse, minimumRun: max(4, Int(7200 / width))) : (buckets: coarse, gaps: [])
+        let buckets = joined.buckets
+        timelineBars.gaps = joined.gaps
+        if unified {
+            timelineBars.downTint = AnalyticsLook.download
+            timelineBars.upTint = AnalyticsLook.upload
+        }
         // 3.5.25: an hour of two-minute columns at least, filled from the left; a full
-        // column is at least a megabyte a minute.
-        let slots = max(30, buckets.count)
+        // column is at least a megabyte a minute. With a break the columns fill the card.
+        let slots = joined.gaps.isEmpty ? max(30, buckets.count) : buckets.count
         timelineBars.slots = slots
         timelineBars.minimumPeak = width * 1_000_000 / 60
         timelineBars.buckets = buckets
@@ -1271,7 +1395,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let clock = DateFormatter()
         clock.locale = Language.locale
         clock.dateFormat = "HH:mm"
-        let end = start + Int64(slots) * width
+        // With a break the axis is not even: its right end is the last column's end.
+        let end = joined.gaps.isEmpty ? start + Int64(slots) * width : (buckets.last.map { $0.start + width } ?? start)
         let times = [start, start + (end - start) / 2, end].map { clock.string(from: Date(timeIntervalSince1970: TimeInterval($0))) }
         timelineAxis[0].showText(times[0])
         timelineAxis[1].showText(Lf("столбик = %@", minutes))
@@ -1312,13 +1437,14 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         trafficRing.parts = greyed
             ? [(value: Double(downShown), color: .systemGray2), (value: Double(upShown), color: .systemGray4)]
-            : [(value: Double(downBytes), color: SpeedGraphView.downColor), (value: Double(upBytes), color: SpeedGraphView.upColor)]
+            : [(value: Double(downBytes), color: downTint), (value: Double(upBytes), color: upTint)]
         if graphHint.isHidden != (status != nil) { graphHint.isHidden = status != nil }
     }
 
     /// Names in the routes legend, in order; its lines are rebuilt only when they change.
     private var routeNames: [String] = []
     private var routeValues: [UILabel] = []
+    private var routeDots: [UIView] = []
 
     /// The last session, read from the shared settings once per stop (it changes only then).
     private func storedLastSession() -> SessionSummary? {
@@ -1395,6 +1521,19 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let top = routes
         var servers = 0
         let colors: [UIColor] = top.map { route in
+            // 3.6.21 (unified look): the servers in the accent's shades, the rest grey.
+            if unified {
+                switch route.key {
+                case L("Напрямую"): return .systemGray
+                case "DNS": return .systemGray3
+                case L("Проверки серверов"): return .systemGray4
+                case L("Без разбивки"): return .systemGray2
+                case L("Остальные"): return .systemGray2
+                default:
+                    defer { servers += 1 }
+                    return AnalyticsLook.server(servers)
+                }
+            }
             switch route.key {
             case L("Напрямую"): return Self.directColor
             case "DNS": return .systemPink
@@ -1407,20 +1546,24 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             }
         }
         routeRings.parts = zip(top, colors).map { route, color in (value: Double(route.value), color: color) }
+        routeRing.parts = routeRings.parts
         let names = top.map(\.key)
         if names == routeNames, !routeValues.isEmpty || names.isEmpty {
             for (label, route) in zip(routeValues, top) {
                 let text = Format.bytes(route.value)
                 if label.text != text { label.text = text }
             }
+            for (dot, color) in zip(routeDots, colors) where dot.backgroundColor != color { dot.backgroundColor = color }
             routesEmpty.isHidden = !names.isEmpty
             return
         }
         routeNames = names
         for view in routeLegend.arrangedSubviews where view !== routesEmpty { view.removeFromSuperview() }
         routeValues = []
+        routeDots = []
         for (index, route) in top.enumerated() {
             let dot = UIView()
+            routeDots.append(dot)
             dot.backgroundColor = colors[index]
             dot.layer.cornerRadius = 4
             dot.translatesAutoresizingMaskIntoConstraints = false
@@ -1486,7 +1629,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 switch entry.result {
                 case let .delay(value):
                     delayValue.text = "\(value) ms"
-                    delayValue.textColor = delayGauge.color(for: Double(value))
+                    delayValue.textColor = unified ? .label : delayGauge.color(for: Double(value))
                     delayGauge.value = Double(value)
                 case let .failed(reason):
                     delayValue.text = reason.title

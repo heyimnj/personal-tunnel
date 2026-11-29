@@ -37,6 +37,13 @@ enum LabSettings {
         set { defaults.set(newValue.rawValue, forKey: "lab.press") }
     }
 
+    /// 3.6.21: the connection starts as a session of 19 hours (a busy day, a quiet
+    /// night, a busy morning), so analytics shows what a long one looks like.
+    static var longSession: Bool {
+        get { defaults.object(forKey: "lab.longSession") == nil ? true : defaults.bool(forKey: "lab.longSession") }
+        set { defaults.set(newValue, forKey: "lab.longSession") }
+    }
+
     static var variant: String {
         get { defaults.string(forKey: "lab.connectGlyph") ?? "" }
         set { defaults.set(newValue, forKey: "lab.connectGlyph") }
