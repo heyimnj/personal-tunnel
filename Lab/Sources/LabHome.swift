@@ -280,9 +280,17 @@ final class LabHomeViewController: UIViewController {
             Prefs.appearanceChanged.fire()
             self?.showAnalytics()
         }
+        // 2.16 (the owner): the servers sheet on frosted glass.
+        let frosted = UIAction(title: "Панель серверов — матовое стекло",
+                               subtitle: "Фон за листом серверов размыт и просвечивает своим цветом; со следующего открытия",
+                               state: ServersSheetLook.frosted ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!ServersSheetLook.frosted, forKey: ServersSheetLook.key)
+            self?.showAnalytics()
+        }
         analyticsButton.menu = UIMenu(title: "Вид аналитики", children: [
             UIMenu(options: .displayInline, children: looks),
             UIMenu(options: .displayInline, children: [nowFirst]),
+            UIMenu(options: .displayInline, children: [frosted]),
             UIMenu(title: "Длинный сеанс — со следующего подключения", options: .displayInline, children: [long]),
         ])
     }

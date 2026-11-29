@@ -76,6 +76,35 @@ final class BadgeRow: UIView {
 }
 
 /// The «Серверы» sheet: subscriptions as cards that open into their servers.
+/// PTLab 2.16 (the owner: «a see-through servers panel?»): the sheet of servers
+/// on frosted glass — the background behind it blurred and its colour showing
+/// through, the rows still easy to read. In PTLab only, until the owner chooses.
+enum ServersSheetLook {
+    static let key = "pt.lab.frostedServers"
+
+    static var frosted: Bool {
+        #if LAB
+        UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
+        #else
+        false
+        #endif
+    }
+
+    /// `view`'s fill: the page's grey, or frosted glass under everything in it.
+    static func fill(_ view: UIView) {
+        guard frosted else {
+            view.backgroundColor = .systemGroupedBackground
+            return
+        }
+        view.backgroundColor = .clear
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+        glass.isUserInteractionEnabled = false
+        glass.frame = view.bounds
+        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.insertSubview(glass, at: 0)
+    }
+}
+
 final class MinimalServersViewController: UIViewController, UIScrollViewDelegate, UIAdaptivePresentationControllerDelegate, UISearchTextFieldDelegate {
     private let list = ServerListView()
     /// «Поиск», above the subscriptions: hidden under the bar, a pull down in the
@@ -169,7 +198,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        ServersSheetLook.fill(view)
         view.tintColor = Theme.accent
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
@@ -203,7 +232,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// The bar of the page's tone and the grabber; «B» and «C» put their own in it.
     private func addBar() -> UIView {
         let bar = UIView()
-        bar.backgroundColor = .systemGroupedBackground
+        ServersSheetLook.fill(bar)
         view.addSubview(bar)
         bar.translatesAutoresizingMaskIntoConstraints = false
         let grabber = UIView()
@@ -408,7 +437,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func buildHeaderA() {
         let bar = UIView()
         // The page's own tone, so the first card does not run into the bar.
-        bar.backgroundColor = .systemGroupedBackground
+        ServersSheetLook.fill(bar)
         view.addSubview(bar)
         animatedBar = bar
         bar.translatesAutoresizingMaskIntoConstraints = false
