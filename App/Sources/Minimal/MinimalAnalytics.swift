@@ -26,6 +26,18 @@ enum AnalyticsLook {
 
     static var unified: Bool { style == .unified }
 
+    /// PTLab 2.9 (the owner, a variation of its own): in the top card the speed
+    /// «сейчас» first, «Трафик по времени» under it.
+    static let nowFirstKey = "pt.lab.analyticsNowFirst"
+
+    static var nowFirst: Bool {
+        #if LAB
+        UserDefaults.standard.bool(forKey: nowFirstKey)
+        #else
+        false
+        #endif
+    }
+
     /// PTLab 2.9 (the owner: a palette of its own, calm, not the accent): the
     /// same colours on every card, a little lighter in the dark theme.
     enum Calm {
@@ -1433,10 +1445,18 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
         hero.stack.spacing = 10
-        for item in [top, timelineBox, rule, nowTop, now] as [UIView] { hero.stack.addArrangedSubview(item) }
-        hero.stack.setCustomSpacing(12, after: timelineBox)
-        hero.stack.setCustomSpacing(12, after: rule)
-        hero.stack.setCustomSpacing(6, after: nowTop)
+        if AnalyticsLook.nowFirst {
+            // PTLab 2.9: «сейчас» on top, the session's columns under the rule.
+            for item in [nowTop, now, rule, top, timelineBox] as [UIView] { hero.stack.addArrangedSubview(item) }
+            hero.stack.setCustomSpacing(6, after: nowTop)
+            hero.stack.setCustomSpacing(12, after: now)
+            hero.stack.setCustomSpacing(12, after: rule)
+        } else {
+            for item in [top, timelineBox, rule, nowTop, now] as [UIView] { hero.stack.addArrangedSubview(item) }
+            hero.stack.setCustomSpacing(12, after: timelineBox)
+            hero.stack.setCustomSpacing(12, after: rule)
+            hero.stack.setCustomSpacing(6, after: nowTop)
+        }
         graph.widthAnchor.constraint(greaterThanOrEqualTo: now.widthAnchor, multiplier: 0.36).isActive = true
         graphHint.textAlignment = .center
         graphHint.numberOfLines = 0

@@ -7,6 +7,7 @@ final class RootViewController: UIViewController {
     private var shownLanguage: String?
     private var shownFont: String?
     private var shownLook: AnalyticsLook.Style?
+    private var shownNowFirst: Bool?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -54,8 +55,10 @@ final class RootViewController: UIViewController {
         let titles: [NSAttributedString.Key: Any]? = font.isEmpty ? nil : [.font: Theme.fixed(17, .semibold)]
         UINavigationBar.appearance().titleTextAttributes = titles
         // 3.6.21: PTLab's analytics look (`AnalyticsLook`) builds it again too.
-        guard shownStyle != Prefs.style || shownLanguage != Language.code || shownFont != font || shownLook != AnalyticsLook.style else { return }
+        guard shownStyle != Prefs.style || shownLanguage != Language.code || shownFont != font || shownLook != AnalyticsLook.style
+            || shownNowFirst != AnalyticsLook.nowFirst else { return }
         shownLook = AnalyticsLook.style
+        shownNowFirst = AnalyticsLook.nowFirst
         shownStyle = Prefs.style
         shownLanguage = Language.code
         shownFont = font

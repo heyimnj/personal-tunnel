@@ -254,7 +254,7 @@ final class LabHomeViewController: UIViewController {
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         var config = UIButton.Configuration.plain()
         config.attributedTitle = title
-        config.subtitle = note(current) + ". Смахните это окно вниз, подключитесь и перелистните на аналитику"
+        config.subtitle = note(current) + (AnalyticsLook.nowFirst && current != .unified ? ". «Сейчас» сверху" : "") + ". Смахните это окно вниз, подключитесь и перелистните на аналитику"
         config.titleLineBreakMode = .byWordWrapping
         // 2.8: a little room at the leading edge (the first letter was cut).
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
@@ -272,8 +272,17 @@ final class LabHomeViewController: UIViewController {
             LabSettings.longSession.toggle()
             self?.showAnalytics()
         }
+        // 2.9 (the owner): a variation of its own — the two graphs of the top card swapped.
+        let nowFirst = UIAction(title: "«Сейчас» сверху, «Трафик по времени» под ним",
+                                subtitle: "Для «как в 3.6.21» и «спокойной палитры»",
+                                state: AnalyticsLook.nowFirst ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!AnalyticsLook.nowFirst, forKey: AnalyticsLook.nowFirstKey)
+            Prefs.appearanceChanged.fire()
+            self?.showAnalytics()
+        }
         analyticsButton.menu = UIMenu(title: "Вид аналитики", children: [
             UIMenu(options: .displayInline, children: looks),
+            UIMenu(options: .displayInline, children: [nowFirst]),
             UIMenu(title: "Длинный сеанс — со следующего подключения", options: .displayInline, children: [long]),
         ])
     }
