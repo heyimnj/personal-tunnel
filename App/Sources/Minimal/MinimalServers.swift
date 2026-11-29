@@ -627,8 +627,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             UIView.animate(withDuration: run, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) { self.layoutBarFill() }
         }
         let work = DispatchWorkItem { [weak self] in
-            // PTLab 2.23 (the owner): 35 ms quicker than 2.22's 0.45 s.
-            UIView.animate(withDuration: 0.415, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
+            // PTLab 2.23 (the owner): 35 ms quicker than 2.22's 0.45 s; 2.26: 40 ms more.
+            UIView.animate(withDuration: 0.375, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
                 guard let self, self.barFinish?.isCancelled == false else { return }
                 self.barFinish = nil
                 self.barShare = nil
