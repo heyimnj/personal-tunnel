@@ -90,6 +90,30 @@ public struct TrafficTimeline: Equatable, Sendable {
         return (0 ..< count).map { Bucket(start: start + Int64($0) * width, up: Int64(up[$0].rounded()), down: Int64(down[$0].rounded())) }
     }
 
+    /// 3.6.23: the last seconds from the app's own speeds (a sample a second,
+    /// oldest first, the last one now): the session's totals at each of those
+    /// seconds, worked back from `now`, after the stored points. The extension
+    /// stores its points every minute or two; with columns of a minute early in a
+    /// session, the latest ones would otherwise be one even spread. A point that
+    /// would fall below the last stored one (the speeds and the totals disagree)
+    /// is left out: a fall reads as the core starting again.
+    public func appendingRecent(down: [Int64], up: [Int64], now: Sample) -> TrafficTimeline {
+        let count = min(down.count, up.count)
+        var points: [Sample] = []
+        var sample = now
+        for index in stride(from: count - 1, through: 0, by: -1) {
+            points.append(sample)
+            sample = Sample(time: sample.time - 1, up: sample.up - max(0, up[index]), down: sample.down - max(0, down[index]))
+        }
+        var result = self
+        let floor = samples.last
+        for point in points.reversed() {
+            if let floor, point.time <= floor.time || point.up < floor.up || point.down < floor.down { continue }
+            result.append(point)
+        }
+        return result
+    }
+
     /// 3.6.21 (the owner: half the chart was the night's empty dashes): a run of at
     /// least `minimumRun` empty columns becomes one column marked as a break
     /// (`gaps`: its index). Shorter quiet spells stay as they are.

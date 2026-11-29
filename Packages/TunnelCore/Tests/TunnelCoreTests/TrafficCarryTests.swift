@@ -50,3 +50,22 @@ final class TimelineIdleTests: XCTestCase {
         XCTAssertTrue(TrafficTimeline.collapsingIdle([], minimumRun: 4).buckets.isEmpty)
     }
 }
+
+final class TimelineRecentTests: XCTestCase {
+    /// The app's last seconds come after the stored points, worked back from now.
+    func testRecentSecondsFollowTheStoredPoints() {
+        let stored = TrafficTimeline(samples: [.init(time: 100, up: 0, down: 1_000)])
+        let now = TrafficTimeline.Sample(time: 110, up: 30, down: 1_600)
+        let recent = stored.appendingRecent(down: [100, 200, 300], up: [10, 10, 10], now: now)
+        XCTAssertEqual(recent.samples.map(\.time), [100, 108, 109, 110])
+        XCTAssertEqual(recent.samples.last, now)
+        XCTAssertEqual(recent.samples[1], .init(time: 108, up: 10, down: 1_100))
+    }
+
+    /// Speeds that add up to more than the totals moved: no point below the stored one.
+    func testNoFallBelowTheStoredPoint() {
+        let stored = TrafficTimeline(samples: [.init(time: 100, up: 0, down: 1_000)])
+        let recent = stored.appendingRecent(down: [900, 900], up: [0, 0], now: .init(time: 105, up: 0, down: 1_200))
+        XCTAssertEqual(recent.samples.map(\.time), [100, 105])
+    }
+}

@@ -31,11 +31,12 @@ enum AnalyticsLook {
     enum TimelineScale: String, CaseIterable { case hourly, growing, day }
     static let timelineScaleKey = "pt.lab.timelineScale"
 
+    /// 3.6.23 (the owner): the app's scale grows with the session.
     static var timelineScale: TimelineScale {
         #if LAB
         TimelineScale(rawValue: UserDefaults.standard.string(forKey: timelineScaleKey) ?? "") ?? .growing
         #else
-        .hourly
+        .growing
         #endif
     }
 
@@ -1982,7 +1983,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let now = Int64(Date().timeIntervalSince1970)
         let start = Int64(since.timeIntervalSince1970)
         if calm {
-            showHours(timeline, since: start, now: .init(time: now, up: totals.up, down: totals.down))
+            // 3.6.23: the last two minutes from the app's own speeds.
+            let history = App.shared.core.history.value
+            let recent = timeline.appendingRecent(down: history.down, up: history.up, now: .init(time: now, up: totals.up, down: totals.down))
+            showHours(recent, since: start, now: .init(time: now, up: totals.up, down: totals.down))
             return
         }
         let fine = timeline.buckets(from: start, width: 120, now: .init(time: now, up: totals.up, down: totals.down))

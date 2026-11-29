@@ -113,13 +113,8 @@ final class TunnelGlyph: UIView {
     /// PTLab 2.18 (the owner, for 3.6.23): once the tunnel is off, the stretch no
     /// longer melts where it is — it runs on, the way it was going, to the ring's
     /// gap at the stroke «|», and goes out into it there.
-    static var finishesIntoGap: Bool {
-        #if LAB
-        true
-        #else
-        false
-        #endif
-    }
+    /// 3.6.23: in the app too.
+    static let finishesIntoGap = true
     /// The stretch is running its last way into the gap.
     private var finishing = false
     private var finishToken = 0

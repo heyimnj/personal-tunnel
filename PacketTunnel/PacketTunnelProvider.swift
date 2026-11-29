@@ -51,6 +51,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// 3.5.23: the session's traffic over time, noted on the memory timer and
     /// stored with the memory sample (no wake-up or write of its own).
     private var traffic = TrafficTimeline()
+    /// 3.6.23: notes the traffic every minute in the session's first half hour.
+    private var earlyTrafficTimer: DispatchSourceTimer?
     /// 3.6.21: what the session's earlier core instances counted (see `TrafficCarry`).
     private var carry = TrafficCarry(started: 0)
 
@@ -407,6 +409,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func shutDown() {
         memoryTimer?.cancel()
         memoryTimer = nil
+        earlyTrafficTimer?.cancel()
+        earlyTrafficTimer = nil
         closeService()
         stopXray()
         xrayRuntime = nil
@@ -443,6 +447,29 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         timer.resume()
         memoryTimer = timer
+        startEarlyTraffic()
+    }
+
+    /// 3.6.23 (the owner: «Трафик по времени» with columns of a minute or two early
+    /// in a session): for the session's first half hour the traffic is noted and
+    /// stored every minute, not with the memory sample (every two minutes, stored
+    /// up to ten minutes late). Then this timer ends; the memory timer goes on.
+    private func startEarlyTraffic() {
+        earlyTrafficTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(10))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            guard let began = self.memoryStartedAt, Date().timeIntervalSince(began) < 1800 else {
+                self.earlyTrafficTimer?.cancel()
+                self.earlyTrafficTimer = nil
+                return
+            }
+            self.noteTraffic()
+            AppGroup.defaults.set(self.traffic.encoded, forKey: SharedKey.trafficTimeline)
+        }
+        timer.resume()
+        earlyTrafficTimer = timer
     }
 
     /// 3.3 (PT-16): the diagnostic half hour is over: back to «warn», even when the
