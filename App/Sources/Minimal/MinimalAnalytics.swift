@@ -38,26 +38,15 @@ enum AnalyticsLook {
         #endif
     }
 
-    /// PTLab 2.9 (the owner: a palette of its own, calm, not the accent): the
-    /// same colours on every card, a little lighter in the dark theme.
+    /// PTLab 2.10 (the owner: the calm palette «не пойдёт»; chose «монохром +
+    /// акцент»): the text's colour and greys, the accent only on what matters —
+    /// the download, the first server, the hours, TCP, the delay's arc.
     enum Calm {
-        private static func pair(_ light: UInt32, _ dark: UInt32) -> UIColor {
-            func color(_ hex: UInt32) -> UIColor {
-                UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-            }
-            let l = color(light), d = color(dark)
-            return UIColor { $0.userInterfaceStyle == .dark ? d : l }
-        }
-
-        /// Download: a quiet blue; upload: a sea green.
-        static let down = pair(0x4F7FD9, 0x6E9BF0)
-        static let up = pair(0x4FAE9B, 0x63C7B2)
-        /// The servers of the routes: blue, green, lilac, sand.
-        static let servers = [down, up, pair(0x8B82D6, 0xA49CEB), pair(0xC99A5B, 0xDDB27A)]
-        /// The delay: good, fair, poor — sage, amber, coral.
-        static let delayZones: [(upTo: Double, color: UIColor)] = [
-            (150, pair(0x6DB58A, 0x82CB9E)), (400, pair(0xD9A441, 0xE8B95E)), (.infinity, pair(0xD9705F, 0xEC8A7A)),
-        ]
+        static var down: UIColor { Theme.accent }
+        static let up = UIColor.systemGray
+        static var servers: [UIColor] { [Theme.accent, .systemGray2, .systemGray3, .systemGray4] }
+        /// The delay in the accent's shades: the darker, the higher (the owner's wish for 2.8).
+        static var delayZones: [(upTo: Double, color: UIColor)] { AnalyticsLook.delayZones }
     }
 
     /// PTLab 2.8 (the owner: «too many charts»): only the routes ring and the delay
@@ -1154,7 +1143,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             delayGauge.zones = AnalyticsLook.delayZones
             delayGauge.trackAlpha = 0.5
         }
-        if calm { delayGauge.zones = AnalyticsLook.Calm.delayZones }
+        if calm {
+            delayGauge.zones = AnalyticsLook.Calm.delayZones
+            delayGauge.trackAlpha = 0.5
+        }
         NSLayoutConstraint.activate([delayGauge.widthAnchor.constraint(equalToConstant: 110), delayGauge.heightAnchor.constraint(equalToConstant: 58)])
         delayValue.adjustsFontSizeToFitWidth = true
         delayValue.minimumScaleFactor = 0.6
@@ -1822,7 +1814,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var delayPulsing = false
 
     private func showDelay() {
-        if unified { delayGauge.zones = AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
+        if unified || calm { delayGauge.zones = AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
         let library = App.shared.library
         let kind = Prefs.pingMode == "alternative" ? "HTTP" : "HTTPS"
         var testing = false
@@ -1842,7 +1834,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 switch entry.result {
                 case let .delay(value):
                     delayValue.text = "\(value) ms"
-                    delayValue.textColor = unified ? .label : delayGauge.color(for: Double(value))
+                    delayValue.textColor = unified || calm ? .label : delayGauge.color(for: Double(value))
                     delayGauge.value = Double(value)
                 case let .failed(reason):
                     delayValue.text = reason.title

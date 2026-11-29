@@ -240,14 +240,14 @@ final class LabHomeViewController: UIViewController {
             switch style {
             case .shipped: return "как в 3.6.21"
             case .unified: return "от акцента, мало графиков (2.8)"
-            case .calm: return "спокойная палитра, по часам"
+            case .calm: return "монохром + акцент, по часам"
             }
         }
         func note(_ style: AnalyticsLook.Style) -> String {
             switch style {
             case .shipped: return "Как в приложении сейчас"
             case .unified: return "Графики только у маршрутов и задержки, в оттенках акцента; остальное цифрами"
-            case .calm: return "Раскладка как сейчас; свои спокойные цвета (синий, морская волна), не от акцента; «Трафик по времени» — столбик на каждый час"
+            case .calm: return "Раскладка как сейчас; всё цветом текста и серыми, акцентом только главное (загрузка, первый сервер, часы, TCP, дуга задержки); «Трафик по времени» — столбик на каждый час"
             }
         }
         var title = AttributedString("Аналитика: " + name(current) + "  ▾")
@@ -274,7 +274,7 @@ final class LabHomeViewController: UIViewController {
         }
         // 2.9 (the owner): a variation of its own — the two graphs of the top card swapped.
         let nowFirst = UIAction(title: "«Сейчас» сверху, «Трафик по времени» под ним",
-                                subtitle: "Для «как в 3.6.21» и «спокойной палитры»",
+                                subtitle: "Для «как в 3.6.21» и «монохром + акцент»",
                                 state: AnalyticsLook.nowFirst ? .on : .off) { [weak self] _ in
             UserDefaults.standard.set(!AnalyticsLook.nowFirst, forKey: AnalyticsLook.nowFirstKey)
             Prefs.appearanceChanged.fire()
