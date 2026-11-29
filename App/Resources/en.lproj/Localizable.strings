@@ -826,3 +826,4 @@
 "ещё не измерялась" = "not measured yet";
 "Сервер отвечает" = "The server answers";
 "Туннель" = "Tunnel";
+"%@ · адресов: %@" = "%@ · addresses: %@";

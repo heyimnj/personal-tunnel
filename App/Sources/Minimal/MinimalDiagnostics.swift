@@ -3,7 +3,7 @@ import UIKit
 
 /// PTLab 2.25 (the owner: the card version of 2.22 «looked AI-made»; of four mockups
 /// «Г», and every warning back; 2.28: «А» dropped): «Диагностика» for the Modern
-/// style — the check as a chain (tunnel, server, internet, memory), a mark and a
+/// style — the check as a chain (tunnel, server, DNS, internet), a mark and a
 /// figure each. No cards, no accent plates. The information is the Classic page's.
 /// In PTLab only, until the owner chooses.
 final class ModernDiagnosticsViewController: UIViewController {
@@ -26,6 +26,9 @@ final class ModernDiagnosticsViewController: UIViewController {
     private let content = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private var proxy: Probe = .idle
     private var internet: Probe = .idle
+    /// PTLab 2.29 (the owner: memory is no check — always measured, never a mark, and
+    /// in the log already): DNS instead — how long a name takes to resolve.
+    private var dns: Probe = .idle
     private var checking = false
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
@@ -120,20 +123,6 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     // MARK: State
-
-    private struct Memory {
-        let used: Double
-        let peak: Double
-        let limit: Double
-        let near: Bool
-        let date: Date
-    }
-
-    private var memory: Memory? {
-        guard let sample = MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)) else { return nil }
-        return Memory(used: sample.used, peak: sample.peak, limit: sample.available > 0 ? sample.used + sample.available : 50,
-                      near: sample.isNearLimit, date: sample.date)
-    }
 
     private var serverLine: String {
         guard let node = App.shared.library.activeNode else { return "—" }
@@ -231,15 +220,8 @@ final class ModernDiagnosticsViewController: UIViewController {
         let on = App.shared.tunnel.state.value.isOn
         step(on ? .ok : .idle, L("Туннель"), on ? L("запущен") + " · " + serverLine : L("Туннель остановлен"), nil)
         probeStep(proxy, L("Сервер отвечает"))
+        probeStep(dns, "DNS")
         probeStep(internet, L("Интернет"))
-        if let memory {
-            let time = DateFormatter.localizedString(from: memory.date, dateStyle: .none, timeStyle: .short)
-            step(memory.near ? .warn : .idle, L("Память расширения"),
-                 Lf("пик %@", String(format: "%.1f", memory.peak)) + " · " + Lf("Предел расширения ≈ %@ МиБ.", String(format: "%.0f", memory.limit)) + " · " + time,
-                 String(format: "%.1f ", memory.used) + L("МиБ"))
-        } else {
-            step(.idle, L("Память расширения"), L("ещё не измерялась"), nil)
-        }
     }
 
     // MARK: Actions
@@ -249,6 +231,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         Haptics.tap()
         checking = true
         proxy = .checking
+        dns = .checking
         internet = .checking
         show()
         Task { @MainActor in
@@ -260,6 +243,13 @@ final class ModernDiagnosticsViewController: UIViewController {
                 }
             } else {
                 self.proxy = .failed(L("Туннель не запущен"))
+            }
+            self.show()
+            // The name the checks ask for, through the system's resolver (the tunnel's DNS while it runs).
+            let host = URL(string: ConfigBuilder.probeURL)?.host ?? "www.gstatic.com"
+            switch await Self.resolve(host) {
+            case let .success(ms, count): self.dns = .passed(figure: "\(ms) ms", caption: Lf("%@ · адресов: %@", host, "\(count)"))
+            case let .failure(reason): self.dns = .failed(reason)
             }
             self.show()
             var request = URLRequest(url: URL(string: ConfigBuilder.probeURL)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
@@ -278,6 +268,44 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
+    private enum Resolved {
+        case success(Int, Int)
+        case failure(String)
+    }
+
+    /// The name resolved with `getaddrinfo` off the main thread: how long, how many
+    /// addresses; at most 8 s.
+    private static func resolve(_ host: String) async -> Resolved {
+        await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var done = false
+            func finish(_ result: Resolved) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !done else { return }
+                done = true
+                continuation.resume(returning: result)
+            }
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 8) {
+                finish(.failure(ProbeFailure.timeout.title))
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let start = Date()
+                var hints = addrinfo()
+                hints.ai_family = AF_UNSPEC
+                hints.ai_socktype = SOCK_STREAM
+                var list: UnsafeMutablePointer<addrinfo>?
+                let code = getaddrinfo(host, "443", &hints, &list)
+                let ms = Int(Date().timeIntervalSince(start) * 1000)
+                var count = 0
+                var item = list
+                while let current = item { count += 1; item = current.pointee.ai_next }
+                if list != nil { freeaddrinfo(list) }
+                finish(code == 0 ? .success(ms, count) : .failure(String(cString: gai_strerror(code))))
+            }
+        }
+    }
+
     private static func text(_ probe: Probe) -> String {
         switch probe {
         case .idle: return L("Не проверено")
@@ -292,7 +320,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         let report = [
             "\(TunnelController.appName) \(AboutViewController.version)",
             App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
-            Lf("Прокси: %@", Self.text(proxy)), Lf("Интернет: %@", Self.text(internet)),
+            Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
             MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)).map { $0.line } ?? "",

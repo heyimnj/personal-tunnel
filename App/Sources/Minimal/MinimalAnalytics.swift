@@ -838,19 +838,10 @@ final class HourBarsView: UIView, BackdropTinted {
         let width = max(2, (bounds.width - gap * (count - 1)) / count)
         let scale = max(1, window?.screen.scale ?? traitCollection.displayScale)
         func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        // PTLab 2.26 (the owner: as the TCP/UDP columns): no floor line — every place
-        // has its faint track, full height, and the column stands in it; the rounding
-        // follows the column's width (a fixed 5 pt made a long session's narrow
-        // columns look round).
+        // PTLab 2.29 (the owner: only the floor line away, as the TCP/UDP columns have
+        // none — not their tracks): the columns stand on nothing; the rounding follows
+        // the column's width (2.26: a fixed 5 pt made a long session's narrow ones round).
         let radius = max(1.5, min(5, width * 0.24))
-        let track = UIColor.label.withAlphaComponent(0.05).resolvedColor(with: traitCollection).cgColor
-        for slot in 0 ..< Int(count) {
-            let left = snap(CGFloat(slot) * (width + gap))
-            let barWidth = max(1 / scale, snap(CGFloat(slot) * (width + gap) + width) - left)
-            context.addPath(UIBezierPath(roundedRect: CGRect(x: left, y: 0, width: barWidth, height: height), cornerRadius: radius).cgPath)
-            context.setFillColor(track)
-            context.fillPath()
-        }
         let peak = max(minimumPeak, hours.map(\.bytes).max() ?? 1)
         let tint = color.resolvedColor(with: traitCollection)
         let clock = DateFormatter()
@@ -868,19 +859,18 @@ final class HourBarsView: UIView, BackdropTinted {
             let share = sqrt(CGFloat(hour.bytes) / CGFloat(peak))
             // PTLab 2.23 (the owner: the tallest looked sharp): it stops 2 pt under the
             // top, so its rounding is not cut by the graph's edge.
-            // An empty place is its track alone.
-            let raw = hour.bytes > 0 ? max(radius * 2, height * min(1, share)) : 0
+            // An empty place: a low stub. The tallest stops 2 pt under the top (2.23).
+            let raw = hour.bytes > 0 ? max(radius + 2, (height - 3) * min(1, share)) : 2
             let top = snap(height - raw)
             let shape = CGRect(x: left, y: top, width: barWidth, height: height - top)
-            let column = UIBezierPath(roundedRect: shape, cornerRadius: min(radius, barWidth / 2)).cgPath
-            if hour.bytes > 0 {
-                if windowed {
-                    columns.addPath(column)
-                } else {
-                    context.setFillColor(tint.cgColor)
-                    context.addPath(column)
-                    context.fillPath()
-                }
+            let corner = min(radius, barWidth / 2)
+            let column = UIBezierPath(roundedRect: shape, byRoundingCorners: [.topLeft, .topRight], cornerRadii: CGSize(width: corner, height: corner)).cgPath
+            if windowed, hour.bytes > 0 {
+                columns.addPath(column)
+            } else {
+                context.setFillColor(hour.bytes > 0 ? tint.cgColor : UIColor.label.withAlphaComponent(0.1).cgColor)
+                context.addPath(column)
+                context.fillPath()
             }
             // Every third hour of the clock (00, 03, … 21) is named under its column.
             let date = Date(timeIntervalSince1970: TimeInterval(hour.start))
