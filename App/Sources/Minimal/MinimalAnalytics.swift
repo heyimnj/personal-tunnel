@@ -49,6 +49,27 @@ enum AnalyticsLook {
         static var delayZones: [(upTo: Double, color: UIColor)] { AnalyticsLook.delayZones }
     }
 
+    /// PTLab 2.11 (the owner: red on the red top of the background looks right,
+    /// on its white bottom it does not): a card's colour comes from the background
+    /// behind it — its hue, a little deeper, dark enough to stand on the card; a
+    /// near-white or near-black spot gives a quiet grey. Without a background of
+    /// one's own: the accent.
+    static func tint(onBackground background: UIColor?, traits: UITraitCollection) -> UIColor {
+        guard let background else { return Theme.accent }
+        var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0, alpha: CGFloat = 0
+        background.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha)
+        // A pale or dark spot carries little colour: its saturation, not the hue, decides.
+        let colourful = min(1, saturation * min(1, brightness * 1.6))
+        let dark = traits.userInterfaceStyle == .dark
+        return UIColor(hue: hue, saturation: min(0.9, colourful * 1.15),
+                       brightness: dark ? 0.78 + 0.17 * colourful : 0.55 + 0.32 * colourful, alpha: 1)
+    }
+
+    /// The delay's three zones in shades of `base`: the darker, the higher the delay.
+    static func delayZones(_ base: UIColor) -> [(upTo: Double, color: UIColor)] {
+        [(150, shade(of: base, 0.62)), (400, shade(of: base, 0.32)), (.infinity, base)]
+    }
+
     /// PTLab 2.8 (the owner: «too many charts»): only the routes ring and the delay
     /// gauge stay charts; the rest are figures.
     /// The delay's three zones in the accent: the darker, the higher the delay.
@@ -186,7 +207,7 @@ final class SpeedGraphView: UIView {
     /// The neutral colours follow the theme (layers keep a resolved colour).
     private func paint() {
         let style = AnalyticsLook.style
-        let downColor = (style == .unified ? AnalyticsLook.download : style == .calm ? AnalyticsLook.Calm.down : Self.liveDownColor).resolvedColor(with: traitCollection)
+        let downColor = (downOverride ?? (style == .unified ? AnalyticsLook.download : style == .calm ? AnalyticsLook.Calm.down : Self.liveDownColor)).resolvedColor(with: traitCollection)
         let upColor = (style == .unified ? AnalyticsLook.upload : style == .calm ? AnalyticsLook.Calm.up : Self.liveUpColor).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
@@ -206,6 +227,9 @@ final class SpeedGraphView: UIView {
 
     /// A new accent (3.6.21: the unified look draws in it).
     func repaint() { paint() }
+
+    /// PTLab 2.11: the download's colour taken from the background behind the card.
+    var downOverride: UIColor? { didSet { paint() } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -884,6 +908,21 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// PTLab 2.9: the calm palette and the traffic by the hour.
     private var calm: Bool { style == .calm }
     private let hourBars = HourBarsView()
+    /// PTLab 2.11: each card's colour from the background behind it (monochrome + accent).
+    private weak var heroCard: UIView?
+    private weak var trafficCard: UIView?
+    private weak var delayCard: UIView?
+    private weak var routesCard: UIView?
+    private weak var connectionsCardView: UIView?
+    private var heroTint: UIColor = Theme.accent
+    private var trafficTint: UIColor = Theme.accent
+    private var delayTint: UIColor = Theme.accent
+    private var routesTint: UIColor = Theme.accent
+    private var connectionsTint: UIColor = Theme.accent
+    private weak var heroDownIcon: UIImageView?
+    private weak var tcpDot: UIView?
+    /// The background's colours and the cards' places the tints were taken for.
+    private var tintedFor: String?
     private var downTint: UIColor { unified ? AnalyticsLook.download : calm ? AnalyticsLook.Calm.down : SpeedGraphView.downColor }
     private var upTint: UIColor { unified ? AnalyticsLook.upload : calm ? AnalyticsLook.Calm.up : SpeedGraphView.upColor }
     /// 3.5.23: «Трафик по времени».
@@ -1003,7 +1042,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { showBackground() }
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+            showBackground()
+            // PTLab 2.11: the other theme has its own background, so its own tints.
+            view.setNeedsLayout()
+        }
     }
 
     override func viewDidLoad() {
@@ -1018,6 +1061,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             self.timelineShownAt = nil
             self.behind = true
             // The delay's zones and colour follow the accent at once.
+            self.tintedFor = nil
+            self.view.setNeedsLayout()
             self.showDelay()
         }
         scroll.alwaysBounceVertical = true
@@ -1075,6 +1120,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         ])
 
         let hero = makeHero()
+        heroCard = hero
 
         func small(_ text: String) -> UILabel { UILabel(text, font: Theme.font(.footnote, .medium), color: .secondaryLabel) }
         func tile() -> AnalyticsCard {
@@ -1115,6 +1161,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             amount("arrow.down", downTint, downTotal), amount("arrow.up", upTint, upTotal),
         ])
         let traffic = tile()
+        trafficCard = traffic
         trafficNote.textAlignment = .center
         trafficNote.adjustsFontSizeToFitWidth = true
         trafficNote.minimumScaleFactor = 0.8
@@ -1154,6 +1201,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         delayCaption.textAlignment = .center
         delayCaption.font = Theme.font(.caption1)
         let delay = tile()
+        delayCard = delay
         let delayTitle = small(L("Задержка"))
         let refresh = UIImageView(image: UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.caption1, .semibold))))
         refresh.tintColor = .tertiaryLabel
@@ -1194,6 +1242,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // a tap opens the open connections.
         func count(_ color: UIColor, _ label: UILabel) -> UIView {
             let dot = UIView()
+            if tcpDot == nil { tcpDot = dot }
             dot.backgroundColor = color
             dot.layer.cornerRadius = 4
             dot.translatesAutoresizingMaskIntoConstraints = false
@@ -1210,6 +1259,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // PTLab 2.8 (unified look): the counts only, no columns.
         for item in (unified ? [connectionsHead, countsRow] : [connectionsHead, columns, countsRow]) as [UIView] { connectionsCard.stack.addArrangedSubview(item) }
         columnsPeak.isHidden = unified
+        connectionsCardView = connectionsCard
         let connections = pressable(connectionsCard, label: L("Открытые соединения")) { [weak self] in
             self?.present(ConnectionsViewController.wrapped(udp: nil), animated: true)
         }
@@ -1217,6 +1267,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
         // Routes (4:2): the rings on the left, the largest routes beside them.
         let routes = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+        routesCard = routes
         routes.stack.alignment = .fill
         routes.stack.spacing = 10
         let ringView: UIView = unified ? routeRing : routeRings
@@ -1356,6 +1407,47 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         flush()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if calm { takeTints() }
+    }
+
+    /// PTLab 2.11: each card's colour from the background behind it, where the card
+    /// stands with the page at its top (the background stays while the list moves).
+    private func takeTints() {
+        guard calm, view.bounds.height > 0 else { return }
+        let traits = view.traitCollection
+        let cards = [heroCard, trafficCard, delayCard, routesCard, connectionsCardView]
+        let size = view.bounds.size
+        let centres: [CGPoint] = cards.map { card in
+            guard let card, card.superview != nil else { return CGPoint(x: 0.5, y: 0.5) }
+            let inScroll = card.convert(CGPoint(x: card.bounds.midX, y: card.bounds.midY), to: scroll)
+            // As if the list stood at its top: the page's top inset, not the scroll.
+            let y = inScroll.y + pageInsets.top
+            return CGPoint(x: inScroll.x / max(1, size.width), y: y / max(1, size.height))
+        }
+        let background = Wallpaper.active(traits) ? Prefs.backgroundColors(dark: traits.userInterfaceStyle == .dark).joined(separator: "|") : "accent " + Theme.accent.hexString
+        let key = background + "/" + centres.map { String(format: "%.2f,%.2f", $0.x, $0.y) }.joined(separator: ";") + "/\(traits.userInterfaceStyle.rawValue)"
+        guard key != tintedFor else { return }
+        tintedFor = key
+        let tints = centres.map { AnalyticsLook.tint(onBackground: Wallpaper.color(at: $0, traits: traits), traits: traits) }
+        heroTint = tints[0]
+        trafficTint = tints[1]
+        delayTint = tints[2]
+        routesTint = tints[3]
+        connectionsTint = tints[4]
+        graph.downOverride = heroTint
+        heroDownIcon?.tintColor = heroTint
+        if !legendIcons.isEmpty { legendIcons[0].color = trafficTint }
+        columns.lowerColor = connectionsTint
+        columns.setNeedsDisplay()
+        tcpDot?.backgroundColor = connectionsTint
+        timelineShownAt = nil
+        behind = true
+        showDelay()
+        DispatchQueue.main.async { [weak self] in self?.flush(force: true) }
+    }
+
     /// Everything as it is now, at once.
     private func refresh() {
         let client = App.shared.core
@@ -1375,6 +1467,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             number.minimumScaleFactor = 0.6
             let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
             icon.tintColor = color
+            if symbol == "arrow.down" { heroDownIcon = icon }
             let figure = UIStackView(.horizontal, spacing: 3, alignment: .firstBaseline, [number, unit])
             let row = UIStackView(.horizontal, spacing: 4, alignment: .center, [icon, figure])
             row.setContentHuggingPriority(.required, for: .horizontal)
@@ -1597,7 +1690,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let from = start - ((start + offset) % 3600 + 3600) % 3600
         var hours = timeline.buckets(from: from, width: 3600, now: now).map { HourBarsView.Hour(start: $0.start, bytes: $0.total) }
         if hours.count > 24 { hours.removeFirst(hours.count - 24) }
-        hourBars.color = downTint
+        hourBars.color = calm ? heroTint : downTint
         hourBars.slots = max(12, hours.count)
         hourBars.hours = hours
         let clock = DateFormatter()
@@ -1641,7 +1734,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         trafficRing.parts = greyed
             ? [(value: Double(downShown), color: .systemGray2), (value: Double(upShown), color: .systemGray4)]
-            : [(value: Double(downBytes), color: downTint), (value: Double(upBytes), color: upTint)]
+            : [(value: Double(downBytes), color: calm ? trafficTint : downTint), (value: Double(upBytes), color: upTint)]
         if !unified, graphHint.isHidden != (status != nil) { graphHint.isHidden = status != nil }
     }
 
@@ -1735,7 +1828,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 case L("Остальные"): return .systemGray2
                 default:
                     defer { servers += 1 }
-                    return calm ? AnalyticsLook.Calm.servers[servers % AnalyticsLook.Calm.servers.count] : AnalyticsLook.server(servers)
+                    return calm ? (servers == 0 ? routesTint : AnalyticsLook.Calm.servers[servers % AnalyticsLook.Calm.servers.count]) : AnalyticsLook.server(servers)
                 }
             }
             switch route.key {
@@ -1814,7 +1907,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var delayPulsing = false
 
     private func showDelay() {
-        if unified || calm { delayGauge.zones = AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
+        if unified || calm { delayGauge.zones = calm ? AnalyticsLook.delayZones(delayTint) : AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
         let library = App.shared.library
         let kind = Prefs.pingMode == "alternative" ? "HTTP" : "HTTPS"
         var testing = false

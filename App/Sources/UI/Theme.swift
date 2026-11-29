@@ -676,6 +676,33 @@ enum Wallpaper {
 
     private static let cache = NSCache<NSString, UIImage>()
 
+    /// PTLab 2.11: the background's colour at a point of the screen (`unit`: 0…1
+    /// across and down), blended the way `image` blends it; nil without one.
+    static func color(at unit: CGPoint, traits: UITraitCollection) -> UIColor? {
+        guard active(traits) else { return nil }
+        let colors = Prefs.backgroundColors(dark: traits.userInterfaceStyle == .dark).compactMap { UIColor(hex: $0) }.map { color -> [CGFloat] in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return [r, g, b]
+        }
+        guard !colors.isEmpty else { return nil }
+        let corners: [[CGFloat]]
+        switch colors.count {
+        case 1: corners = Array(repeating: colors[0], count: 4)
+        case 2: corners = [colors[0], colors[0], colors[1], colors[1]]
+        case 3: corners = [colors[0], colors[1], colors[2], colors[2]]
+        default: corners = Array(colors.prefix(4))
+        }
+        let u = max(0, min(1, unit.x)), v = max(0, min(1, unit.y))
+        var rgb: [CGFloat] = [0, 0, 0]
+        for channel in 0 ..< 3 {
+            let top = corners[0][channel] * (1 - u) + corners[1][channel] * u
+            let bottom = corners[2][channel] * (1 - u) + corners[3][channel] * u
+            rgb[channel] = top * (1 - v) + bottom * v
+        }
+        return UIColor(red: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+    }
+
     static func image(_ hexes: [String]) -> UIImage {
         let key = hexes.joined(separator: "|") as NSString
         if let cached = cache.object(forKey: key) { return cached }
