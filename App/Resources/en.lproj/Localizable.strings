@@ -802,3 +802,4 @@
 "подробный отчёт выключен: прошло 30 минут" = "detailed report off: 30 minutes passed";
 "подробный отчёт: %@" = "detailed report: %@";
 "последняя проверка: %@" = "last check: %@";
+"У светлой и тёмной темы свой фон. Пока фон тёмной темы не задан, он такой же, как у светлой." = "The light and the dark theme each have their own background. Until the dark theme's is set, it is the same as the light one's.";

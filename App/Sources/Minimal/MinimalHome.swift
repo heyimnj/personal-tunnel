@@ -215,6 +215,12 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
     }
 
+    /// 3.6.21: the light and the dark theme have their own backgrounds.
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { Wallpaper.apply(to: view, holder: &wallpaper) }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         connection.safeInsets = view.safeAreaInsets

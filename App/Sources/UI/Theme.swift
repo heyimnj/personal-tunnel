@@ -668,8 +668,11 @@ class TapControl: UIControl {
 /// four: top left, top right, bottom left, bottom right. Drawn once, small, and
 /// stretched smoothly by the image view: nothing is redrawn per frame.
 enum Wallpaper {
-    /// Shown instead of the plain background.
-    static var active: Bool { Prefs.style == .minimal && Prefs.customBackground }
+    /// Shown instead of the plain background, in the theme of `traits` (3.6.21:
+    /// each theme has its own).
+    static func active(_ traits: UITraitCollection) -> Bool {
+        Prefs.style == .minimal && Prefs.customBackground(dark: traits.userInterfaceStyle == .dark)
+    }
 
     private static let cache = NSCache<NSString, UIImage>()
 
@@ -714,14 +717,15 @@ enum Wallpaper {
 
     /// Puts the background into `view` (under everything) or takes it away.
     static func apply(to view: UIView, holder: inout UIImageView?) {
-        guard active else {
+        let dark = view.traitCollection.userInterfaceStyle == .dark
+        guard active(view.traitCollection) else {
             holder?.removeFromSuperview()
             holder = nil
             view.backgroundColor = Theme.background
             return
         }
         let imageView = holder ?? UIImageView()
-        imageView.image = image(Prefs.backgroundColors)
+        imageView.image = image(Prefs.backgroundColors(dark: dark))
         imageView.contentMode = .scaleToFill
         imageView.layer.minificationFilter = .linear
         imageView.layer.magnificationFilter = .linear

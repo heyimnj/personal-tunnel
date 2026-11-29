@@ -774,11 +774,22 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// The list is on its way to the top after a tap on the tab.
     var isScrollingToTop: Bool { topAnimator != nil }
 
+    /// The page is clear over the owner's background, else the plain one (3.6.21:
+    /// the theme decides which).
+    private func showBackground() {
+        view.backgroundColor = Wallpaper.active(view.traitCollection) ? .clear : Theme.background
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { showBackground() }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         // 3.5: over Home's wallpaper when the owner chose one.
-        view.backgroundColor = Wallpaper.active ? .clear : Theme.background
-        Prefs.appearanceChanged.observe(self) { [weak self] in self?.view.backgroundColor = Wallpaper.active ? .clear : Theme.background }
+        showBackground()
+        Prefs.appearanceChanged.observe(self) { [weak self] in self?.showBackground() }
         scroll.alwaysBounceVertical = true
         // The page's insets come from Home (see pageInsets), never from UIKit: inside
         // the pager UIKit hands this page its status-bar inset late, which first

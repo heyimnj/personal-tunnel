@@ -109,16 +109,33 @@ enum Prefs {
     /// 3.5: the Minimal Home and analytics on a background of the owner's own
     /// colours, as in 1.x (its keys: `personal.modern.customBackground`, up to four
     /// «RRGGBB» joined by «|» in `personal.modern.gradientColors`).
-    static var customBackground: Bool {
-        get { bool("personal.modern.customBackground", false) }
-        set { defaults.set(newValue, forKey: "personal.modern.customBackground"); appearanceChanged.fire() }
+    /// 3.6.21 (the owner): the light and the dark theme each have their own
+    /// background. The light one keeps 1.x's keys; the dark one has keys of its
+    /// own (`….dark`) and, until it is first saved, is the same as the light one.
+    static func customBackground(dark: Bool) -> Bool {
+        if dark, defaults.object(forKey: "personal.modern.customBackground.dark") != nil {
+            return bool("personal.modern.customBackground.dark", false)
+        }
+        return bool("personal.modern.customBackground", false)
+    }
+
+    static func setCustomBackground(_ value: Bool, dark: Bool) {
+        defaults.set(value, forKey: dark ? "personal.modern.customBackground.dark" : "personal.modern.customBackground")
+        appearanceChanged.fire()
+    }
+
+    /// Both themes back to the plain background («Сбросить всё»).
+    static func resetBackgrounds() {
+        defaults.set(false, forKey: "personal.modern.customBackground")
+        defaults.set(false, forKey: "personal.modern.customBackground.dark")
+        appearanceChanged.fire()
     }
 
     static let maxBackgroundColors = 4
 
-    static var backgroundColors: [String] {
-        get {
-            let stored: String? = defaults.string(forKey: "personal.modern.gradientColors") ?? defaults.string(forKey: "personal.modern.backgroundHex")
+    static func backgroundColors(dark: Bool) -> [String] {
+            let own: String? = dark ? defaults.string(forKey: "personal.modern.gradientColors.dark") : nil
+            let stored: String? = own ?? defaults.string(forKey: "personal.modern.gradientColors") ?? defaults.string(forKey: "personal.modern.backgroundHex")
             let raw: String = stored ?? "212121"
             var values: [String] = []
             for part in raw.split(separator: "|") {
@@ -128,13 +145,17 @@ enum Prefs {
             }
             if values.isEmpty { values = ["212121"] }
             return Array(values.prefix(maxBackgroundColors))
-        }
-        set {
-            let values = Array(newValue.prefix(maxBackgroundColors))
+    }
+
+    static func setBackgroundColors(_ colors: [String], dark: Bool) {
+        let values = Array(colors.prefix(maxBackgroundColors))
+        if dark {
+            defaults.set(values.joined(separator: "|"), forKey: "personal.modern.gradientColors.dark")
+        } else {
             defaults.set(values.joined(separator: "|"), forKey: "personal.modern.gradientColors")
             if let first = values.first { defaults.set(first, forKey: "personal.modern.backgroundHex") }
-            appearanceChanged.fire()
         }
+        appearanceChanged.fire()
     }
 
     static var textHex: String? {

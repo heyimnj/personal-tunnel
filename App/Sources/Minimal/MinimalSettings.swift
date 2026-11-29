@@ -105,7 +105,7 @@ final class AppearanceViewController: ColorsViewController {
     private func resetAll() {
         discardChanges()
         Prefs.setAccentHex(nil)
-        Prefs.customBackground = false
+        Prefs.resetBackgrounds()
         Prefs.textHex = nil
         Prefs.panelHex = nil
         Prefs.cardHex = nil
@@ -252,7 +252,8 @@ final class NetworkSettingsViewController: FormViewController {
 /// owner): a colour changes nothing until the ✓ at the top right — it shows while
 /// something waits — and the colour panel has «Сбросить» for its own part.
 class ColorsViewController: FormViewController {
-    enum Part: Hashable { case accent, background, text, panel, cards }
+    /// `background`: the light theme's; `backgroundDark`: the dark theme's (3.6.21).
+    enum Part: Hashable { case accent, background, backgroundDark, text, panel, cards }
     enum Change { case color(UIColor), reset, colors([String]) }
 
     private let withBackground: Bool
@@ -317,29 +318,33 @@ class ColorsViewController: FormViewController {
     private static func stored(_ part: Part, traits: UITraitCollection) -> UIColor {
         switch part {
         case .accent: return Theme.accent
-        case .background: return Prefs.customBackground ? (UIColor(hex: Prefs.backgroundColors.first) ?? standard(part, traits: traits)) : standard(part, traits: traits)
+        case .background, .backgroundDark:
+            let dark = part == .backgroundDark
+            return Prefs.customBackground(dark: dark) ? (UIColor(hex: Prefs.backgroundColors(dark: dark).first) ?? standard(part, traits: traits)) : standard(part, traits: traits)
         case .text: return Theme.text
         case .panel: return Theme.panel
         case .cards: return UIColor(hex: Prefs.cardHex) ?? standard(part, traits: traits)
         }
     }
 
-    /// The background's colours as they would be saved; empty: the plain background.
-    var backgroundDraft: [String] {
-        get {
-            switch pending[.background] {
-            case let .colors(hexes)?: return hexes
-            case .reset?: return []
-            default: return Prefs.customBackground ? Prefs.backgroundColors : []
-            }
+    /// The theme's background colours as they would be saved; empty: the plain background.
+    func backgroundDraft(dark: Bool) -> [String] {
+        switch pending[dark ? .backgroundDark : .background] {
+        case let .colors(hexes)?: return hexes
+        case .reset?: return []
+        default: return Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
         }
-        set { pending[.background] = .colors(newValue) }
+    }
+
+    func setBackgroundDraft(_ hexes: [String], dark: Bool) {
+        pending[dark ? .backgroundDark : .background] = .colors(hexes)
     }
 
     /// The background as a small picture: the gradient, or the plain colour.
     /// 3.5.28 (the owner): a circle like the other colours' (the wide tile stood out).
     func backgroundSwatch(size: CGSize = CGSize(width: 28, height: 28)) -> UIImage {
-        let hexes = backgroundDraft
+        // The theme shown now (3.6.21: each has its own background).
+        let hexes = backgroundDraft(dark: traitCollection.userInterfaceStyle == .dark)
         let source = hexes.isEmpty ? nil : Wallpaper.image(hexes)
         let plain = Theme.background.resolvedColor(with: traitCollection)
         let ring = UIColor.systemGray4.resolvedColor(with: traitCollection)
@@ -359,7 +364,8 @@ class ColorsViewController: FormViewController {
     static func standard(_ part: Part, traits: UITraitCollection) -> UIColor {
         switch part {
         case .accent: return UIColor(hex: Prefs.style == .classic ? "3478F6" : "FA243C") ?? .systemRed
-        case .background: return Theme.background.resolvedColor(with: traits)
+        case .background: return Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traits, UITraitCollection(userInterfaceStyle: .light)]))
+        case .backgroundDark: return Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traits, UITraitCollection(userInterfaceStyle: .dark)]))
         case .text: return UIColor.label.resolvedColor(with: traits)
         case .panel: return UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)
         case .cards: return UIColor.secondarySystemBackground.resolvedColor(with: traits)
@@ -380,10 +386,11 @@ class ColorsViewController: FormViewController {
             let hex: String? = { if case let .color(color) = change { return color.hexString }; return nil }()
             switch part {
             case .accent: Prefs.setAccentHex(hex)
-            case .background:
+            case .background, .backgroundDark:
+                let dark = part == .backgroundDark
                 let hexes: [String] = { if case let .colors(list) = change { return list }; return hex.map { [$0] } ?? [] }()
-                if !hexes.isEmpty { Prefs.backgroundColors = hexes }
-                Prefs.customBackground = !hexes.isEmpty
+                if !hexes.isEmpty { Prefs.setBackgroundColors(hexes, dark: dark) }
+                Prefs.setCustomBackground(!hexes.isEmpty, dark: dark)
             case .text: Prefs.textHex = hex
             case .panel: Prefs.panelHex = hex
             case .cards: Prefs.cardHex = hex
@@ -437,8 +444,13 @@ final class BackgroundViewController: FormViewController {
         return UIBarButtonItem(customView: button)
     }()
 
+    /// 3.6.21 (the owner): which theme's background is being chosen; it opens on
+    /// the theme shown now.
+    private var dark: Bool
+
     init(owner: ColorsViewController) {
         self.owner = owner
+        dark = owner.traitCollection.userInterfaceStyle == .dark
         super.init(title: L("Цвет фона"))
     }
 
@@ -465,8 +477,13 @@ final class BackgroundViewController: FormViewController {
     }
 
     private var draft: [String] {
-        get { owner?.backgroundDraft ?? [] }
-        set { owner?.backgroundDraft = newValue }
+        get { owner?.backgroundDraft(dark: dark) ?? [] }
+        set { owner?.setBackgroundDraft(newValue, dark: dark) }
+    }
+
+    /// The plain background of the theme being chosen.
+    private var plainColor: UIColor {
+        Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traitCollection, UITraitCollection(userInterfaceStyle: dark ? .dark : .light)]))
     }
 
     /// Where each colour stands, as the background lays them out.
@@ -480,7 +497,7 @@ final class BackgroundViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
-        let plain = Theme.background.resolvedColor(with: traitCollection).hexString
+        let plain = plainColor.hexString
         let colors = draft.isEmpty ? [plain] : draft
         var rows: [FormRow] = colors.indices.map { index in
             .paint(title: Self.place(index, of: colors.count), get: { UIColor(hex: colors[index]) ?? .black },
@@ -509,7 +526,12 @@ final class BackgroundViewController: FormViewController {
                 self?.rebuild()
             })
         }
-        var sections = [FormSection(L("Цвета"), footer: L("Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: по углам."), rows)]
+        let theme = FormSection([
+            .picker(title: L("Тема"), options: [("light", L("Светлая")), ("dark", L("Тёмная"))],
+                    get: { [weak self] in self?.dark == true ? "dark" : "light" }, set: { [weak self] in self?.dark = $0 == "dark" }),
+            .note(L("У светлой и тёмной темы свой фон. Пока фон тёмной темы не задан, он такой же, как у светлой.")),
+        ])
+        var sections = [theme, FormSection(L("Цвета"), footer: L("Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: по углам."), rows)]
         if !draft.isEmpty {
             sections.append(FormSection([.button(title: L("Сбросить фон"), destructive: true) { [weak self] in
                 self?.draft = []
@@ -525,7 +547,7 @@ final class BackgroundViewController: FormViewController {
         let hexes = draft
         if hexes.isEmpty {
             preview.image = nil
-            preview.backgroundColor = Theme.background
+            preview.backgroundColor = plainColor
         } else {
             preview.image = Wallpaper.image(hexes)
         }
