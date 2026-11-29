@@ -13,6 +13,14 @@ final class HandoffScrollView: UIScrollView {
     /// list used to take it, scrolled to its end, and the page swipe was lost.
     /// 3.5.7: told which way the finger goes (`upward`: into the list).
     var acceptsDrag: ((_ upward: Bool) -> Bool)?
+    /// PTLab 2.12: the list moved (analytics keeps the charts' windows onto the
+    /// background in place).
+    var onScroll: (() -> Void)?
+
+    override var contentOffset: CGPoint {
+        didSet { if contentOffset != oldValue { onScroll?() } }
+    }
+
     private var anchor: CGFloat?
     /// How far past its top the list stood when the pull began (a drag that
     /// caught it in the bounce after a flick); the pull starts from there.

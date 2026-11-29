@@ -121,6 +121,98 @@ enum AnalyticsLook {
     }
 }
 
+/// PTLab 2.12 (the owner: the cards are see-through and take the colour behind
+/// them; the charts' colour must too — red on the red, light on the white, as the
+/// list moves): a chart's coloured part is a window onto the background, deepened
+/// (`AnalyticsLook.tint(onBackground:)` applied to its colours). The background
+/// stays where it is on the screen; `align` moves the window's picture as the
+/// chart moves, so only a layer's place changes while the list scrolls.
+final class BackdropTint {
+    let layer = CALayer()
+    let mask = CAShapeLayer()
+
+    init(stroke lineWidth: CGFloat? = nil, cap: CAShapeLayerLineCap = .butt, opacity: Float = 1) {
+        layer.mask = mask
+        layer.contentsGravity = .resize
+        layer.magnificationFilter = .linear
+        layer.opacity = opacity
+        let still: [String: CAAction] = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "hidden": NSNull(), "opacity": NSNull(), "path": NSNull(), "frame": NSNull()]
+        layer.actions = still
+        mask.actions = still
+        if let lineWidth {
+            mask.fillColor = nil
+            mask.strokeColor = UIColor.black.cgColor
+            mask.lineWidth = lineWidth
+            mask.lineCap = cap
+        } else {
+            mask.fillColor = UIColor.black.cgColor
+        }
+    }
+
+    /// The picture is the whole screen, placed where the screen is from `view`.
+    func align(in view: UIView) {
+        guard let window = view.window else { return }
+        let screen = view.convert(window.bounds, from: window)
+        guard layer.frame != screen else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = screen
+        mask.frame = CGRect(x: -screen.minX, y: -screen.minY, width: max(1, view.bounds.width), height: max(1, view.bounds.height))
+        CATransaction.commit()
+    }
+
+    func set(_ picture: CGImage?, on host: CALayer) {
+        if layer.superlayer !== host { host.addSublayer(layer) }
+        layer.contents = picture
+        layer.isHidden = picture == nil
+    }
+
+    func set(path: CGPath?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.path = path
+        CATransaction.commit()
+    }
+}
+
+/// A chart whose coloured part can be a window onto the background (PTLab 2.12).
+protocol BackdropTinted: UIView {
+    var backdrop: CGImage? { get set }
+    var tints: [BackdropTint] { get }
+}
+
+extension BackdropTinted {
+    func alignBackdrop() {
+        guard backdrop != nil else { return }
+        for tint in tints { tint.align(in: self) }
+    }
+
+    func showBackdrop() {
+        for tint in tints { tint.set(backdrop, on: layer) }
+        alignBackdrop()
+        setNeedsDisplay()
+    }
+}
+
+extension AnalyticsLook {
+    private static var backdropCache: (key: String, image: CGImage)?
+
+    /// The background's picture with every colour deepened as a chart's colour
+    /// (PTLab 2.12, «монохром + акцент» over a background of one's own); nil otherwise.
+    static func backdrop(_ traits: UITraitCollection) -> CGImage? {
+        guard style == .calm, Wallpaper.active(traits) else { return nil }
+        let dark = traits.userInterfaceStyle == .dark
+        let hexes = Prefs.backgroundColors(dark: dark).map { hex in
+            tint(onBackground: UIColor(hex: hex), traits: traits).hexString
+        }
+        let key = hexes.joined(separator: "|")
+        if let cached = backdropCache, cached.key == key { return cached.image }
+        guard let image = Wallpaper.image(hexes).cgImage else { return nil }
+        backdropCache = (key, image)
+        return image
+    }
+}
+
 /// A rounded card of the analytics page.
 final class AnalyticsCard: UIView {
     let stack = UIStackView(.vertical, spacing: 10, alignment: .leading, [])
@@ -155,7 +247,12 @@ final class AnalyticsCard: UIView {
 /// changed): drawn as the core's memory line is — smooth lines over soft washes
 /// of their own colour, no grid, a dot where each line ends now. It runs from
 /// edge to edge of its card, under the figures.
-final class SpeedGraphView: UIView {
+final class SpeedGraphView: UIView, BackdropTinted {
+    /// PTLab 2.12: the download's line a window onto the background.
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop(); paint(); drawnSize = nil; setNeedsLayout() } } }
+    private let downTint = BackdropTint(stroke: 1.8, cap: .round)
+    var tints: [BackdropTint] { [downTint] }
+
     private let down = CAShapeLayer()
     private let up = CAShapeLayer()
     private let downWash = CAGradientLayer()
@@ -211,7 +308,7 @@ final class SpeedGraphView: UIView {
         let upColor = (style == .unified ? AnalyticsLook.upload : style == .calm ? AnalyticsLook.Calm.up : Self.liveUpColor).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
-        down.strokeColor = downColor.cgColor
+        down.strokeColor = backdrop != nil ? UIColor.clear.cgColor : downColor.cgColor
         up.strokeColor = upColor.cgColor
         downDot.fillColor = downColor.cgColor
         upDot.fillColor = upColor.cgColor
@@ -233,6 +330,7 @@ final class SpeedGraphView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        alignBackdrop()
         guard drawnSize != bounds.size else { return }
         drawnSize = bounds.size
         peak = max(0, (history.down + history.up).max() ?? 0)
@@ -259,6 +357,8 @@ final class SpeedGraphView: UIView {
                 dot.path = nil
             }
         }
+        downTint.mask.lineJoin = .round
+        downTint.set(path: backdrop != nil ? down.path : nil)
         CATransaction.commit()
     }
 
@@ -299,7 +399,17 @@ final class SpeedGraphView: UIView {
 
 /// A ring split between parts (3.5): the session's traffic, download against
 /// upload, with the total in the middle.
-final class RingChart: UIView {
+final class RingChart: UIView, BackdropTinted {
+    /// PTLab 2.12: the first part a window onto the background.
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop() } } }
+    private lazy var head = BackdropTint(stroke: lineWidth)
+    var tints: [BackdropTint] { [head] }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        alignBackdrop()
+    }
+
     /// 3.5.10: redrawn only when a value changed (it was redrawn every second).
     var parts: [(value: Double, color: UIColor)] = [] {
         didSet {
@@ -328,11 +438,31 @@ final class RingChart: UIView {
         let shown = parts.filter { $0.value > 0 }
         let total = shown.reduce(0) { $0 + $1.value }
         guard total > 0, let first = shown.first else {
+            head.set(path: nil)
             context.setStrokeColor(UIColor.label.withAlphaComponent(0.07).cgColor)
             context.addArc(center: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             context.strokePath()
             return
         }
+        if backdrop != nil {
+            // PTLab 2.12: the first part through the window, the others drawn as arcs.
+            head.mask.lineWidth = lineWidth
+            let start = -CGFloat.pi / 2
+            var angle = start + CGFloat(first.value / total) * .pi * 2
+            head.set(path: shown.count == 1
+                ? UIBezierPath(arcCenter: center, radius: radius, startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
+                : UIBezierPath(arcCenter: center, radius: radius, startAngle: start, endAngle: angle, clockwise: true).cgPath)
+            context.setLineCap(.butt)
+            for part in shown.dropFirst() {
+                let sweep = CGFloat(part.value / total) * .pi * 2
+                context.setStrokeColor(part.color.cgColor)
+                context.addArc(center: center, radius: radius, startAngle: angle, endAngle: angle + sweep, clockwise: false)
+                context.strokePath()
+                angle += sweep
+            }
+            return
+        }
+        head.set(path: nil)
         // 3.5.11 (the owner): the parts meet edge to edge. 3.6 (the owner: a thin
         // line at the join): the ring is drawn once, whole, and the other parts are
         // painted into it — so nothing of the background shows through where two
@@ -360,7 +490,27 @@ final class RingChart: UIView {
 /// A half-circle gauge (3.5): the connected server's delay. Its track is
 /// tinted green, orange and red where those values lie; the arc fills up to the
 /// value in its own colour and a dot marks the end.
-final class GaugeView: UIView {
+final class GaugeView: UIView, BackdropTinted {
+    /// PTLab 2.12: the zones and the arc windows onto the background, deeper as
+    /// the delay grows (how solid each is).
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop() } } }
+    static let zoneDensity: [Float] = [0.4, 0.68, 1]
+    private lazy var zoneTints = Self.zoneDensity.map { BackdropTint(stroke: lineWidth, opacity: $0 * 0.5) }
+    private lazy var arcTint = BackdropTint(stroke: lineWidth, cap: .round)
+    /// The value's white dot, over the windows.
+    private let tipDot: CAShapeLayer = {
+        let dot = CAShapeLayer()
+        dot.fillColor = UIColor.white.cgColor
+        dot.actions = ["path": NSNull()]
+        return dot
+    }()
+    var tints: [BackdropTint] { zoneTints + [arcTint] }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        alignBackdrop()
+    }
+
     /// The value and the scale's end; nil: no value (only the track).
     var value: Double? { didSet { if value != oldValue { setNeedsDisplay() } } }
     var maximum: Double = 600
@@ -393,6 +543,33 @@ final class GaugeView: UIView {
         func angle(_ v: Double) -> CGFloat { .pi + CGFloat(min(max(v / maximum, 0), 1)) * .pi }
         context.setLineWidth(lineWidth)
         context.setLineCap(.round)
+        if backdrop != nil {
+            // PTLab 2.12: the zones and the arc through the windows.
+            var from = 0.0
+            for (index, zone) in zones.enumerated() where index < zoneTints.count {
+                let end = min(zone.upTo, maximum)
+                let tint = zoneTints[index]
+                tint.mask.lineWidth = lineWidth
+                tint.set(path: end > from ? UIBezierPath(arcCenter: center, radius: radius, startAngle: angle(from), endAngle: angle(end), clockwise: true).cgPath : nil)
+                from = max(from, end)
+            }
+            arcTint.mask.lineWidth = lineWidth
+            if let value {
+                let zone = zones.firstIndex { value <= $0.upTo } ?? zones.count - 1
+                arcTint.layer.opacity = Self.zoneDensity[min(zone, Self.zoneDensity.count - 1)]
+                arcTint.set(path: UIBezierPath(arcCenter: center, radius: radius, startAngle: .pi, endAngle: max(.pi + 0.001, angle(value)), clockwise: true).cgPath)
+                let tip = CGPoint(x: center.x + radius * cos(angle(value)), y: center.y + radius * sin(angle(value)))
+                let dot = lineWidth * 0.42
+                if layer.sublayers?.last !== tipDot { layer.addSublayer(tipDot) }
+                tipDot.path = UIBezierPath(ovalIn: CGRect(x: tip.x - dot, y: tip.y - dot, width: dot * 2, height: dot * 2)).cgPath
+            } else {
+                arcTint.set(path: nil)
+                tipDot.path = nil
+            }
+            return
+        }
+        for tint in tints { tint.set(path: nil) }
+        tipDot.path = nil
         // The track, tinted by zone.
         var start = 0.0
         if neutralTrack {
@@ -601,7 +778,11 @@ final class TimelineBarsView: UIView {
 /// Screen Time — a column per clock hour, one colour (both ways together), the
 /// hour under every third column. Heights by the square root of the traffic,
 /// as the session's columns since 3.6.19; an empty hour is a low stub.
-final class HourBarsView: UIView {
+final class HourBarsView: UIView, BackdropTinted {
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop() } } }
+    private let fill = BackdropTint()
+    var tints: [BackdropTint] { [fill] }
+
     struct Hour: Equatable {
         /// The hour's start, seconds since 1970.
         let start: Int64
@@ -651,6 +832,8 @@ final class HourBarsView: UIView {
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection)]
         var calendar = Calendar.current
         calendar.timeZone = .current
+        let windowed = backdrop != nil
+        let columns = CGMutablePath()
         for (index, hour) in hours.enumerated() {
             let left = snap(CGFloat(index) * (width + gap))
             let barWidth = max(1 / scale, snap(CGFloat(index) * (width + gap) + width) - left)
@@ -658,10 +841,15 @@ final class HourBarsView: UIView {
             let raw = hour.bytes > 0 ? max(4, height * min(1, share)) : 2
             let top = snap(height - 1 - raw)
             let shape = CGRect(x: left, y: top, width: barWidth, height: height - 1 - top)
-            context.setFillColor(hour.bytes > 0 ? tint.cgColor : UIColor.label.withAlphaComponent(0.1).cgColor)
-            context.addPath(UIBezierPath(roundedRect: shape, byRoundingCorners: [.topLeft, .topRight],
-                                         cornerRadii: CGSize(width: min(barWidth / 2, 3), height: min(barWidth / 2, 3))).cgPath)
-            context.fillPath()
+            let column = UIBezierPath(roundedRect: shape, byRoundingCorners: [.topLeft, .topRight],
+                                      cornerRadii: CGSize(width: min(barWidth / 2, 3), height: min(barWidth / 2, 3))).cgPath
+            if windowed, hour.bytes > 0 {
+                columns.addPath(column)
+            } else {
+                context.setFillColor(hour.bytes > 0 ? tint.cgColor : UIColor.label.withAlphaComponent(0.1).cgColor)
+                context.addPath(column)
+                context.fillPath()
+            }
             // Every third hour of the clock (00, 03, … 21) is named under its column.
             let date = Date(timeIntervalSince1970: TimeInterval(hour.start))
             guard calendar.component(.hour, from: date) % 3 == 0 else { continue }
@@ -670,12 +858,28 @@ final class HourBarsView: UIView {
             let x = min(max(0, left + barWidth / 2 - size.width / 2), bounds.width - size.width)
             text.draw(at: CGPoint(x: x, y: height + 4), withAttributes: attributes)
         }
+        fill.set(path: windowed ? columns : nil)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        alignBackdrop()
     }
 }
 
 /// Routes as rings, one inside the other (3.5): each route its own track, its
 /// arc as long as its share of the traffic seen; the largest outside.
-final class RouteRingsView: UIView {
+final class RouteRingsView: UIView, BackdropTinted {
+    /// PTLab 2.12: the first route's arc a window onto the background.
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop() } } }
+    private let head = BackdropTint(stroke: 10, cap: .round)
+    var tints: [BackdropTint] { [head] }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        alignBackdrop()
+    }
+
     var parts: [(value: Double, color: UIColor)] = [] {
         didSet {
             guard parts.map(\.value) != oldValue.map(\.value) || parts.map(\.color) != oldValue.map(\.color) else { return }
@@ -705,6 +909,8 @@ final class RouteRingsView: UIView {
         let total = parts.reduce(0) { $0 + max(0, $1.value) }
         context.setLineWidth(line)
         context.setLineCap(.round)
+        head.set(path: nil)
+        head.mask.lineWidth = line
         for ring in 0 ..< rings {
             let radius = side / 2 - line / 2 - CGFloat(ring) * (line + gap)
             guard radius > line / 2 else { break }
@@ -714,6 +920,11 @@ final class RouteRingsView: UIView {
             guard ring < parts.count, total > 0, parts[ring].value > 0 else { continue }
             let share = CGFloat(parts[ring].value / total)
             let start = -CGFloat.pi / 2
+            if ring == 0, backdrop != nil {
+                head.set(path: UIBezierPath(arcCenter: center, radius: radius, startAngle: start,
+                                            endAngle: start + max(0.02, share * .pi * 2 - 0.001), clockwise: true).cgPath)
+                continue
+            }
             context.setStrokeColor(parts[ring].color.cgColor)
             context.addArc(center: center, radius: radius, startAngle: start, endAngle: start + max(0.02, share * .pi * 2 - 0.001), clockwise: false)
             context.strokePath()
@@ -723,7 +934,17 @@ final class RouteRingsView: UIView {
 
 /// Columns over time, two series stacked (3.5): the open TCP and UDP
 /// connections in the last minute, a column every two seconds.
-final class ColumnsView: UIView {
+final class ColumnsView: UIView, BackdropTinted {
+    /// PTLab 2.12: the lower series (TCP) a window onto the background.
+    var backdrop: CGImage? { didSet { if backdrop !== oldValue { showBackdrop() } } }
+    private let lowerTint = BackdropTint()
+    var tints: [BackdropTint] { [lowerTint] }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        alignBackdrop()
+    }
+
     var lower: [Int] = [] { didSet { if lower != oldValue { setNeedsDisplay() } } }
     var upper: [Int] = [] { didSet { if upper != oldValue { setNeedsDisplay() } } }
     var lowerColor: UIColor = .systemIndigo
@@ -748,6 +969,8 @@ final class ColumnsView: UIView {
         var highest = 4
         for (a, b) in zip(lower, upper) { highest = max(highest, a + b) }
         let peak = CGFloat(highest)
+        let windowed = backdrop != nil
+        let lowers = CGMutablePath()
         // Empty places first: the columns come in from the right.
         for slot in 0 ..< columns {
             let x = CGFloat(slot) * (width + gap)
@@ -765,10 +988,19 @@ final class ColumnsView: UIView {
             context.clip()
             context.setFillColor(upperColor.cgColor)
             context.fill(CGRect(x: x, y: column.minY, width: width, height: above))
-            context.setFillColor(lowerColor.cgColor)
-            context.fill(CGRect(x: x, y: bounds.height - below, width: width, height: below))
+            if windowed {
+                // The lower part's own shape: the column's rounding where it ends.
+                let lower = CGRect(x: x, y: bounds.height - below, width: width, height: below)
+                let radius = min(3, width / 2)
+                let corners: UIRectCorner = above > 0.5 ? [.bottomLeft, .bottomRight] : .allCorners
+                if below > 0.5 { lowers.addPath(UIBezierPath(roundedRect: lower, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius)).cgPath) }
+            } else {
+                context.setFillColor(lowerColor.cgColor)
+                context.fill(CGRect(x: x, y: bounds.height - below, width: width, height: below))
+            }
             context.restoreGState()
         }
+        lowerTint.set(path: windowed ? lowers : nil)
     }
 }
 
@@ -1045,6 +1277,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle {
             showBackground()
             // PTLab 2.11: the other theme has its own background, so its own tints.
+            applyBackdrops()
             view.setNeedsLayout()
         }
     }
@@ -1062,6 +1295,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             self.behind = true
             // The delay's zones and colour follow the accent at once.
             self.tintedFor = nil
+            self.applyBackdrops()
             self.view.setNeedsLayout()
             self.showDelay()
         }
@@ -1347,6 +1581,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         App.shared.tunnel.connectedSince.observe(self) { [weak self] _ in self?.arrived() }
         showDelay()
         show(client.status.value)
+        scroll.onScroll = { [weak self] in self?.alignBackdrops() }
+        applyBackdrops()
         // 3.5.12: kept ready off screen from the start (see `everySecond`), and drawn
         // once soon after the app comes back, when the core's data flows again.
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
@@ -1378,7 +1614,43 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// Something came from the core since the page was last drawn.
     private var behind = true
     /// Home's page is moving (set by Home).
-    var moving = false
+    var moving = false {
+        didSet {
+            guard moving != oldValue, backdropImage != nil else { return }
+            // PTLab 2.12: while Home moves the page, the windows follow it each frame.
+            if moving {
+                let link = CADisplayLink(target: BackdropTicker(self), selector: #selector(BackdropTicker.tick))
+                link.add(to: .main, forMode: .common)
+                backdropLink = link
+            } else {
+                backdropLink?.invalidate()
+                backdropLink = nil
+                alignBackdrops()
+            }
+        }
+    }
+
+    /// PTLab 2.12: the background's deepened picture the charts' coloured parts
+    /// show (nil: they are drawn in their colour), and the charts that show it.
+    private var backdropImage: CGImage?
+    private var backdropLink: CADisplayLink?
+    private var backdropCharts: [BackdropTinted] { [hourBars, graph, trafficRing, delayGauge, routeRings, columns] }
+
+    private func applyBackdrops() {
+        let image = calm ? AnalyticsLook.backdrop(view.traitCollection) : nil
+        backdropImage = image
+        for chart in backdropCharts where !(chart === trafficRing) { chart.backdrop = image }
+        trafficRing.backdrop = trafficGreyed ? nil : image
+        alignBackdrops()
+    }
+
+    fileprivate func alignBackdrops() {
+        guard backdropImage != nil else { return }
+        for chart in backdropCharts { chart.alignBackdrop() }
+    }
+
+    /// The traffic tile shows the last session, greyed.
+    private var trafficGreyed = false
     /// The list itself moves, or a finger is on it.
     private var listMoving: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating || topAnimator != nil }
 
@@ -1410,6 +1682,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         if calm { takeTints() }
+        alignBackdrops()
     }
 
     /// PTLab 2.11: each card's colour from the background behind it, where the card
@@ -1731,6 +2004,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         for item in legendIcons {
             let tint = greyed || blank ? UIColor.tertiaryLabel : item.color
             if item.icon.tintColor != tint { item.icon.tintColor = tint }
+        }
+        if trafficGreyed != greyed {
+            trafficGreyed = greyed
+            trafficRing.backdrop = greyed ? nil : backdropImage
         }
         trafficRing.parts = greyed
             ? [(value: Double(downShown), color: .systemGray2), (value: Double(upShown), color: .systemGray4)]
@@ -2225,4 +2502,11 @@ extension UILabel {
     func showText(_ text: String?) {
         if self.text != text { self.text = text }
     }
+}
+
+/// PTLab 2.12: the display link's target, weak to the page.
+private final class BackdropTicker: NSObject {
+    weak var owner: MinimalAnalyticsViewController?
+    init(_ owner: MinimalAnalyticsViewController) { self.owner = owner }
+    @objc func tick() { owner?.alignBackdrops() }
 }
