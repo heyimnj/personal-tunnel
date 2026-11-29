@@ -906,6 +906,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             self.graph.repaint()
             self.timelineShownAt = nil
             self.behind = true
+            // The delay's zones and colour follow the accent at once.
+            self.showDelay()
         }
         scroll.alwaysBounceVertical = true
         // The page's insets come from Home (see pageInsets), never from UIKit: inside
