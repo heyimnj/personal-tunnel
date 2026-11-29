@@ -16,11 +16,12 @@ enum AnalyticsLook {
 
     static let key = "pt.lab.analyticsStyle"
 
+    /// 3.6.22 (the owner, after PTLab 2.10–2.16): the app's look is `calm`.
     static var style: Style {
         #if LAB
         Style(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .calm
         #else
-        .shipped
+        .calm
         #endif
     }
 
@@ -1725,6 +1726,35 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         DispatchQueue.main.async { [weak self] in self?.flush(force: true) }
     }
 
+    /// 3.6.22: an upward arrow with a dashed shaft, the size of the footnote's
+    /// arrow symbol; a template, so it takes the tint.
+    static func dashedArrow(_ font: UIFont) -> UIImage {
+        let height = ceil(font.capHeight * 1.25)
+        let width = ceil(height * 0.78)
+        let line = max(1.5, font.pointSize * 0.13)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height)).image { renderer in
+            let context = renderer.cgContext
+            context.setStrokeColor(UIColor.black.cgColor)
+            context.setLineWidth(line)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            let middle = width / 2
+            let top = line / 2
+            // The head, solid.
+            context.move(to: CGPoint(x: line / 2 + 0.5, y: top + width / 2 - line / 2))
+            context.addLine(to: CGPoint(x: middle, y: top))
+            context.addLine(to: CGPoint(x: width - line / 2 - 0.5, y: top + width / 2 - line / 2))
+            context.strokePath()
+            // The shaft, dashed.
+            context.setLineCap(.butt)
+            context.setLineDash(phase: 0, lengths: [line * 1.4, line * 1.1])
+            context.move(to: CGPoint(x: middle, y: height))
+            context.addLine(to: CGPoint(x: middle, y: top + line))
+            context.strokePath()
+        }
+        return image.withRenderingMode(.alwaysTemplate)
+    }
+
     /// Everything as it is now, at once.
     private func refresh() {
         let client = App.shared.core
@@ -1742,7 +1772,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         func speed(_ number: UILabel, _ unit: UILabel, _ symbol: String, _ color: UIColor) -> UIView {
             number.adjustsFontSizeToFitWidth = true
             number.minimumScaleFactor = 0.6
-            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
+            let font = Theme.font(.footnote, .semibold)
+            // 3.6.22 (the owner): the upload's arrow dashed, as its line.
+            let image = calm && symbol == "arrow.up" ? Self.dashedArrow(font) : UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))
+            let icon = UIImageView(image: image)
             icon.tintColor = color
             if symbol == "arrow.down" { heroDownIcon = icon }
             let figure = UIStackView(.horizontal, spacing: 3, alignment: .firstBaseline, [number, unit])
