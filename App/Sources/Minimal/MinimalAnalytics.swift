@@ -844,7 +844,7 @@ final class HourBarsView: UIView, BackdropTinted {
         let tint = color.resolvedColor(with: traitCollection)
         let clock = DateFormatter()
         clock.locale = Language.locale
-        clock.dateFormat = width >= 3600 ? "HH" : "HH:mm"
+        clock.dateFormat = self.width >= 3600 ? "HH" : "HH:mm"
         let font = Theme.digits(Theme.font(.caption2).pointSize, .regular)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection)]
         var calendar = Calendar.current
@@ -871,11 +871,11 @@ final class HourBarsView: UIView, BackdropTinted {
             let date = Date(timeIntervalSince1970: TimeInterval(hour.start))
             // Hours: every third hour of the clock; shorter columns: every third column
             // of the clock's own steps (12:00, 12:15, 12:30 …).
-            if width >= 3600 {
+            if self.width >= 3600 {
                 guard calendar.component(.hour, from: date) % 3 == 0 else { continue }
             } else {
                 let local = hour.start + Int64(TimeZone.current.secondsFromGMT(for: date))
-                guard (local / width) % 3 == 0 else { continue }
+                guard (local / self.width) % 3 == 0 else { continue }
             }
             let text = clock.string(from: date) as NSString
             let size = text.size(withAttributes: attributes)
