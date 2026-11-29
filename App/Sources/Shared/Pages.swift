@@ -305,7 +305,8 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
     /// stops), which outlives the extension. Addresses and keys are removed.
     @objc private func openCheck() {
         Haptics.tap()
-        let page = DiagnosticsViewController()
+        // PTLab 2.22: the Modern style's own page.
+        let page: UIViewController = ModernDiagnosticsViewController.enabled ? ModernDiagnosticsViewController() : DiagnosticsViewController()
         if let navigation = navigationController {
             navigation.pushViewController(page, animated: true)
         } else {

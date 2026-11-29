@@ -605,8 +605,50 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
     }
 
+    /// PTLab 2.22 (the owner: at 100 of 100 the fill vanished before it was full):
+    /// at the end of a test the fill runs to the end, stays a moment and fades.
+    static var barHoldsAtEnd: Bool {
+        #if LAB
+        true
+        #else
+        false
+        #endif
+    }
+    private var barFinish: DispatchWorkItem?
+
+    /// The test is over: complete — the fill runs to the end, stays 1.2 s, fades;
+    /// stopped — it fades from where it is.
+    private func finishBar(complete: Bool) {
+        guard Self.barHoldsAtEnd, barShare != nil else { fillBar(nil); return }
+        barFinish?.cancel()
+        let run: TimeInterval = complete ? 0.3 : 0
+        if complete {
+            barShare = 1
+            UIView.animate(withDuration: run, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) { self.layoutBarFill() }
+        }
+        let work = DispatchWorkItem { [weak self] in
+            UIView.animate(withDuration: 0.45, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
+                guard let self, self.barFinish?.isCancelled == false else { return }
+                self.barFinish = nil
+                self.barShare = nil
+                self.layoutBarFill()
+                self.barFill.alpha = 1
+            })
+        }
+        barFinish = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 1.2 : 0.1), execute: work)
+    }
+
     /// The fill follows the test; it does not jump back when a new one starts.
     private func fillBar(_ share: CGFloat?) {
+        if share != nil, let finish = barFinish {
+            // A new test while the last one's fill still shows.
+            finish.cancel()
+            barFinish = nil
+            barFill.layer.removeAllAnimations()
+            barFill.alpha = 1
+            barShare = nil
+        }
         let was = barShare
         barShare = share
         if let share, let was, share >= was {
@@ -640,7 +682,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pingItem.show(symbol: progress.running ? "stop.fill" : "waveform.path.ecg",
                           title: progress.running ? "\(progress.done)/\(progress.total)" : L("Пинг"), tint: Theme.accent)
             pingItem.accessibilityLabel = progress.running ? L("Остановить проверку") : L("Проверить пинг")
-            fillBar(progress.running ? CGFloat(fraction) : nil)
+            if progress.running {
+                fillBar(CGFloat(fraction))
+            } else {
+                finishBar(complete: progress.total > 0 && progress.done >= progress.total)
+            }
         case .search:
             pingDial.show(running: progress.running, progress: fraction)
             let servers = App.shared.library.subscriptions.reduce(0) { $0 + $1.nodes.count }

@@ -392,7 +392,7 @@ final class TunnelGlyph: UIView {
         // The arch's way at the arch, the ring's at the ring; between, one fades
         // into the other.
         let archWay = Self.smooth((t - 0.3) / 0.4)
-        for (layer, weight, way) in [(runner, archWay, Self.runnerPath(t)), (ringRunner, 1 - archWay, Self.ringPath(t))] {
+        for (layer, weight, way) in [(runner, archWay, Self.runnerPath(t)), (ringRunner, 1 - archWay, Self.ringPath(t, closed: ringClosed))] {
             let opacity = shown * weight
             layer.isHidden = opacity < 0.01
             if layer.isHidden { layer.removeAnimation(forKey: "run"); continue }
@@ -486,9 +486,32 @@ final class TunnelGlyph: UIView {
         return path
     }
 
+    /// PTLab 2.22 (the owner: going down, the stretch did not cross the ring's gap at
+    /// the stroke, and the gap's parting showed): going down, the ring's way goes on
+    /// across the gap, so the stretch runs the whole circle. Coming up, as before.
+    static var crossesGapGoingDown: Bool {
+        #if LAB
+        true
+        #else
+        false
+        #endif
+    }
+
+    private var ringClosed: Bool { Self.crossesGapGoingDown && (look == .stopping || finishing) }
+
+    /// Where the gap begins along the closed way (0…1 of one lap), at opening `t`.
+    private static func gapStart(_ t: CGFloat) -> CGFloat {
+        let a0 = (240 + 30 * t) * .pi / 180
+        let a1 = (90 + 90 * t) * .pi / 180
+        let way = 2 * 22 * (a0 - a1) + 2 * 22 * t
+        let gap = 22 * max(0, 3 * .pi - 2 * a0)
+        return way / max(0.001, way + gap)
+    }
+
     /// The ring's way: from the left end of its gap down the left half, round the
-    /// bottom (across the feet once they part) and up the right half to the gap.
-    private static func ringPath(_ t: CGFloat) -> CGPath {
+    /// bottom (across the feet once they part) and up the right half to the gap;
+    /// `closed`: on across the gap to where it began.
+    private static func ringPath(_ t: CGFloat, closed: Bool = false) -> CGPath {
         let a0 = (240 + 30 * t) * .pi / 180
         let a1 = (90 + 90 * t) * .pi / 180
         let leg = 22 * t
@@ -504,6 +527,7 @@ final class TunnelGlyph: UIView {
         path.move(to: CGPoint(x: right.x - sin(a1) * leg, y: right.y - cos(a1) * leg))
         if leg > 0.01 { path.addLine(to: right) }
         path.addArc(center: center, radius: 22, startAngle: r1, endAngle: r0, clockwise: true)
+        if closed { path.addArc(center: center, radius: 22, startAngle: r0, endAngle: a0 - 2 * .pi, clockwise: true) }
         return path
     }
 
@@ -559,8 +583,15 @@ final class TunnelGlyph: UIView {
         let phase = CGFloat((CACurrentMediaTime() - start) / lap).truncatingRemainder(dividingBy: 1)
         let tail = 0.5 * phase
         let head = 0.125 + 0.5 * phase
-        // The way is drawn twice: its end (the gap) is at 0.5 and at 1.
-        let end: CGFloat = head <= 0.5 ? 0.5 : 1
+        // The way is drawn twice: its end (the gap) is at 0.5 and at 1. The closed
+        // ring's way crosses the gap: the stretch stops where the gap begins.
+        var ends: [CGFloat] = [0.5, 1]
+        // (Called as the tunnel goes off, from going down: the closed way is still drawn.)
+        if Self.crossesGapGoingDown {
+            let gap = 0.5 * Self.gapStart(max(0, min(1, opening.x)))
+            ends = [gap, 0.5, 0.5 + gap, 1]
+        }
+        let end = ends.first { $0 >= head } ?? 1
         let speed = 0.5 / CGFloat(lap)
         let headTime = Double((end - head) / speed)
         let tailTime = Double((end - tail) / speed)

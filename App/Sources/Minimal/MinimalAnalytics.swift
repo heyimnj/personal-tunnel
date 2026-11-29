@@ -1165,6 +1165,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// PTLab 2.9: the calm palette and the traffic by the hour.
     private var calm: Bool { style == .calm }
     private let hourBars = HourBarsView()
+    /// «Трафик по времени», and (PTLab 2.22, the owner: the marks were unclear) what a column stands for.
+    private let timelineTitle = UILabel()
     /// PTLab 2.11: each card's colour from the background behind it (monochrome + accent).
     private weak var heroCard: UIView?
     private weak var trafficCard: UIView?
@@ -1813,7 +1815,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             label.adjustsFontSizeToFitWidth = true
             label.minimumScaleFactor = 0.7
         }
-        let top = UIStackView(.horizontal, spacing: 8, alignment: .center, [small(L("Трафик по времени")), UIView(), sessionPeak])
+        let top = UIStackView(.horizontal, spacing: 8, alignment: .center, [timelineTitle, UIView(), sessionPeak])
+        timelineTitle.text = L("Трафик по времени")
+        timelineTitle.font = Theme.font(.footnote, .medium)
+        timelineTitle.textColor = .secondaryLabel
         // The session's columns with their time axis.
         timelineBars.separator = Theme.card
         timelineBars.heightAnchor.constraint(equalToConstant: 92).isActive = true
@@ -2051,6 +2056,12 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         if hours.count > 24 { hours.removeFirst(hours.count - 24) }
         hourBars.width = width
+        // PTLab 2.22 (the owner: the columns' marks were unclear; a minute's 3.7 MB stood
+        // at a sliver): the title says what a column is, and a full column is a
+        // megabyte a minute of it (it was an hour's 60 MB whatever the column).
+        hourBars.minimumPeak = width * 1_000_000 / 60
+        let span = width >= 3600 ? Lf("%@ ч", "\(width / 3600)") : Lf("%@ мин", "\(width / 60)")
+        timelineTitle.showText(L("Трафик по времени") + " · " + span)
         // PTLab 2.15 (the owner): the accent, as see-through as the other charts.
         hourBars.color = calm ? fainter(Theme.accent) : downTint
         hourBars.slots = scale == .day ? 24 : max(12, hours.count)
