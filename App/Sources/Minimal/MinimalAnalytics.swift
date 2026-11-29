@@ -305,7 +305,7 @@ final class SpeedGraphView: UIView, BackdropTinted {
     private func paint() {
         let style = AnalyticsLook.style
         let downColor = (downOverride ?? (style == .unified ? AnalyticsLook.download : Self.liveDownColor)).resolvedColor(with: traitCollection)
-        let upColor = (style == .unified ? AnalyticsLook.upload : Self.liveUpColor).resolvedColor(with: traitCollection)
+        let upColor = (upOverride ?? (style == .unified ? AnalyticsLook.upload : Self.liveUpColor)).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
         down.strokeColor = backdrop != nil ? UIColor.clear.cgColor : downColor.cgColor
@@ -327,6 +327,8 @@ final class SpeedGraphView: UIView, BackdropTinted {
 
     /// PTLab 2.11: the download's colour taken from the background behind the card.
     var downOverride: UIColor? { didSet { paint() } }
+    /// PTLab 2.15: the upload's colour, set from outside.
+    var upOverride: UIColor? { didSet { paint() } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -1158,6 +1160,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// PTLab 2.13 (the owner): under the top card, the colours of 3.6.21, 18 % more see-through.
     private static let lowerAlpha: CGFloat = 0.82
     private func lower(_ color: UIColor) -> UIColor { calm ? color.withAlphaComponent(Self.lowerAlpha) : color }
+    /// PTLab 2.15 (the owner: the delay is the measure; routes and connections looked
+    /// more solid than it): those two, the hourly columns and the line «сейчас» fainter.
+    private static let fainterAlpha: CGFloat = 0.6
+    private func fainter(_ color: UIColor) -> UIColor { calm ? color.withAlphaComponent(Self.fainterAlpha) : color }
     private var downTint: UIColor { unified ? AnalyticsLook.download : lower(SpeedGraphView.downColor) }
     private var upTint: UIColor { unified ? AnalyticsLook.upload : lower(SpeedGraphView.upColor) }
     /// 3.5.23: «Трафик по времени».
@@ -1465,8 +1471,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Connections (3.5.2, the owner: back as in beta 4): columns of the open
         // TCP and UDP connections over the last minute, then a row for each that
         // opens its list. The highest column's count stands on the right.
-        let tcpTint = unified ? downTint : lower(Self.tcpColor)
-        let udpTint = unified ? upTint : lower(Self.udpColor)
+        let tcpTint = unified ? downTint : fainter(Self.tcpColor)
+        let udpTint = unified ? upTint : fainter(Self.udpColor)
         columns.lowerColor = tcpTint
         columns.upperColor = udpTint
         columns.heightAnchor.constraint(equalToConstant: 40).isActive = true
@@ -1637,7 +1643,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// PTLab 2.13 (the owner): only the top card's graphs; 2.14 (the owner: the
     /// columns and the line «сейчас» matched one for one): only the columns — the
     /// line is neutral again, as in 3.6.21.
-    private var backdropCharts: [BackdropTinted] { [hourBars] }
+    /// 2.15 (the owner): none — the columns in the accent, see-through like the rest.
+    private var backdropCharts: [BackdropTinted] { [] }
 
     private func applyBackdrops() {
         let image = calm ? AnalyticsLook.backdrop(view.traitCollection) : nil
@@ -1790,6 +1797,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             return card
         }
         graph.translatesAutoresizingMaskIntoConstraints = false
+        if calm {
+            // PTLab 2.15 (the owner): the line «сейчас» grey and see-through.
+            graph.downOverride = UIColor.systemGray.withAlphaComponent(Self.fainterAlpha)
+            graph.upOverride = UIColor.systemGray.withAlphaComponent(0.35)
+        }
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
             speed(downSpeed, downUnit, "arrow.down", SpeedGraphView.liveDownColor),
@@ -1958,7 +1970,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let from = start - ((start + offset) % 3600 + 3600) % 3600
         var hours = timeline.buckets(from: from, width: 3600, now: now).map { HourBarsView.Hour(start: $0.start, bytes: $0.total) }
         if hours.count > 24 { hours.removeFirst(hours.count - 24) }
-        hourBars.color = calm ? heroTint : downTint
+        // PTLab 2.15 (the owner): the accent, as see-through as the other charts.
+        hourBars.color = calm ? fainter(Theme.accent) : downTint
         hourBars.slots = max(12, hours.count)
         hourBars.hours = hours
         let clock = DateFormatter()
@@ -2111,7 +2124,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             }
         }
         // PTLab 2.13: 18 % more see-through under the top card (monochrome + accent).
-        let colors = rawColors.map { lower($0) }
+        let colors = rawColors.map { fainter($0) }
         routeRings.parts = zip(top, colors).map { route, color in (value: Double(route.value), color: color) }
         routeRing.parts = routeRings.parts
         let names = top.map(\.key)
