@@ -110,6 +110,19 @@ final class TunnelGlyph: UIView {
     private var stemYellow = Spring(0, omega: 10)
     /// When the stretches started running: all of them run in step.
     private var runStart: CFTimeInterval?
+    /// PTLab 2.18 (the owner, for 3.6.23): once the tunnel is off, the stretch no
+    /// longer melts where it is — it runs on, the way it was going, to the ring's
+    /// gap at the stroke «|», and goes out into it there.
+    static var finishesIntoGap: Bool {
+        #if LAB
+        true
+        #else
+        false
+        #endif
+    }
+    /// The stretch is running its last way into the gap.
+    private var finishing = false
+    private var finishToken = 0
     private var archLayers: [CAShapeLayer] = []
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
@@ -182,7 +195,11 @@ final class TunnelGlyph: UIView {
         }
         setTint(for: next, snap: still || !tintSet)
         tintSet = true
+        if finishing { endFinish() }
         runnerShown.target = (next == .connecting || next == .stopping) && !UIAccessibility.isReduceMotionEnabled ? 1 : 0
+        if next == .off, previous == .stopping, Self.finishesIntoGap, !still, runnerShown.x > 0.5, finishRun() {
+            runnerShown.target = 1
+        }
         stemYellow.target = next == .stopping ? 1 : 0
         if still { snapAll() }
         updatePulse()
@@ -388,7 +405,7 @@ final class TunnelGlyph: UIView {
             layer.lineWidth = Self.line * unit
             layer.strokeColor = yellow
             layer.opacity = Float(opacity)
-            startRunning(layer)
+            if !finishing { startRunning(layer) }
         }
         let stroke = 1 - min(1, t * 1.4)
         stem.isHidden = stroke <= 0
@@ -533,6 +550,75 @@ final class TunnelGlyph: UIView {
         run.beginTime = layer.convertTime(start, from: nil)
         run.fillMode = .backwards
         layer.add(run, forKey: "run")
+    }
+
+    /// PTLab 2.18: the stretch's last way. Where the running stretch stands now
+    /// (its lap's phase), its head runs on at the same speed to the next end of
+    /// the way — the ring's gap at the stroke — and stops there; the tail follows
+    /// it in, so the stretch shortens into the gap and is gone. false: nothing runs.
+    private func finishRun() -> Bool {
+        guard let start = runStart else { return false }
+        let layers = [runner, ringRunner].filter { !$0.isHidden && $0.animation(forKey: "run") != nil }
+        guard !layers.isEmpty else { return false }
+        let lap = 1.2
+        let phase = CGFloat((CACurrentMediaTime() - start) / lap).truncatingRemainder(dividingBy: 1)
+        let tail = 0.5 * phase
+        let head = 0.125 + 0.5 * phase
+        // The way is drawn twice: its end (the gap) is at 0.5 and at 1.
+        let end: CGFloat = head <= 0.5 ? 0.5 : 1
+        let speed = 0.5 / CGFloat(lap)
+        let headTime = Double((end - head) / speed)
+        let tailTime = Double((end - tail) / speed)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in layers {
+            layer.removeAnimation(forKey: "run")
+            let headRun = CABasicAnimation(keyPath: "strokeEnd")
+            headRun.fromValue = head
+            headRun.toValue = end
+            headRun.duration = headTime
+            let tailRun = CABasicAnimation(keyPath: "strokeStart")
+            tailRun.fromValue = tail
+            tailRun.toValue = end
+            tailRun.duration = tailTime
+            for run in [headRun, tailRun] {
+                run.timingFunction = CAMediaTimingFunction(name: .linear)
+                run.fillMode = .forwards
+                run.isRemovedOnCompletion = false
+            }
+            layer.strokeStart = end
+            layer.strokeEnd = end
+            layer.add(headRun, forKey: "finishHead")
+            layer.add(tailRun, forKey: "finishTail")
+        }
+        CATransaction.commit()
+        finishing = true
+        finishToken += 1
+        let token = finishToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + tailTime) { [weak self] in
+            guard let self, self.finishing, self.finishToken == token else { return }
+            self.endFinish()
+            self.runnerShown.target = 0
+            self.runnerShown.snap()
+            self.render()
+            self.runIfMoving()
+        }
+        return true
+    }
+
+    /// The last way is over (or a new state cut it short): the stretches are as before it.
+    private func endFinish() {
+        finishing = false
+        finishToken += 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for layer in [runner, ringRunner] {
+            layer.removeAnimation(forKey: "finishHead")
+            layer.removeAnimation(forKey: "finishTail")
+            layer.strokeStart = 0
+            layer.strokeEnd = 1
+        }
+        CATransaction.commit()
     }
 
     /// The arch (∩) scaled `scale` round the point it runs to, (50, 63).
