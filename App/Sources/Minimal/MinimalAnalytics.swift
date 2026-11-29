@@ -8,14 +8,44 @@ import UIKit
 /// ring, the night's empty columns joined into one break. The app keeps the
 /// shipped look until the owner chooses.
 enum AnalyticsLook {
-    static let key = "pt.lab.analyticsUnified"
+    /// PTLab 2.9: three looks to compare — as shipped, the accent mockup (2.7–2.8,
+    /// «пока оставляем»), and the calm palette with the traffic by the hour.
+    enum Style: String, CaseIterable {
+        case shipped, unified, calm
+    }
 
-    static var unified: Bool {
+    static let key = "pt.lab.analyticsStyle"
+
+    static var style: Style {
         #if LAB
-        UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
+        Style(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .calm
         #else
-        false
+        .shipped
         #endif
+    }
+
+    static var unified: Bool { style == .unified }
+
+    /// PTLab 2.9 (the owner: a palette of its own, calm, not the accent): the
+    /// same colours on every card, a little lighter in the dark theme.
+    enum Calm {
+        private static func pair(_ light: UInt32, _ dark: UInt32) -> UIColor {
+            func color(_ hex: UInt32) -> UIColor {
+                UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+            }
+            let l = color(light), d = color(dark)
+            return UIColor { $0.userInterfaceStyle == .dark ? d : l }
+        }
+
+        /// Download: a quiet blue; upload: a sea green.
+        static let down = pair(0x4F7FD9, 0x6E9BF0)
+        static let up = pair(0x4FAE9B, 0x63C7B2)
+        /// The servers of the routes: blue, green, lilac, sand.
+        static let servers = [down, up, pair(0x8B82D6, 0xA49CEB), pair(0xC99A5B, 0xDDB27A)]
+        /// The delay: good, fair, poor — sage, amber, coral.
+        static let delayZones: [(upTo: Double, color: UIColor)] = [
+            (150, pair(0x6DB58A, 0x82CB9E)), (400, pair(0xD9A441, 0xE8B95E)), (.infinity, pair(0xD9705F, 0xEC8A7A)),
+        ]
     }
 
     /// PTLab 2.8 (the owner: «too many charts»): only the routes ring and the delay
@@ -154,9 +184,9 @@ final class SpeedGraphView: UIView {
 
     /// The neutral colours follow the theme (layers keep a resolved colour).
     private func paint() {
-        let unified = AnalyticsLook.unified
-        let downColor = (unified ? AnalyticsLook.download : Self.liveDownColor).resolvedColor(with: traitCollection)
-        let upColor = (unified ? AnalyticsLook.upload : Self.liveUpColor).resolvedColor(with: traitCollection)
+        let style = AnalyticsLook.style
+        let downColor = (style == .unified ? AnalyticsLook.download : style == .calm ? AnalyticsLook.Calm.down : Self.liveDownColor).resolvedColor(with: traitCollection)
+        let upColor = (style == .unified ? AnalyticsLook.upload : style == .calm ? AnalyticsLook.Calm.up : Self.liveUpColor).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
         down.strokeColor = downColor.cgColor
@@ -542,6 +572,82 @@ final class TimelineBarsView: UIView {
     }
 }
 
+/// PTLab 2.9 (the owner, «столбики по часам»): the session's traffic as in
+/// Screen Time — a column per clock hour, one colour (both ways together), the
+/// hour under every third column. Heights by the square root of the traffic,
+/// as the session's columns since 3.6.19; an empty hour is a low stub.
+final class HourBarsView: UIView {
+    struct Hour: Equatable {
+        /// The hour's start, seconds since 1970.
+        let start: Int64
+        let bytes: Int64
+    }
+
+    var hours: [Hour] = [] { didSet { if hours != oldValue { setNeedsDisplay() } } }
+    var color: UIColor = AnalyticsLook.Calm.down { didSet { setNeedsDisplay() } }
+    /// The height a full column stands for, at least.
+    var minimumPeak: Int64 = 60_000_000 { didSet { if minimumPeak != oldValue { setNeedsDisplay() } } }
+    /// Columns the card has room for; a short session fills them from the left.
+    var slots = 12 { didSet { if slots != oldValue { setNeedsDisplay() } } }
+    static let labelRoom: CGFloat = 18
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentMode = .redraw
+        isOpaque = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        setNeedsDisplay()
+    }
+
+    override func draw(_: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext(), bounds.width > 4, bounds.height > Self.labelRoom + 4 else { return }
+        let height = bounds.height - Self.labelRoom
+        let count = CGFloat(max(slots, hours.count))
+        let gap: CGFloat = count > 18 ? 3 : 5
+        let width = max(2, (bounds.width - gap * (count - 1)) / count)
+        let scale = max(1, window?.screen.scale ?? traitCollection.displayScale)
+        func snap(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        // The floor line under all the columns.
+        context.setFillColor(UIColor.label.withAlphaComponent(0.12).cgColor)
+        context.fill(CGRect(x: 0, y: height, width: bounds.width, height: 1 / scale))
+        let peak = max(minimumPeak, hours.map(\.bytes).max() ?? 1)
+        let tint = color.resolvedColor(with: traitCollection)
+        let clock = DateFormatter()
+        clock.locale = Language.locale
+        clock.dateFormat = "HH"
+        let font = Theme.digits(Theme.font(.caption2).pointSize, .regular)
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection)]
+        var calendar = Calendar.current
+        calendar.timeZone = .current
+        for (index, hour) in hours.enumerated() {
+            let left = snap(CGFloat(index) * (width + gap))
+            let barWidth = max(1 / scale, snap(CGFloat(index) * (width + gap) + width) - left)
+            let share = sqrt(CGFloat(hour.bytes) / CGFloat(peak))
+            let raw = hour.bytes > 0 ? max(4, height * min(1, share)) : 2
+            let top = snap(height - 1 - raw)
+            let shape = CGRect(x: left, y: top, width: barWidth, height: height - 1 - top)
+            context.setFillColor(hour.bytes > 0 ? tint.cgColor : UIColor.label.withAlphaComponent(0.1).cgColor)
+            context.addPath(UIBezierPath(roundedRect: shape, byRoundingCorners: [.topLeft, .topRight],
+                                         cornerRadii: CGSize(width: min(barWidth / 2, 3), height: min(barWidth / 2, 3))).cgPath)
+            context.fillPath()
+            // Every third hour of the clock (00, 03, … 21) is named under its column.
+            let date = Date(timeIntervalSince1970: TimeInterval(hour.start))
+            guard calendar.component(.hour, from: date) % 3 == 0 else { continue }
+            let text = clock.string(from: date) as NSString
+            let size = text.size(withAttributes: attributes)
+            let x = min(max(0, left + barWidth / 2 - size.width / 2), bounds.width - size.width)
+            text.draw(at: CGPoint(x: x, y: height + 4), withAttributes: attributes)
+        }
+    }
+}
+
 /// Routes as rings, one inside the other (3.5): each route its own track, its
 /// arc as long as its share of the traffic seen; the largest outside.
 final class RouteRingsView: UIView {
@@ -772,9 +878,13 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// 3.6.21 (unified look): the routes as one ring of shares.
     private let routeRing = RingChart()
     /// The look this page was built with (PTLab switches it; the app keeps the shipped one).
-    private let unified = AnalyticsLook.unified
-    private var downTint: UIColor { unified ? AnalyticsLook.download : SpeedGraphView.downColor }
-    private var upTint: UIColor { unified ? AnalyticsLook.upload : SpeedGraphView.upColor }
+    private let style = AnalyticsLook.style
+    private var unified: Bool { style == .unified }
+    /// PTLab 2.9: the calm palette and the traffic by the hour.
+    private var calm: Bool { style == .calm }
+    private let hourBars = HourBarsView()
+    private var downTint: UIColor { unified ? AnalyticsLook.download : calm ? AnalyticsLook.Calm.down : SpeedGraphView.downColor }
+    private var upTint: UIColor { unified ? AnalyticsLook.upload : calm ? AnalyticsLook.Calm.up : SpeedGraphView.upColor }
     /// 3.5.23: «Трафик по времени».
     private let timelineBars = TimelineBarsView()
     /// 3.5.28 (the owner: the «Сейчас | Сеанс» switch did not fit): one card, the
@@ -1032,6 +1142,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             delayGauge.zones = AnalyticsLook.delayZones
             delayGauge.trackAlpha = 0.5
         }
+        if calm { delayGauge.zones = AnalyticsLook.Calm.delayZones }
         NSLayoutConstraint.activate([delayGauge.widthAnchor.constraint(equalToConstant: 110), delayGauge.heightAnchor.constraint(equalToConstant: 58)])
         delayValue.adjustsFontSizeToFitWidth = true
         delayValue.minimumScaleFactor = 0.6
@@ -1068,8 +1179,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Connections (3.5.2, the owner: back as in beta 4): columns of the open
         // TCP and UDP connections over the last minute, then a row for each that
         // opens its list. The highest column's count stands on the right.
-        let tcpTint = unified ? AnalyticsLook.download : Self.tcpColor
-        let udpTint = unified ? AnalyticsLook.upload : Self.udpColor
+        let tcpTint = unified || calm ? downTint : Self.tcpColor
+        let udpTint = unified || calm ? upTint : Self.udpColor
         columns.lowerColor = tcpTint
         columns.upperColor = udpTint
         columns.heightAnchor.constraint(equalToConstant: 40).isActive = true
@@ -1281,8 +1392,16 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         timelineAxis[2].textAlignment = .right
         let axis = UIStackView(.horizontal, spacing: 0, alignment: .fill, timelineAxis)
         axis.distribution = .fillEqually
-        timelineBox.addArrangedSubview(timelineBars)
-        timelineBox.addArrangedSubview(axis)
+        if calm {
+            // PTLab 2.9: a column per clock hour, the hours under them.
+            hourBars.heightAnchor.constraint(equalToConstant: 92 + HourBarsView.labelRoom).isActive = true
+            timelineBox.addArrangedSubview(hourBars)
+            downSpeed.textColor = .label
+            upSpeed.textColor = .label
+        } else {
+            timelineBox.addArrangedSubview(timelineBars)
+            timelineBox.addArrangedSubview(axis)
+        }
         let rule = UIView()
         rule.backgroundColor = UIColor.separator.withAlphaComponent(0.35)
         rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
@@ -1308,8 +1427,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
-            speed(downSpeed, downUnit, "arrow.down", unified ? AnalyticsLook.download : SpeedGraphView.liveDownColor),
-            speed(upSpeed, upUnit, "arrow.up", unified ? AnalyticsLook.upload : SpeedGraphView.liveUpColor), graph,
+            speed(downSpeed, downUnit, "arrow.down", calm ? downTint : SpeedGraphView.liveDownColor),
+            speed(upSpeed, upUnit, "arrow.up", calm ? upTint : SpeedGraphView.liveUpColor), graph,
         ])
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
@@ -1324,8 +1443,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         graphHint.translatesAutoresizingMaskIntoConstraints = false
         hero.addSubview(graphHint)
         NSLayoutConstraint.activate([
-            graphHint.centerYAnchor.constraint(equalTo: timelineBars.centerYAnchor),
-            graphHint.leadingAnchor.constraint(equalTo: timelineBars.leadingAnchor), graphHint.trailingAnchor.constraint(equalTo: timelineBars.trailingAnchor),
+            graphHint.centerYAnchor.constraint(equalTo: (calm ? hourBars : timelineBars).centerYAnchor),
+            graphHint.leadingAnchor.constraint(equalTo: timelineBox.leadingAnchor), graphHint.trailingAnchor.constraint(equalTo: timelineBox.trailingAnchor),
         ])
         return hero
     }
@@ -1410,6 +1529,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         timelineShownAt = Date()
         guard let since = App.shared.tunnel.connectedSince.value, App.shared.core.status.value != nil else {
             timelineBars.buckets = []
+            hourBars.hours = []
             for label in timelineAxis { label.showText("") }
             sessionPeak.showText("")
             return
@@ -1418,6 +1538,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let totals = App.shared.core.coreTotals
         let now = Int64(Date().timeIntervalSince1970)
         let start = Int64(since.timeIntervalSince1970)
+        if calm {
+            showHours(timeline, since: start, now: .init(time: now, up: totals.up, down: totals.down))
+            return
+        }
         let fine = timeline.buckets(from: start, width: 120, now: .init(time: now, up: totals.up, down: totals.down))
         let (coarse, width) = TrafficTimeline.coarsened(fine, width: 120, limit: 40)
         // 3.6.21 (unified look): two hours and more of nothing become one break.
@@ -1449,6 +1573,27 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             let at = clock.string(from: Date(timeIntervalSince1970: TimeInterval(busiest.start)))
             // 3.5.25: how much, not a speed rounded down to «≈0 KB/s».
             sessionPeak.showText(Lf("больше всего %@", at + " · " + Format.bytes(busiest.total)))
+        } else {
+            sessionPeak.showText(L("Трафика пока нет"))
+        }
+    }
+
+    /// PTLab 2.9: the session by clock hours (the last 24 at most), as Screen Time.
+    private func showHours(_ timeline: TrafficTimeline, since start: Int64, now: TrafficTimeline.Sample) {
+        // The clock hour the session started in (local time; half-hour zones too).
+        let offset = Int64(TimeZone.current.secondsFromGMT())
+        let from = start - ((start + offset) % 3600 + 3600) % 3600
+        var hours = timeline.buckets(from: from, width: 3600, now: now).map { HourBarsView.Hour(start: $0.start, bytes: $0.total) }
+        if hours.count > 24 { hours.removeFirst(hours.count - 24) }
+        hourBars.color = downTint
+        hourBars.slots = max(12, hours.count)
+        hourBars.hours = hours
+        let clock = DateFormatter()
+        clock.locale = Language.locale
+        clock.dateFormat = "HH:mm"
+        if let busiest = hours.max(by: { $0.bytes < $1.bytes }), busiest.bytes > 0 {
+            let at = clock.string(from: Date(timeIntervalSince1970: TimeInterval(busiest.start)))
+            sessionPeak.showText(Lf("больше всего %@", at + " · " + Format.bytes(busiest.bytes)))
         } else {
             sessionPeak.showText(L("Трафика пока нет"))
         }
@@ -1569,7 +1714,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         var servers = 0
         let colors: [UIColor] = top.map { route in
             // 3.6.21 (unified look): the servers in the accent's shades, the rest grey.
-            if unified {
+            if unified || calm {
                 switch route.key {
                 case L("Напрямую"): return .systemGray
                 case "DNS": return .systemGray3
@@ -1578,7 +1723,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 case L("Остальные"): return .systemGray2
                 default:
                     defer { servers += 1 }
-                    return AnalyticsLook.server(servers)
+                    return calm ? AnalyticsLook.Calm.servers[servers % AnalyticsLook.Calm.servers.count] : AnalyticsLook.server(servers)
                 }
             }
             switch route.key {

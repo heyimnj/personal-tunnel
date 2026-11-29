@@ -235,22 +235,34 @@ final class LabHomeViewController: UIViewController {
     }
 
     private func showAnalytics() {
-        let unified = AnalyticsLook.unified
-        var title = AttributedString("Аналитика: " + (unified ? "новая (макет)" : "как в 3.6.20") + "  ▾")
+        let current = AnalyticsLook.style
+        func name(_ style: AnalyticsLook.Style) -> String {
+            switch style {
+            case .shipped: return "как в 3.6.21"
+            case .unified: return "от акцента, мало графиков (2.8)"
+            case .calm: return "спокойная палитра, по часам"
+            }
+        }
+        func note(_ style: AnalyticsLook.Style) -> String {
+            switch style {
+            case .shipped: return "Как в приложении сейчас"
+            case .unified: return "Графики только у маршрутов и задержки, в оттенках акцента; остальное цифрами"
+            case .calm: return "Раскладка как сейчас; свои спокойные цвета (синий, морская волна), не от акцента; «Трафик по времени» — столбик на каждый час"
+            }
+        }
+        var title = AttributedString("Аналитика: " + name(current) + "  ▾")
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         var config = UIButton.Configuration.plain()
         config.attributedTitle = title
-        config.subtitle = unified
-            ? "Графики только у маршрутов и задержки (оттенки акцента: темнее — выше пинг), остальное цифрами; плотные карточки на своём фоне. Смахните это окно вниз, подключитесь и перелистните на аналитику"
-            : "Как в приложении сейчас"
+        config.subtitle = note(current) + ". Смахните это окно вниз, подключитесь и перелистните на аналитику"
         config.titleLineBreakMode = .byWordWrapping
         // 2.8: a little room at the leading edge (the first letter was cut).
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
         config.titlePadding = 3
         analyticsButton.configuration = config
-        let looks = [(true, "Новая (макет)"), (false, "Как в 3.6.20")].map { value, name in
-            UIAction(title: name, state: value == unified ? .on : .off) { [weak self] _ in
-                UserDefaults.standard.set(value, forKey: AnalyticsLook.key)
+        let looks = [AnalyticsLook.Style.calm, .unified, .shipped].map { style in
+            UIAction(title: name(style).prefix(1).uppercased() + name(style).dropFirst(), subtitle: note(style), state: style == current ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(style.rawValue, forKey: AnalyticsLook.key)
                 // The app's interface is built again with the chosen look.
                 Prefs.appearanceChanged.fire()
                 self?.showAnalytics()
