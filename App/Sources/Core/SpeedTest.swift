@@ -21,7 +21,8 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
     static let host = "speed.cloudflare.com"
     static let duration: TimeInterval = 8
     /// More than 8 s carry on most lines; a faster one ends early, measured all the same.
-    private static let downloadBytes = 100_000_000
+    /// 3.7 beta 2: under 100 MB — the server answers 100 000 000 and more with HTTP 403.
+    private static let downloadBytes = 90_000_000
     private static let uploadBytes = 30_000_000
     /// No first byte by then: the test fails.
     private static let connectTimeout: TimeInterval = 10
