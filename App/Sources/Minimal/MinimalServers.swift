@@ -607,16 +607,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// PTLab 2.22 (the owner: at 100 of 100 the fill vanished before it was full):
     /// at the end of a test the fill runs to the end, stays a moment and fades.
-    static var barHoldsAtEnd: Bool {
-        #if LAB
-        true
-        #else
-        false
-        #endif
-    }
+    /// 3.6.25: in the app too.
+    static let barHoldsAtEnd = true
     private var barFinish: DispatchWorkItem?
 
-    /// The test is over: complete — the fill runs to the end, stays 0.8 s, fades;
+    /// The test is over: complete — the fill runs to the end, stays 0.675 s, fades;
     /// stopped — it fades from where it is.
     private func finishBar(complete: Bool) {
         guard Self.barHoldsAtEnd, barShare != nil else { fillBar(nil); return }
@@ -628,8 +623,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         let work = DispatchWorkItem { [weak self] in
             // PTLab 2.30 (the owner: the trims of 2.23–2.29 were meant for the hold, not
-            // the fade): the fade back at 0.45 s.
-            UIView.animate(withDuration: 0.45, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
+            // the fade): the fade back at 0.45 s; 3.6.25 (the owner: smoother, slower): 0.6 s.
+            UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
                 guard let self, self.barFinish?.isCancelled == false else { return }
                 self.barFinish = nil
                 self.barShare = nil
@@ -638,8 +633,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             })
         }
         barFinish = work
-        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2).
-        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.8 : 0.1), execute: work)
+        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2); 3.6.25: 0.675 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.675 : 0.1), execute: work)
     }
 
     /// The fill follows the test; it does not jump back when a new one starts.

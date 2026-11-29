@@ -842,6 +842,15 @@ final class HourBarsView: UIView, BackdropTinted {
         // none — not their tracks): the columns stand on nothing; the rounding follows
         // the column's width (2.26: a fixed 5 pt made a long session's narrow ones round).
         let radius = max(1.5, min(5, width * 0.24))
+        // 3.6.25 (the owner): a dashed line under the columns again.
+        context.saveGState()
+        context.setStrokeColor(UIColor.label.withAlphaComponent(0.18).resolvedColor(with: traitCollection).cgColor)
+        context.setLineWidth(1 / scale)
+        context.setLineDash(phase: 0, lengths: [3, 3])
+        context.move(to: CGPoint(x: 0, y: height - 0.5 / scale))
+        context.addLine(to: CGPoint(x: bounds.width, y: height - 0.5 / scale))
+        context.strokePath()
+        context.restoreGState()
         let peak = max(minimumPeak, hours.map(\.bytes).max() ?? 1)
         let tint = color.resolvedColor(with: traitCollection)
         let clock = DateFormatter()

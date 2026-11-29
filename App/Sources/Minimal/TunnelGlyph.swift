@@ -491,13 +491,8 @@ final class TunnelGlyph: UIView {
     /// at the stroke stays as it is): going down, the ring's way runs on across the
     /// parting between the feet, so the stretch crosses it and hides the joining.
     /// Coming up, as before.
-    static var crossesFeetGoingDown: Bool {
-        #if LAB
-        true
-        #else
-        false
-        #endif
-    }
+    /// 3.6.25: in the app too.
+    static let crossesFeetGoingDown = true
 
     private var feetJoined: Bool { Self.crossesFeetGoingDown && (look == .stopping || finishing) }
 

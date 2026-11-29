@@ -7,13 +7,8 @@ import UIKit
 /// figure each. No cards, no accent plates. The information is the Classic page's.
 /// In PTLab only, until the owner chooses.
 final class ModernDiagnosticsViewController: UIViewController {
-    static var enabled: Bool {
-        #if LAB
-        Prefs.style == .minimal
-        #else
-        false
-        #endif
-    }
+    /// 3.6.25: the Modern style's page in the app too.
+    static var enabled: Bool { Prefs.style == .minimal }
 
     private enum Probe {
         case idle
