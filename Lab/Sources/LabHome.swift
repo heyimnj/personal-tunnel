@@ -282,7 +282,7 @@ final class LabHomeViewController: UIViewController {
         }
         // 2.16 (the owner): the servers sheet on frosted glass.
         let frosted = UIAction(title: "Панель серверов — матовое стекло",
-                               subtitle: "Фон за листом серверов размыт и просвечивает своим цветом; со следующего открытия",
+                               subtitle: "Под листом серверов — ваш фон под полупрозрачной вуалью (как плашки на Главной); без своего фона — как было. Со следующего открытия",
                                state: ServersSheetLook.frosted ? .on : .off) { [weak self] _ in
             UserDefaults.standard.set(!ServersSheetLook.frosted, forKey: ServersSheetLook.key)
             self?.showAnalytics()

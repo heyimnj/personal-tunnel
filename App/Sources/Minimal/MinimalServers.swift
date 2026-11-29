@@ -76,9 +76,12 @@ final class BadgeRow: UIView {
 }
 
 /// The «Серверы» sheet: subscriptions as cards that open into their servers.
-/// PTLab 2.16 (the owner: «a see-through servers panel?»): the sheet of servers
-/// on frosted glass — the background behind it blurred and its colour showing
-/// through, the rows still easy to read. In PTLab only, until the owner chooses.
+/// PTLab 2.16 (the owner: «a see-through servers panel?»); 2.17 (the owner: the
+/// panel did not change — iOS dims Home under the sheet, and frosted glass over
+/// a dimmed light background is the same grey): the owner's background itself
+/// under the sheet, with a see-through veil of the page's tone over it, as the
+/// plates on Home. Without a background of one's own the sheet keeps its grey.
+/// In PTLab only, until the owner chooses.
 enum ServersSheetLook {
     static let key = "pt.lab.frostedServers"
 
@@ -90,18 +93,56 @@ enum ServersSheetLook {
         #endif
     }
 
-    /// `view`'s fill: the page's grey, or frosted glass under everything in it.
-    static func fill(_ view: UIView) {
-        guard frosted else {
+    /// `view`'s fill: the page's grey, or the background under a veil.
+    @discardableResult
+    static func fill(_ view: UIView) -> SheetBackdropView? {
+        guard frosted, Wallpaper.active(view.traitCollection) else {
             view.backgroundColor = .systemGroupedBackground
-            return
+            return nil
         }
         view.backgroundColor = .clear
-        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-        glass.isUserInteractionEnabled = false
-        glass.frame = view.bounds
-        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.insertSubview(glass, at: 0)
+        let backdrop = SheetBackdropView(dark: view.traitCollection.userInterfaceStyle == .dark)
+        backdrop.frame = view.bounds
+        backdrop.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.insertSubview(backdrop, at: 0)
+        return backdrop
+    }
+}
+
+/// The owner's background, laid over the whole sheet (`align`), under a veil.
+final class SheetBackdropView: UIView {
+    private let picture = UIImageView()
+    private let veil = UIView()
+
+    init(dark: Bool) {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        clipsToBounds = true
+        picture.image = Wallpaper.image(Prefs.backgroundColors(dark: dark))
+        picture.contentMode = .scaleToFill
+        picture.layer.magnificationFilter = .linear
+        addSubview(picture)
+        // As see-through as the plates on Home look: the colour shows, the rows read.
+        veil.backgroundColor = dark ? UIColor.black.withAlphaComponent(0.42) : UIColor.white.withAlphaComponent(0.55)
+        veil.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(veil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    /// The picture spans `sheet` (the whole sheet), wherever this view stands in it.
+    func align(to sheet: UIView) {
+        self.sheet = sheet
+        picture.frame = convert(sheet.bounds, from: sheet)
+        veil.frame = bounds
+    }
+
+    private weak var sheet: UIView?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if let sheet { align(to: sheet) }
     }
 }
 
@@ -196,9 +237,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return controller
     }
 
+    /// PTLab 2.17: the owner's background under the sheet and its bar.
+    private var backdrops: [SheetBackdropView] = []
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        ServersSheetLook.fill(view)
+        if let backdrop = ServersSheetLook.fill(view) { backdrops.append(backdrop) }
         view.tintColor = Theme.accent
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
@@ -232,7 +276,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// The bar of the page's tone and the grabber; «B» and «C» put their own in it.
     private func addBar() -> UIView {
         let bar = UIView()
-        ServersSheetLook.fill(bar)
+        if let backdrop = ServersSheetLook.fill(bar) { backdrops.append(backdrop) }
         view.addSubview(bar)
         bar.translatesAutoresizingMaskIntoConstraints = false
         let grabber = UIView()
@@ -437,7 +481,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func buildHeaderA() {
         let bar = UIView()
         // The page's own tone, so the first card does not run into the bar.
-        ServersSheetLook.fill(bar)
+        if let backdrop = ServersSheetLook.fill(bar) { backdrops.append(backdrop) }
         view.addSubview(bar)
         animatedBar = bar
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -743,6 +787,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        for backdrop in backdrops { backdrop.align(to: view) }
         layoutBarFill()
         if layout == .header {
             search.frame = CGRect(x: ServerListView.margin, y: 4, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: Self.searchFieldHeight)
