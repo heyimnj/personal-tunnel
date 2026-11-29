@@ -487,7 +487,31 @@ final class LatencyService {
     private(set) var results: [String: LatencyEntry] = [:]
     /// 3.6.21 (the owner: analytics showed «timeout» instead of the delay): the
     /// last answer of each server, kept when a later test fails.
-    private var lastDelays: [String: LatencyEntry] = [:]
+    /// 3.6.24 (the owner: after a launch the delay tile stayed empty until a new
+    /// test): kept across launches, «ms» and seconds since 1970 per key.
+    private var lastDelays: [String: LatencyEntry] = LatencyService.storedDelays() {
+        didSet { LatencyService.storeDelays(lastDelays) }
+    }
+    private static let lastDelaysKey = "pt.latency.lastDelays"
+
+    private static func storedDelays() -> [String: LatencyEntry] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: lastDelaysKey) as? [String: [Double]] else { return [:] }
+        var result: [String: LatencyEntry] = [:]
+        for (key, value) in raw where value.count == 2 {
+            result[key] = LatencyEntry(result: .delay(Int(value[0])), date: Date(timeIntervalSince1970: value[1]))
+        }
+        return result
+    }
+
+    private static func storeDelays(_ delays: [String: LatencyEntry]) {
+        // Only the last day's: older ones are of no session now.
+        let day = Date().addingTimeInterval(-86400)
+        var raw: [String: [Double]] = [:]
+        for (key, entry) in delays where entry.date > day {
+            if case let .delay(value) = entry.result { raw[key] = [Double(value), entry.date.timeIntervalSince1970] }
+        }
+        UserDefaults.standard.set(raw, forKey: lastDelaysKey)
+    }
     /// Keys changed by the last batch.
     let changed = Observable<Set<String>>([])
     let progress = Observable(LatencyProgress())

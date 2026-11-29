@@ -1613,7 +1613,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         client.samples.observe(self, fireNow: false) { [weak self] _ in self?.behind = true }
         client.connections.observe(self, fireNow: false) { [weak self] _ in self?.behind = true }
         App.shared.latency.changed.observe(self) { [weak self] _ in self?.showDelay() }
-        App.shared.tunnel.connectedSince.observe(self) { [weak self] _ in self?.arrived() }
+        App.shared.tunnel.connectedSince.observe(self) { [weak self] _ in
+            self?.arrived()
+            // 3.6.24: the connection's kept delay shows once its start is known.
+            self?.showDelay()
+        }
         showDelay()
         show(client.status.value)
         scroll.onScroll = { [weak self] in self?.alignBackdrops() }
@@ -1977,7 +1981,6 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private func showTimeline() {
         guard !unified else { return }
         if let shown = timelineShownAt, Date().timeIntervalSince(shown) < 10 { return }
-        timelineShownAt = Date()
         guard let since = App.shared.tunnel.connectedSince.value, App.shared.core.status.value != nil else {
             timelineBars.buckets = []
             hourBars.hours = []
@@ -1985,6 +1988,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             sessionPeak.showText("")
             return
         }
+        // 3.6.24 (the owner: «Трафик по времени» came late): marked drawn only now —
+        // drawn without data (the core's status not come yet), it waited ten seconds.
+        timelineShownAt = Date()
         let timeline = AppGroup.defaults.data(forKey: SharedKey.trafficTimeline).flatMap(TrafficTimeline.init(encoded:)) ?? TrafficTimeline()
         let totals = App.shared.core.coreTotals
         let now = Int64(Date().timeIntervalSince1970)
@@ -2299,6 +2305,12 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                let last = App.shared.latency.lastDelay(subscription.id, node.id), last.date >= since {
                 entry = last
                 caption += "\n" + Lf("последняя проверка: %@", reason.title)
+            }
+            // 3.6.24 (the owner: the tile filled late after a launch): no test yet since
+            // the launch — the connection's last delay, kept across launches.
+            if entry == nil, let since = App.shared.tunnel.connectedSince.value,
+               let last = App.shared.latency.lastDelay(subscription.id, node.id), last.date >= since {
+                entry = last
             }
             if let entry {
                 switch entry.result {
