@@ -26,7 +26,8 @@ enum AnalyticsLook {
 
     /// The servers of the routes ring: the accent, then its shades.
     static func server(_ index: Int) -> UIColor {
-        [0, 0.35, 0.6, 0.78].map { shade(of: Theme.accent, $0) }[index % 4]
+        let amounts: [CGFloat] = [0, 0.35, 0.6, 0.78]
+        return shade(of: Theme.accent, amounts[index % amounts.count])
     }
 
     /// `color` moved towards the card's tone by `amount` (0: itself).
@@ -1377,7 +1378,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let fine = timeline.buckets(from: start, width: 120, now: .init(time: now, up: totals.up, down: totals.down))
         let (coarse, width) = TrafficTimeline.coarsened(fine, width: 120, limit: 40)
         // 3.6.21 (unified look): two hours and more of nothing become one break.
-        let joined = unified ? TrafficTimeline.collapsingIdle(coarse, minimumRun: max(4, Int(7200 / width))) : (buckets: coarse, gaps: [])
+        let joined = unified ? TrafficTimeline.collapsingIdle(coarse, minimumRun: max(4, Int(7200 / width))) : (buckets: coarse, gaps: Set<Int>())
         let buckets = joined.buckets
         timelineBars.gaps = joined.gaps
         if unified {
