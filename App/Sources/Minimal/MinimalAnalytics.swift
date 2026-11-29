@@ -27,6 +27,18 @@ enum AnalyticsLook {
 
     static var unified: Bool { style == .unified }
 
+    /// PTLab 2.19: how «Трафик по времени» spans the session.
+    enum TimelineScale: String, CaseIterable { case hourly, growing, day }
+    static let timelineScaleKey = "pt.lab.timelineScale"
+
+    static var timelineScale: TimelineScale {
+        #if LAB
+        TimelineScale(rawValue: UserDefaults.standard.string(forKey: timelineScaleKey) ?? "") ?? .growing
+        #else
+        .hourly
+        #endif
+    }
+
     /// PTLab 2.9 (the owner, a variation of its own): in the top card the speed
     /// «сейчас» first, «Трафик по времени» under it.
     static let nowFirstKey = "pt.lab.analyticsNowFirst"
@@ -798,6 +810,8 @@ final class HourBarsView: UIView, BackdropTinted {
     var minimumPeak: Int64 = 60_000_000 { didSet { if minimumPeak != oldValue { setNeedsDisplay() } } }
     /// Columns the card has room for; a short session fills them from the left.
     var slots = 12 { didSet { if slots != oldValue { setNeedsDisplay() } } }
+    /// PTLab 2.19: seconds a column stands for (an hour, or less early in a session).
+    var width: Int64 = 3600 { didSet { if width != oldValue { setNeedsDisplay() } } }
     static let labelRoom: CGFloat = 18
 
     override init(frame: CGRect) {
@@ -830,7 +844,7 @@ final class HourBarsView: UIView, BackdropTinted {
         let tint = color.resolvedColor(with: traitCollection)
         let clock = DateFormatter()
         clock.locale = Language.locale
-        clock.dateFormat = "HH"
+        clock.dateFormat = width >= 3600 ? "HH" : "HH:mm"
         let font = Theme.digits(Theme.font(.caption2).pointSize, .regular)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection)]
         var calendar = Calendar.current
@@ -855,7 +869,14 @@ final class HourBarsView: UIView, BackdropTinted {
             }
             // Every third hour of the clock (00, 03, … 21) is named under its column.
             let date = Date(timeIntervalSince1970: TimeInterval(hour.start))
-            guard calendar.component(.hour, from: date) % 3 == 0 else { continue }
+            // Hours: every third hour of the clock; shorter columns: every third column
+            // of the clock's own steps (12:00, 12:15, 12:30 …).
+            if width >= 3600 {
+                guard calendar.component(.hour, from: date) % 3 == 0 else { continue }
+            } else {
+                let local = hour.start + Int64(TimeZone.current.secondsFromGMT(for: date))
+                guard (local / width) % 3 == 0 else { continue }
+            }
             let text = clock.string(from: date) as NSString
             let size = text.size(withAttributes: attributes)
             let x = min(max(0, left + barWidth / 2 - size.width / 2), bounds.width - size.width)
@@ -2002,14 +2023,33 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
     /// PTLab 2.9: the session by clock hours (the last 24 at most), as Screen Time.
     private func showHours(_ timeline: TrafficTimeline, since start: Int64, now: TrafficTimeline.Sample) {
-        // The clock hour the session started in (local time; half-hour zones too).
+        // The clock step the session started in (local time; half-hour zones too).
         let offset = Int64(TimeZone.current.secondsFromGMT())
-        let from = start - ((start + offset) % 3600 + 3600) % 3600
-        var hours = timeline.buckets(from: from, width: 3600, now: now).map { HourBarsView.Hour(start: $0.start, bytes: $0.total) }
+        func floor(_ time: Int64, _ width: Int64) -> Int64 { time - ((time + offset) % width + width) % width }
+        let scale = AnalyticsLook.timelineScale
+        // PTLab 2.19 (the owner: right after connecting the card was mostly empty):
+        // `growing` — the column's width grows with the session, so the columns fill
+        // the card from the first minutes; `day` — the device's last 24 hours.
+        var width: Int64 = 3600
+        if scale == .growing {
+            let length = max(0, now.time - start)
+            width = [60, 120, 300, 900, 1800].first { length <= $0 * 12 } ?? 3600
+        }
+        var hours = timeline.buckets(from: floor(start, width), width: width, now: now).map { HourBarsView.Hour(start: $0.start, bytes: $0.total) }
+        if scale == .day {
+            // The hours of the day before the session, empty, so «now» stands at the right end.
+            let first = hours.first?.start ?? floor(now.time, 3600)
+            let dayStart = floor(now.time, 3600) - 23 * 3600
+            var before: [HourBarsView.Hour] = []
+            var hour = dayStart
+            while hour < first { before.append(HourBarsView.Hour(start: hour, bytes: 0)); hour += 3600 }
+            hours = before + hours
+        }
         if hours.count > 24 { hours.removeFirst(hours.count - 24) }
+        hourBars.width = width
         // PTLab 2.15 (the owner): the accent, as see-through as the other charts.
         hourBars.color = calm ? fainter(Theme.accent) : downTint
-        hourBars.slots = max(12, hours.count)
+        hourBars.slots = scale == .day ? 24 : max(12, hours.count)
         hourBars.hours = hours
         let clock = DateFormatter()
         clock.locale = Language.locale

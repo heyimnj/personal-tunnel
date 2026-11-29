@@ -280,9 +280,23 @@ final class LabHomeViewController: UIViewController {
             Prefs.appearanceChanged.fire()
             self?.showAnalytics()
         }
+        // 2.19 (the owner): how «Трафик по времени» spans the session.
+        let scales: [(AnalyticsLook.TimelineScale, String, String)] = [
+            (.growing, "По времени: масштаб растёт", "Столбик 1 → 2 → 5 → 15 → 30 мин → 1 ч по длине сеанса, карточка заполнена сразу"),
+            (.day, "По времени: последние сутки", "24 столбика по часу, «сейчас» справа, часы до подключения пустые"),
+            (.hourly, "По времени: как в 3.6.22", "Столбик на час с начала сеанса"),
+        ]
+        let scaleActions = scales.map { scale, title, note in
+            UIAction(title: title, subtitle: note, state: AnalyticsLook.timelineScale == scale ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(scale.rawValue, forKey: AnalyticsLook.timelineScaleKey)
+                Prefs.appearanceChanged.fire()
+                self?.showAnalytics()
+            }
+        }
         analyticsButton.menu = UIMenu(title: "Вид аналитики", children: [
             UIMenu(options: .displayInline, children: looks),
             UIMenu(options: .displayInline, children: [nowFirst]),
+            UIMenu(options: .displayInline, children: scaleActions),
             UIMenu(title: "Длинный сеанс — со следующего подключения", options: .displayInline, children: [long]),
         ])
     }

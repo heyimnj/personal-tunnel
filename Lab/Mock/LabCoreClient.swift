@@ -28,6 +28,10 @@ final class CoreClient {
     private var down: Double = 40_000
     private var up: Double = 8_000
     private var open: [CoreConnection] = []
+    /// 2.19: the session's traffic over time, noted as the extension does (more
+    /// often: every 10 s), so «Трафик по времени» fills from the first minutes.
+    private var timeline = TrafficTimeline()
+    private var ticks = 0
 
     static func setUp(paths _: SharedPaths) {}
 
@@ -46,8 +50,10 @@ final class CoreClient {
         routesBase = [:]
         // 3.6.21: a long pretend session (`LabSettings.longSession`) goes on from
         // what its timeline counted.
-        if LabSettings.longSession,
-           let last = AppGroup.defaults.data(forKey: SharedKey.trafficTimeline).flatMap(TrafficTimeline.init(encoded:))?.samples.last {
+        timeline = LabSettings.longSession ? (AppGroup.defaults.data(forKey: SharedKey.trafficTimeline).flatMap(TrafficTimeline.init(encoded:)) ?? TrafficTimeline()) : TrafficTimeline()
+        if !LabSettings.longSession { AppGroup.defaults.removeObject(forKey: SharedKey.trafficTimeline) }
+        ticks = 0
+        if LabSettings.longSession, let last = timeline.samples.last {
             totals = (last.up, last.down)
             let all = last.up + last.down
             routes[App.shared.library.activeNode?.id ?? "proxy"] = all * 9 / 10
@@ -132,6 +138,11 @@ final class CoreClient {
         var next = history.value
         next.append(down: d, up: u)
         history.value = next
+        ticks += 1
+        if ticks % 10 == 0 {
+            timeline.append(.init(time: Int64(Date().timeIntervalSince1970), up: totals.up, down: totals.down))
+            AppGroup.defaults.set(timeline.encoded, forKey: SharedKey.trafficTimeline)
+        }
         updateOpen(server: server)
         publishConnections()
         var more = samples.value

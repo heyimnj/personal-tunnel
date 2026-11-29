@@ -40,8 +40,9 @@ enum LabSettings {
     /// 3.6.21: the connection starts as a session of 19 hours (a busy day, a quiet
     /// night, a busy morning), so analytics shows what a long one looks like.
     static var longSession: Bool {
-        get { defaults.object(forKey: "lab.longSession") == nil ? true : defaults.bool(forKey: "lab.longSession") }
-        set { defaults.set(newValue, forKey: "lab.longSession") }
+        // 2.19: off by default — the new «Трафик по времени» is about a fresh session.
+        get { defaults.bool(forKey: "lab.longSession2") }
+        set { defaults.set(newValue, forKey: "lab.longSession2") }
     }
 
     static var variant: String {
