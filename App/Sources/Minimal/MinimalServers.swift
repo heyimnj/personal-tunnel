@@ -616,7 +616,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
     private var barFinish: DispatchWorkItem?
 
-    /// The test is over: complete — the fill runs to the end, stays 1.2 s, fades;
+    /// The test is over: complete — the fill runs to the end, stays 0.8 s, fades;
     /// stopped — it fades from where it is.
     private func finishBar(complete: Bool) {
         guard Self.barHoldsAtEnd, barShare != nil else { fillBar(nil); return }
@@ -627,8 +627,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             UIView.animate(withDuration: run, delay: 0, options: [.beginFromCurrentState, .curveEaseOut]) { self.layoutBarFill() }
         }
         let work = DispatchWorkItem { [weak self] in
-            // PTLab 2.23 (the owner): 35 ms quicker than 2.22's 0.45 s; 2.26: 40 ms more; 2.29: 25 ms more.
-            UIView.animate(withDuration: 0.35, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
+            // PTLab 2.30 (the owner: the trims of 2.23–2.29 were meant for the hold, not
+            // the fade): the fade back at 0.45 s.
+            UIView.animate(withDuration: 0.45, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
                 guard let self, self.barFinish?.isCancelled == false else { return }
                 self.barFinish = nil
                 self.barShare = nil
@@ -637,7 +638,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             })
         }
         barFinish = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 1.2 : 0.1), execute: work)
+        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2).
+        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.8 : 0.1), execute: work)
     }
 
     /// The fill follows the test; it does not jump back when a new one starts.
