@@ -1155,8 +1155,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private weak var tcpDot: UIView?
     /// The background's colours and the cards' places the tints were taken for.
     private var tintedFor: String?
-    private var downTint: UIColor { unified ? AnalyticsLook.download : calm ? AnalyticsLook.Calm.down : SpeedGraphView.downColor }
-    private var upTint: UIColor { unified ? AnalyticsLook.upload : calm ? AnalyticsLook.Calm.up : SpeedGraphView.upColor }
+    /// PTLab 2.13 (the owner): under the top card, the colours of 3.6.21, 18 % more see-through.
+    private static let lowerAlpha: CGFloat = 0.82
+    private func lower(_ color: UIColor) -> UIColor { calm ? color.withAlphaComponent(Self.lowerAlpha) : color }
+    private var downTint: UIColor { unified ? AnalyticsLook.download : lower(SpeedGraphView.downColor) }
+    private var upTint: UIColor { unified ? AnalyticsLook.upload : lower(SpeedGraphView.upColor) }
     /// 3.5.23: «Трафик по времени».
     private let timelineBars = TimelineBarsView()
     /// 3.5.28 (the owner: the «Сейчас | Сеанс» switch did not fit): one card, the
@@ -1424,10 +1427,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             delayGauge.zones = AnalyticsLook.delayZones
             delayGauge.trackAlpha = 0.5
         }
-        if calm {
-            delayGauge.zones = AnalyticsLook.Calm.delayZones
-            delayGauge.trackAlpha = 0.5
-        }
+        if calm { delayGauge.zones = delayGauge.zones.map { (upTo: $0.upTo, color: lower($0.color)) } }
         NSLayoutConstraint.activate([delayGauge.widthAnchor.constraint(equalToConstant: 110), delayGauge.heightAnchor.constraint(equalToConstant: 58)])
         delayValue.adjustsFontSizeToFitWidth = true
         delayValue.minimumScaleFactor = 0.6
@@ -1465,8 +1465,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Connections (3.5.2, the owner: back as in beta 4): columns of the open
         // TCP and UDP connections over the last minute, then a row for each that
         // opens its list. The highest column's count stands on the right.
-        let tcpTint = unified || calm ? downTint : Self.tcpColor
-        let udpTint = unified || calm ? upTint : Self.udpColor
+        let tcpTint = unified ? downTint : lower(Self.tcpColor)
+        let udpTint = unified ? upTint : lower(Self.udpColor)
         columns.lowerColor = tcpTint
         columns.upperColor = udpTint
         columns.heightAnchor.constraint(equalToConstant: 40).isActive = true
@@ -1634,13 +1634,13 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// show (nil: they are drawn in their colour), and the charts that show it.
     private var backdropImage: CGImage?
     private var backdropLink: CADisplayLink?
-    private var backdropCharts: [BackdropTinted] { [hourBars, graph, trafficRing, delayGauge, routeRings, columns] }
+    /// PTLab 2.13 (the owner): only the top card's two graphs.
+    private var backdropCharts: [BackdropTinted] { [hourBars, graph] }
 
     private func applyBackdrops() {
         let image = calm ? AnalyticsLook.backdrop(view.traitCollection) : nil
         backdropImage = image
-        for chart in backdropCharts where !(chart === trafficRing) { chart.backdrop = image }
-        trafficRing.backdrop = trafficGreyed ? nil : image
+        for chart in backdropCharts { chart.backdrop = image }
         alignBackdrops()
     }
 
@@ -1649,8 +1649,6 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         for chart in backdropCharts { chart.alignBackdrop() }
     }
 
-    /// The traffic tile shows the last session, greyed.
-    private var trafficGreyed = false
     /// The list itself moves, or a finger is on it.
     private var listMoving: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating || topAnimator != nil }
 
@@ -1711,10 +1709,6 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         connectionsTint = tints[4]
         graph.downOverride = heroTint
         heroDownIcon?.tintColor = heroTint
-        if !legendIcons.isEmpty { legendIcons[0].color = trafficTint }
-        columns.lowerColor = connectionsTint
-        columns.setNeedsDisplay()
-        tcpDot?.backgroundColor = connectionsTint
         timelineShownAt = nil
         behind = true
         showDelay()
@@ -1797,8 +1791,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
-            speed(downSpeed, downUnit, "arrow.down", calm ? downTint : SpeedGraphView.liveDownColor),
-            speed(upSpeed, upUnit, "arrow.up", calm ? upTint : SpeedGraphView.liveUpColor), graph,
+            speed(downSpeed, downUnit, "arrow.down", calm ? AnalyticsLook.Calm.down : SpeedGraphView.liveDownColor),
+            speed(upSpeed, upUnit, "arrow.up", calm ? AnalyticsLook.Calm.up : SpeedGraphView.liveUpColor), graph,
         ])
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
@@ -2005,13 +1999,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             let tint = greyed || blank ? UIColor.tertiaryLabel : item.color
             if item.icon.tintColor != tint { item.icon.tintColor = tint }
         }
-        if trafficGreyed != greyed {
-            trafficGreyed = greyed
-            trafficRing.backdrop = greyed ? nil : backdropImage
-        }
         trafficRing.parts = greyed
             ? [(value: Double(downShown), color: .systemGray2), (value: Double(upShown), color: .systemGray4)]
-            : [(value: Double(downBytes), color: calm ? trafficTint : downTint), (value: Double(upBytes), color: upTint)]
+            : [(value: Double(downBytes), color: downTint), (value: Double(upBytes), color: upTint)]
         if !unified, graphHint.isHidden != (status != nil) { graphHint.isHidden = status != nil }
     }
 
@@ -2094,9 +2084,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         let top = routes
         var servers = 0
-        let colors: [UIColor] = top.map { route in
+        let rawColors: [UIColor] = top.map { route in
             // 3.6.21 (unified look): the servers in the accent's shades, the rest grey.
-            if unified || calm {
+            if unified {
                 switch route.key {
                 case L("Напрямую"): return .systemGray
                 case "DNS": return .systemGray3
@@ -2105,7 +2095,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 case L("Остальные"): return .systemGray2
                 default:
                     defer { servers += 1 }
-                    return calm ? (servers == 0 ? routesTint : AnalyticsLook.Calm.servers[servers % AnalyticsLook.Calm.servers.count]) : AnalyticsLook.server(servers)
+                    return AnalyticsLook.server(servers)
                 }
             }
             switch route.key {
@@ -2119,6 +2109,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 return Self.serverColors[servers % Self.serverColors.count]
             }
         }
+        // PTLab 2.13: 18 % more see-through under the top card (monochrome + accent).
+        let colors = rawColors.map { lower($0) }
         routeRings.parts = zip(top, colors).map { route, color in (value: Double(route.value), color: color) }
         routeRing.parts = routeRings.parts
         let names = top.map(\.key)
@@ -2184,7 +2176,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var delayPulsing = false
 
     private func showDelay() {
-        if unified || calm { delayGauge.zones = calm ? AnalyticsLook.delayZones(delayTint) : AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
+        if unified { delayGauge.zones = AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
         let library = App.shared.library
         let kind = Prefs.pingMode == "alternative" ? "HTTP" : "HTTPS"
         var testing = false
@@ -2204,7 +2196,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
                 switch entry.result {
                 case let .delay(value):
                     delayValue.text = "\(value) ms"
-                    delayValue.textColor = unified || calm ? .label : delayGauge.color(for: Double(value))
+                    delayValue.textColor = unified ? .label : delayGauge.color(for: Double(value)).withAlphaComponent(1)
                     delayGauge.value = Double(value)
                 case let .failed(reason):
                     delayValue.text = reason.title
