@@ -1163,6 +1163,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// PTLab 2.15 (the owner: the delay is the measure; routes and connections looked
     /// more solid than it): those two, the hourly columns and the line «сейчас» fainter.
     private static let fainterAlpha: CGFloat = 0.6
+    private static let nowDown = UIColor.systemGray
+    private static let nowUp = UIColor.systemGray.withAlphaComponent(0.4)
     private func fainter(_ color: UIColor) -> UIColor { calm ? color.withAlphaComponent(Self.fainterAlpha) : color }
     private var downTint: UIColor { unified ? AnalyticsLook.download : lower(SpeedGraphView.downColor) }
     private var upTint: UIColor { unified ? AnalyticsLook.upload : lower(SpeedGraphView.upColor) }
@@ -1798,14 +1800,16 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         graph.translatesAutoresizingMaskIntoConstraints = false
         if calm {
-            // PTLab 2.15 (the owner): the line «сейчас» grey and see-through.
-            graph.downOverride = UIColor.systemGray.withAlphaComponent(Self.fainterAlpha)
-            graph.upOverride = UIColor.systemGray.withAlphaComponent(0.35)
+            // PTLab 2.15 (the owner): the line «сейчас» grey and see-through; 2.16 (the
+            // owner: the two lines could not be told apart): the download solid grey, the
+            // upload the same grey, see-through (and dashed).
+            graph.downOverride = Self.nowDown
+            graph.upOverride = Self.nowUp
         }
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
-            speed(downSpeed, downUnit, "arrow.down", SpeedGraphView.liveDownColor),
-            speed(upSpeed, upUnit, "arrow.up", SpeedGraphView.liveUpColor), graph,
+            speed(downSpeed, downUnit, "arrow.down", calm ? Self.nowDown : SpeedGraphView.liveDownColor),
+            speed(upSpeed, upUnit, "arrow.up", calm ? Self.nowUp : SpeedGraphView.liveUpColor), graph,
         ])
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
