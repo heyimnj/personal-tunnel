@@ -5,7 +5,7 @@ import UIKit
 /// its information is right, its look is not — and not like the settings either):
 /// the same checks in the analytics' language — a status card, two tiles with a
 /// large figure each (proxy, internet), the extension's memory as a bar, one large
-/// button, and the hints as tagged rows. In PTLab only, until the owner chooses.
+/// button. In PTLab only, until the owner chooses.
 final class ModernDiagnosticsViewController: UIViewController {
     static var enabled: Bool {
         #if LAB
@@ -111,26 +111,10 @@ final class ModernDiagnosticsViewController: UIViewController {
         let actions = UIStackView(.vertical, spacing: 10, alignment: .fill, [checkButton, probeNote, copyButton])
         actions.setCustomSpacing(16, after: probeNote)
 
-        // The hints: a tag and a line each.
-        let hints = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 16, right: 16))
-        hints.stack.alignment = .fill
-        hints.stack.spacing = 12
-        hints.stack.addArrangedSubview(UILabel(L("Если не подключается"), font: Theme.font(.footnote, .medium), color: .secondaryLabel))
-        for (tag, text) in [
-            ("REALITY", L("SNI, ключ, short ID, время и ограничения версии Xray на сервере. Журнал показывает конкретную причину отказа.")),
-            ("TLS", L("Сертификат, SNI и доступность маскировочного сайта.")),
-            ("DNS", L("Резолвер и маршрут к нему.")),
-            (L("Транспорт"), L("Соответствие TCP/WS/gRPC и пути серверу.")),
-        ] {
-            hints.stack.addArrangedSubview(Self.hint(tag, text))
-        }
-        let footnote = UILabel(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются."),
-                               font: Theme.font(.caption2), color: .secondaryLabel, lines: 0)
-
-        let content = UIStackView(.vertical, spacing: 12, alignment: .fill, [header, status, tiles, memory, actions, hints, footnote])
+        let content = UIStackView(.vertical, spacing: 12, alignment: .fill, [header, status, tiles, memory, actions])
+        // PTLab 2.23 (the owner): no warning and no table of hints.
         content.setCustomSpacing(18, after: header)
         content.setCustomSpacing(20, after: memory)
-        content.setCustomSpacing(20, after: actions)
         scroll.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -140,22 +124,6 @@ final class ModernDiagnosticsViewController: UIViewController {
             content.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
         ])
         App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
-    }
-
-    private static func hint(_ tag: String, _ text: String) -> UIView {
-        let label = UILabel(tag, font: Theme.font(.caption2, .semibold), color: Theme.accent)
-        label.textAlignment = .center
-        let pill = UIView()
-        pill.backgroundColor = Theme.accent.withAlphaComponent(0.12)
-        pill.layer.cornerRadius = 9
-        pill.addSubview(label)
-        label.pin(to: pill, insets: UIEdgeInsets(top: 3, left: 8, bottom: 3, right: 8))
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let tagColumn = UIStackView(.vertical, spacing: 0, alignment: .leading, [pill, UIView()])
-        tagColumn.widthAnchor.constraint(equalToConstant: 88).isActive = true
-        let body = UILabel(text, font: Theme.font(.footnote), lines: 0)
-        return UIStackView(.horizontal, spacing: 8, alignment: .top, [tagColumn, body])
     }
 
     private func show() {

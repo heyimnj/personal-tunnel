@@ -856,11 +856,13 @@ final class HourBarsView: UIView, BackdropTinted {
             let left = snap(CGFloat(index) * (width + gap))
             let barWidth = max(1 / scale, snap(CGFloat(index) * (width + gap) + width) - left)
             let share = sqrt(CGFloat(hour.bytes) / CGFloat(peak))
-            let raw = hour.bytes > 0 ? max(4, height * min(1, share)) : 2
+            // PTLab 2.23 (the owner: the tallest looked sharp): it stops 2 pt under the
+            // top, so its rounding is not cut by the graph's edge.
+            let raw = hour.bytes > 0 ? max(4, (height - 3) * min(1, share)) : 2
             let top = snap(height - 1 - raw)
             let shape = CGRect(x: left, y: top, width: barWidth, height: height - 1 - top)
             let column = UIBezierPath(roundedRect: shape, byRoundingCorners: [.topLeft, .topRight],
-                                      cornerRadii: CGSize(width: min(barWidth / 2, 3), height: min(barWidth / 2, 3))).cgPath
+                                      cornerRadii: CGSize(width: min(barWidth / 2, 5), height: min(barWidth / 2, 5))).cgPath
             if windowed, hour.bytes > 0 {
                 columns.addPath(column)
             } else {
