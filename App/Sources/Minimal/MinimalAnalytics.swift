@@ -18,6 +18,13 @@ enum AnalyticsLook {
         #endif
     }
 
+    /// PTLab 2.8 (the owner: «too many charts»): only the routes ring and the delay
+    /// gauge stay charts; the rest are figures.
+    /// The delay's three zones in the accent: the darker, the higher the delay.
+    static var delayZones: [(upTo: Double, color: UIColor)] {
+        [(150, shade(of: Theme.accent, 0.62)), (400, shade(of: Theme.accent, 0.32)), (.infinity, Theme.accent)]
+    }
+
     /// Download: the accent.
     static var download: UIColor { Theme.accent }
 
@@ -307,6 +314,8 @@ final class GaugeView: UIView {
     var lineWidth: CGFloat = 10
     /// 3.6.21 (unified look): one quiet track; only the arc to the value has a colour.
     var neutralTrack = false
+    /// How strongly the zones show on the track (PTLab 2.8: stronger in the accent's shades).
+    var trackAlpha: CGFloat = 0.38
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -341,7 +350,7 @@ final class GaugeView: UIView {
             let end = min(zone.upTo, maximum)
             guard end > start else { continue }
             // 3.5.28 (the owner): the three zones are seen on the track (0.16 was lost).
-            context.setStrokeColor(zone.color.withAlphaComponent(0.38).cgColor)
+            context.setStrokeColor(zone.color.resolvedColor(with: traitCollection).withAlphaComponent(trackAlpha).cgColor)
             context.setLineCap(.butt)
             context.addArc(center: center, radius: radius, startAngle: angle(start), endAngle: angle(end), clockwise: false)
             context.strokePath()
@@ -742,6 +751,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private let udpCount = UILabel(font: Theme.digits(Theme.font(.subheadline).pointSize, .regular))
     // 3.5: each measure drawn its own way — a ring, a gauge, rings, a line.
     private let trafficRing = RingChart()
+    private let trafficFigure = UILabel()
     private let trafficTotal = UILabel(font: Theme.digits(Theme.font(.footnote).pointSize, .semibold))
     private let downTotal = UILabel(font: Theme.digits(Theme.font(.subheadline).pointSize, .semibold))
     private let upTotal = UILabel(font: Theme.digits(Theme.font(.subheadline).pointSize, .semibold))
@@ -1003,13 +1013,23 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         }
         // The note keeps its line while connected too (a space), so the tile's
         // height does not change when the VPN goes on or off.
-        for item in [trafficTitle, trafficRing, tileLegend, trafficNote] as [UIView] { traffic.stack.addArrangedSubview(item) }
+        // PTLab 2.8 (unified look): the total as a large figure, no ring.
+        let tileMiddle: UIView = unified ? trafficFigure : trafficRing
+        trafficFigure.font = Theme.digits(30, .semibold)
+        trafficFigure.textAlignment = .center
+        trafficFigure.adjustsFontSizeToFitWidth = true
+        trafficFigure.minimumScaleFactor = 0.6
+        for item in [trafficTitle, tileMiddle, tileLegend, trafficNote] as [UIView] { traffic.stack.addArrangedSubview(item) }
+        if unified { trafficFigure.widthAnchor.constraint(equalTo: traffic.stack.widthAnchor).isActive = true }
         trafficTitle.widthAnchor.constraint(equalTo: traffic.stack.widthAnchor).isActive = true
 
         // The delay: a half-circle gauge. 3.5: a tap tests the connected server again.
         delayGauge.translatesAutoresizingMaskIntoConstraints = false
         delayGauge.lineWidth = 8
-        delayGauge.neutralTrack = unified
+        if unified {
+            delayGauge.zones = AnalyticsLook.delayZones
+            delayGauge.trackAlpha = 0.5
+        }
         NSLayoutConstraint.activate([delayGauge.widthAnchor.constraint(equalToConstant: 110), delayGauge.heightAnchor.constraint(equalToConstant: 58)])
         delayValue.adjustsFontSizeToFitWidth = true
         delayValue.minimumScaleFactor = 0.6
@@ -1070,7 +1090,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let connectionsCard = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 12, right: 14))
         connectionsCard.stack.alignment = .fill
         connectionsCard.stack.spacing = 10
-        for item in [connectionsHead, columns, countsRow] as [UIView] { connectionsCard.stack.addArrangedSubview(item) }
+        // PTLab 2.8 (unified look): the counts only, no columns.
+        for item in (unified ? [connectionsHead, countsRow] : [connectionsHead, columns, countsRow]) as [UIView] { connectionsCard.stack.addArrangedSubview(item) }
+        columnsPeak.isHidden = unified
         let connections = pressable(connectionsCard, label: L("Открытые соединения")) { [weak self] in
             self?.present(ConnectionsViewController.wrapped(udp: nil), animated: true)
         }
@@ -1263,6 +1285,24 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         rule.backgroundColor = UIColor.separator.withAlphaComponent(0.35)
         rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
         let nowTop = UIStackView(.horizontal, spacing: 8, alignment: .center, [caption(L("сейчас")), UIView(), graphPeak])
+        if unified {
+            // PTLab 2.8 (the owner: «too many charts»): the speed now as two figures,
+            // no columns over time and no line.
+            downSpeed.font = Theme.digits(28, .semibold)
+            upSpeed.font = Theme.digits(28, .semibold)
+            downSpeed.textColor = .label
+            upSpeed.textColor = .label
+            let figures = UIStackView(.horizontal, spacing: 24, alignment: .bottom, [
+                speed(downSpeed, downUnit, "arrow.down", AnalyticsLook.download),
+                speed(upSpeed, upUnit, "arrow.up", AnalyticsLook.upload), UIView(),
+            ])
+            let card = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 16, right: 16))
+            card.stack.alignment = .fill
+            card.stack.spacing = 8
+            for item in [nowTop, figures] as [UIView] { card.stack.addArrangedSubview(item) }
+            graphHint.isHidden = true
+            return card
+        }
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
@@ -1363,6 +1403,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// at most ten minutes old) and the app's own totals now. Drawn every ten
     /// seconds at most: it changes by the two minutes.
     private func showTimeline() {
+        guard !unified else { return }
         if let shown = timelineShownAt, Date().timeIntervalSince(shown) < 10 { return }
         timelineShownAt = Date()
         guard let since = App.shared.tunnel.connectedSince.value, App.shared.core.status.value != nil else {
@@ -1432,6 +1473,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         downTotal.showText(blank ? "—" : Format.bytes(downShown))
         upTotal.showText(blank ? "—" : Format.bytes(upShown))
         trafficTotal.showText(blank ? "—" : Format.bytes(downShown + upShown))
+        trafficFigure.showText(blank ? "—" : Format.bytes(downShown + upShown))
+        let figureColor: UIColor = greyed ? .secondaryLabel : .label
+        if trafficFigure.textColor != figureColor { trafficFigure.textColor = figureColor }
         for item in legendIcons {
             let tint = greyed || blank ? UIColor.tertiaryLabel : item.color
             if item.icon.tintColor != tint { item.icon.tintColor = tint }
@@ -1439,7 +1483,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         trafficRing.parts = greyed
             ? [(value: Double(downShown), color: .systemGray2), (value: Double(upShown), color: .systemGray4)]
             : [(value: Double(downBytes), color: downTint), (value: Double(upBytes), color: upTint)]
-        if graphHint.isHidden != (status != nil) { graphHint.isHidden = status != nil }
+        if !unified, graphHint.isHidden != (status != nil) { graphHint.isHidden = status != nil }
     }
 
     /// Names in the routes legend, in order; its lines are rebuilt only when they change.
@@ -1611,6 +1655,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var delayPulsing = false
 
     private func showDelay() {
+        if unified { delayGauge.zones = AnalyticsLook.delayZones; delayGauge.setNeedsDisplay() }
         let library = App.shared.library
         let kind = Prefs.pingMode == "alternative" ? "HTTP" : "HTTPS"
         var testing = false

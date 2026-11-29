@@ -87,10 +87,10 @@ final class LabHomeViewController: UIViewController {
             note.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             note.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
             pressButton.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 12),
-            pressButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            pressButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 17),
             pressButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
             analyticsButton.topAnchor.constraint(equalTo: pressButton.bottomAnchor, constant: 12),
-            analyticsButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
+            analyticsButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 17),
             analyticsButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
 
             button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -220,7 +220,8 @@ final class LabHomeViewController: UIViewController {
         config.attributedTitle = title
         config.subtitle = current.note
         config.titleLineBreakMode = .byWordWrapping
-        config.contentInsets = .zero
+        // 2.8: a little room at the leading edge (the first letter was cut).
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
         config.titlePadding = 3
         pressButton.configuration = config
         pressButton.menu = UIMenu(title: "Отклик нажатия на кнопках Главной", children: PressStyle.allCases.map { item in
@@ -240,10 +241,11 @@ final class LabHomeViewController: UIViewController {
         var config = UIButton.Configuration.plain()
         config.attributedTitle = title
         config.subtitle = unified
-            ? "Цвета от акцента, плотные карточки на своём фоне, крупное кольцо, маршруты одним кольцом, ночь — одним разрывом"
+            ? "Графики только у маршрутов и задержки (оттенки акцента: темнее — выше пинг), остальное цифрами; плотные карточки на своём фоне. Смахните это окно вниз, подключитесь и перелистните на аналитику"
             : "Как в приложении сейчас"
         config.titleLineBreakMode = .byWordWrapping
-        config.contentInsets = .zero
+        // 2.8: a little room at the leading edge (the first letter was cut).
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
         config.titlePadding = 3
         analyticsButton.configuration = config
         let looks = [(true, "Новая (макет)"), (false, "Как в 3.6.20")].map { value, name in
