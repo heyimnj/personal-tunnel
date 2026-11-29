@@ -1318,7 +1318,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// The page is clear over the owner's background, else the plain one (3.6.21:
     /// the theme decides which).
     private func showBackground() {
-        view.backgroundColor = Wallpaper.active(view.traitCollection) ? .clear : Theme.background
+        // 3.6.26: clear over Home's picture, which holds both themes (its plain part included).
+        view.backgroundColor = Wallpaper.anyActive ? .clear : Theme.background
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {

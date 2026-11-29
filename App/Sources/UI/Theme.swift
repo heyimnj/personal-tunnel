@@ -670,6 +670,9 @@ class TapControl: UIControl {
 enum Wallpaper {
     /// Shown instead of the plain background, in the theme of `traits` (3.6.21:
     /// each theme has its own).
+    /// 3.6.26: either theme has a background of its own (Home then draws both, see `apply`).
+    static var anyActive: Bool { Prefs.style == .minimal && (Prefs.customBackground(dark: false) || Prefs.customBackground(dark: true)) }
+
     static func active(_ traits: UITraitCollection) -> Bool {
         Prefs.style == .minimal && Prefs.customBackground(dark: traits.userInterfaceStyle == .dark)
     }
@@ -744,15 +747,18 @@ enum Wallpaper {
 
     /// Puts the background into `view` (under everything) or takes it away.
     static func apply(to view: UIView, holder: inout UIImageView?) {
-        let dark = view.traitCollection.userInterfaceStyle == .dark
-        guard active(view.traitCollection) else {
+        // 3.6.26 (the owner: Home kept the other theme's background after the theme
+        // changed; the other screens followed): one picture holding both themes'
+        // backgrounds, as an asset — iOS shows the theme's own on every change.
+        // A theme without one of its own shows its plain background.
+        guard Prefs.style == .minimal, Prefs.customBackground(dark: false) || Prefs.customBackground(dark: true) else {
             holder?.removeFromSuperview()
             holder = nil
             view.backgroundColor = Theme.background
             return
         }
         let imageView = holder ?? UIImageView()
-        imageView.image = image(Prefs.backgroundColors(dark: dark))
+        imageView.image = bothThemes()
         imageView.contentMode = .scaleToFill
         imageView.layer.minificationFilter = .linear
         imageView.layer.magnificationFilter = .linear
@@ -762,5 +768,20 @@ enum Wallpaper {
         if imageView.superview !== view { view.insertSubview(imageView, at: 0) } else { view.sendSubviewToBack(imageView) }
         holder = imageView
         view.backgroundColor = Theme.background
+    }
+
+    /// The light theme's background and the dark theme's in one image asset.
+    static func bothThemes() -> UIImage {
+        func picture(dark: Bool) -> UIImage {
+            let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+            let hexes = Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : [Theme.background.resolvedColor(with: traits).hexString]
+            // A copy: an image belongs to one asset, and `image` caches its pictures.
+            guard let cg = image(hexes).cgImage else { return UIImage() }
+            return UIImage(cgImage: cg)
+        }
+        let asset = UIImageAsset()
+        asset.register(picture(dark: false), with: UITraitCollection(userInterfaceStyle: .light))
+        asset.register(picture(dark: true), with: UITraitCollection(userInterfaceStyle: .dark))
+        return asset.image(with: UITraitCollection.current)
     }
 }

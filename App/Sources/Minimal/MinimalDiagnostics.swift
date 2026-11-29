@@ -28,6 +28,14 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let checkButton = UIButton(type: .system)
+    private weak var copyButton: UIButton?
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        // Layer colours are fixed values: the frames follow the theme here.
+        copyButton?.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
+        checkButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -67,12 +75,14 @@ final class ModernDiagnosticsViewController: UIViewController {
             checkButton.layer.borderWidth = 1.5
             checkButton.layer.borderColor = Theme.accent.cgColor
             checkButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
-            // PTLab 2.27 (the owner): an outline as the check's, grey.
+            // PTLab 2.27 (the owner): an outline as the check's; 3.6.26: in the text's
+            // colour, frame and title (black in the light theme, white in the dark one).
             copy.titleLabel?.font = Theme.font(.body, .semibold)
-            copy.tintColor = .secondaryLabel
+            copy.tintColor = .label
             copy.layer.cornerRadius = 25
             copy.layer.borderWidth = 1.5
-            copy.layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+            copy.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
+            copyButton = copy
             copy.heightAnchor.constraint(equalToConstant: 50).isActive = true
             probeNote.textAlignment = .center
         }

@@ -611,7 +611,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     static let barHoldsAtEnd = true
     private var barFinish: DispatchWorkItem?
 
-    /// The test is over: complete — the fill runs to the end, stays 0.675 s, fades;
+    /// The test is over: complete — the fill runs to the end, stays 0.425 s, fades;
     /// stopped — it fades from where it is.
     private func finishBar(complete: Bool) {
         guard Self.barHoldsAtEnd, barShare != nil else { fillBar(nil); return }
@@ -633,8 +633,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             })
         }
         barFinish = work
-        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2); 3.6.25: 0.675 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.675 : 0.1), execute: work)
+        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2); 3.6.25: 0.675 s; 3.6.26: 0.425 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.425 : 0.1), execute: work)
     }
 
     /// The fill follows the test; it does not jump back when a new one starts.
