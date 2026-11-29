@@ -304,8 +304,8 @@ final class SpeedGraphView: UIView, BackdropTinted {
     /// The neutral colours follow the theme (layers keep a resolved colour).
     private func paint() {
         let style = AnalyticsLook.style
-        let downColor = (downOverride ?? (style == .unified ? AnalyticsLook.download : style == .calm ? AnalyticsLook.Calm.down : Self.liveDownColor)).resolvedColor(with: traitCollection)
-        let upColor = (style == .unified ? AnalyticsLook.upload : style == .calm ? AnalyticsLook.Calm.up : Self.liveUpColor).resolvedColor(with: traitCollection)
+        let downColor = (downOverride ?? (style == .unified ? AnalyticsLook.download : Self.liveDownColor)).resolvedColor(with: traitCollection)
+        let upColor = (style == .unified ? AnalyticsLook.upload : Self.liveUpColor).resolvedColor(with: traitCollection)
         downWash.colors = [downColor.withAlphaComponent(0.12).cgColor, downColor.withAlphaComponent(0).cgColor]
         upWash.colors = [upColor.withAlphaComponent(0).cgColor, upColor.withAlphaComponent(0).cgColor]
         down.strokeColor = backdrop != nil ? UIColor.clear.cgColor : downColor.cgColor
@@ -1634,8 +1634,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// show (nil: they are drawn in their colour), and the charts that show it.
     private var backdropImage: CGImage?
     private var backdropLink: CADisplayLink?
-    /// PTLab 2.13 (the owner): only the top card's two graphs.
-    private var backdropCharts: [BackdropTinted] { [hourBars, graph] }
+    /// PTLab 2.13 (the owner): only the top card's graphs; 2.14 (the owner: the
+    /// columns and the line «сейчас» matched one for one): only the columns — the
+    /// line is neutral again, as in 3.6.21.
+    private var backdropCharts: [BackdropTinted] { [hourBars] }
 
     private func applyBackdrops() {
         let image = calm ? AnalyticsLook.backdrop(view.traitCollection) : nil
@@ -1707,8 +1709,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         delayTint = tints[2]
         routesTint = tints[3]
         connectionsTint = tints[4]
-        graph.downOverride = heroTint
-        heroDownIcon?.tintColor = heroTint
+
         timelineShownAt = nil
         behind = true
         showDelay()
@@ -1791,8 +1792,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.heightAnchor.constraint(equalToConstant: 38).isActive = true
         let now = UIStackView(.horizontal, spacing: 16, alignment: .bottom, [
-            speed(downSpeed, downUnit, "arrow.down", calm ? AnalyticsLook.Calm.down : SpeedGraphView.liveDownColor),
-            speed(upSpeed, upUnit, "arrow.up", calm ? AnalyticsLook.Calm.up : SpeedGraphView.liveUpColor), graph,
+            speed(downSpeed, downUnit, "arrow.down", SpeedGraphView.liveDownColor),
+            speed(upSpeed, upUnit, "arrow.up", SpeedGraphView.liveUpColor), graph,
         ])
         let hero = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
         hero.stack.alignment = .fill
