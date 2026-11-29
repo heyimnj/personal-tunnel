@@ -1,12 +1,21 @@
 import TunnelCore
 import UIKit
 
-/// PTLab 2.22 (the owner: «Диагностика» suits the Classic style, not the Modern one;
-/// its information is right, its look is not — and not like the settings either):
-/// the same checks in the analytics' language — a status card, two tiles with a
-/// large figure each (proxy, internet), the extension's memory as a bar, one large
-/// button. In PTLab only, until the owner chooses.
+/// PTLab 2.25 (the owner: the card version of 2.22 «looked AI-made»; of four mockups,
+/// «А» or «Г», and every warning back): «Диагностика» for the Modern style in two
+/// looks to compare — `summary` (А: rows of a key and a value, as the service log
+/// reads) and `steps` (Г: the check as a chain — tunnel, server, internet, memory —
+/// a mark and a figure each). No cards, no accent plates. The information is the
+/// Classic page's. In PTLab only, until the owner chooses.
 final class ModernDiagnosticsViewController: UIViewController {
+    enum Look: String, CaseIterable { case summary, steps }
+
+    static let lookKey = "pt.lab.diagnosticsLook"
+
+    static var look: Look {
+        Look(rawValue: UserDefaults.standard.string(forKey: lookKey) ?? "") ?? .steps
+    }
+
     static var enabled: Bool {
         #if LAB
         Prefs.style == .minimal
@@ -22,22 +31,15 @@ final class ModernDiagnosticsViewController: UIViewController {
         case failed(String)
     }
 
+    private let style = ModernDiagnosticsViewController.look
     private let scroll = UIScrollView()
-    private let statusDot = UIView()
-    private let statusTitle = UILabel(font: Theme.font(.title3, .semibold))
-    private let statusDetail = UILabel(font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
-    private let proxyTile = ProbeTile(symbol: "point.3.connected.trianglepath.dotted", title: L("Прокси"))
-    private let internetTile = ProbeTile(symbol: "globe", title: L("Интернет"))
-    private let memoryTime = UILabel(font: Theme.digits(Theme.font(.caption2).pointSize, .medium), color: .secondaryLabel)
-    private let memoryBar = MemoryBarView()
-    private let memoryUsed = UILabel(font: Theme.digits(Theme.font(.subheadline).pointSize, .semibold))
-    private let memoryFree = UILabel(font: Theme.digits(Theme.font(.footnote).pointSize, .regular), color: .secondaryLabel)
-    private let memoryNote = UILabel(font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-    private let checkButton = UIButton(type: .system)
-    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let content = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private var proxy: Probe = .idle
     private var internet: Probe = .idle
     private var checking = false
+    /// Redrawn whole on every change: a handful of rows.
+    private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
+    private let checkButton = UIButton(type: .system)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -46,115 +48,291 @@ final class ModernDiagnosticsViewController: UIViewController {
         scroll.alwaysBounceVertical = true
         view.addSubview(scroll)
         scroll.pin(to: view)
-
-        let title = UILabel(L("Диагностика"), font: Theme.font(28, .bold))
-        let subtitle = UILabel(L("Результаты измерений, а не состояние переключателя"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
-        let header = UIStackView(.vertical, spacing: 4, alignment: .fill, [title, subtitle])
-
-        // The tunnel: a dot and a line, the server under it.
-        statusDot.layer.cornerRadius = 5
-        statusDot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([statusDot.widthAnchor.constraint(equalToConstant: 10), statusDot.heightAnchor.constraint(equalToConstant: 10)])
-        let statusLine = UIStackView(.horizontal, spacing: 10, alignment: .center, [statusDot, statusTitle])
-        let status = AnalyticsCard(insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
-        status.stack.alignment = .fill
-        status.stack.spacing = 4
-        for item in [statusLine, statusDetail] as [UIView] { status.stack.addArrangedSubview(item) }
-
-        // The two checks side by side.
-        let tiles = UIStackView(.horizontal, spacing: 12, alignment: .fill, [proxyTile, internetTile])
-        tiles.distribution = .fillEqually
-
-        // The extension's memory against its limit.
-        let memoryHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [
-            UILabel(L("Память расширения"), font: Theme.font(.footnote, .medium), color: .secondaryLabel), UIView(), memoryTime,
-        ])
-        memoryBar.heightAnchor.constraint(equalToConstant: 10).isActive = true
-        let memoryFigures = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [memoryUsed, UIView(), memoryFree])
-        let memory = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
-        memory.stack.alignment = .fill
-        memory.stack.spacing = 10
-        for item in [memoryHead, memoryBar, memoryFigures, memoryNote] as [UIView] { memory.stack.addArrangedSubview(item) }
-        memory.stack.setCustomSpacing(4, after: memoryFigures)
-
-        // One large button, the copy under it.
-        var filled = UIButton.Configuration.filled()
-        filled.baseBackgroundColor = Theme.accent
-        filled.baseForegroundColor = .white
-        filled.cornerStyle = .capsule
-        filled.attributedTitle = AttributedString(L("Проверить соединение"), attributes: AttributeContainer([.font: Theme.font(.body, .semibold)]))
-        checkButton.configuration = filled
-        checkButton.heightAnchor.constraint(equalToConstant: 52).isActive = true
-        checkButton.addTarget(self, action: #selector(check), for: .touchUpInside)
-        spinner.color = .white
-        spinner.hidesWhenStopped = true
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        checkButton.addSubview(spinner)
-        NSLayoutConstraint.activate([
-            spinner.centerYAnchor.constraint(equalTo: checkButton.centerYAnchor),
-            spinner.trailingAnchor.constraint(equalTo: checkButton.trailingAnchor, constant: -20),
-        ])
-        let copyButton = UIButton(type: .system)
-        var tinted = UIButton.Configuration.tinted()
-        tinted.baseBackgroundColor = Theme.accent
-        tinted.baseForegroundColor = Theme.accent
-        tinted.cornerStyle = .capsule
-        tinted.image = UIImage(systemName: "doc.on.doc", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold)))
-        tinted.imagePadding = 8
-        tinted.attributedTitle = AttributedString(L("Скопировать отчёт"), attributes: AttributeContainer([.font: Theme.font(.subheadline, .semibold)]))
-        copyButton.configuration = tinted
-        copyButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
-        copyButton.addTarget(self, action: #selector(copyReport), for: .touchUpInside)
-        let probeNote = UILabel(L("Проверка обращается к www.gstatic.com/generate_204: через выбранный outbound и через системный маршрут; таймаут до 8 секунд."),
-                                font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-        probeNote.textAlignment = .center
-        let actions = UIStackView(.vertical, spacing: 10, alignment: .fill, [checkButton, probeNote, copyButton])
-        actions.setCustomSpacing(16, after: probeNote)
-
-        let content = UIStackView(.vertical, spacing: 12, alignment: .fill, [header, status, tiles, memory, actions])
-        // PTLab 2.23 (the owner): no warning and no table of hints.
-        content.setCustomSpacing(18, after: header)
-        content.setCustomSpacing(20, after: memory)
         scroll.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             content.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 8),
-            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -32),
-            content.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
-            content.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
+            content.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -40),
+            content.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 20),
+            content.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -20),
         ])
+
+        // The title and what the page is.
+        let note = UILabel(L("Результаты измерений, а не состояние переключателя"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
+        switch style {
+        case .summary:
+            let title = UILabel(font: Theme.font(15, .semibold), color: .secondaryLabel)
+            title.attributedText = NSAttributedString(string: L("Диагностика").uppercased(), attributes: [.kern: 1.8])
+            content.addArrangedSubview(title)
+            content.setCustomSpacing(6, after: title)
+        case .steps:
+            let title = UILabel(L("Диагностика"), font: Theme.font(28, .bold))
+            content.addArrangedSubview(title)
+            content.setCustomSpacing(4, after: title)
+        }
+        content.addArrangedSubview(note)
+        content.setCustomSpacing(18, after: note)
+        content.addArrangedSubview(body)
+        content.setCustomSpacing(26, after: body)
+
+        // The check, what it asks, the copy.
+        checkButton.addTarget(self, action: #selector(check), for: .touchUpInside)
+        checkButton.contentHorizontalAlignment = style == .summary ? .leading : .center
+        let copy = UIButton(type: .system)
+        copy.setTitle(L("Скопировать отчёт"), for: .normal)
+        copy.addTarget(self, action: #selector(copyReport), for: .touchUpInside)
+        let probeNote = UILabel(L("Проверка обращается к www.gstatic.com/generate_204: через выбранный outbound и через системный маршрут; таймаут до 8 секунд."),
+                                font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
+        switch style {
+        case .summary:
+            copy.titleLabel?.font = Theme.font(.body)
+            copy.tintColor = Theme.accent
+            copy.contentHorizontalAlignment = .leading
+        case .steps:
+            checkButton.layer.cornerRadius = 25
+            checkButton.layer.borderWidth = 1.5
+            checkButton.layer.borderColor = Theme.accent.cgColor
+            checkButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
+            copy.titleLabel?.font = Theme.font(.subheadline)
+            copy.tintColor = .secondaryLabel
+            probeNote.textAlignment = .center
+        }
+        for item in [checkButton, probeNote, copy] as [UIView] { content.addArrangedSubview(item) }
+        content.setCustomSpacing(8, after: checkButton)
+        content.setCustomSpacing(style == .summary ? 14 : 12, after: probeNote)
+        content.setCustomSpacing(30, after: copy)
+
+        // The warnings, as the Classic page has them.
+        let hintsTitle = header(L("Если не подключается"))
+        content.addArrangedSubview(hintsTitle)
+        content.setCustomSpacing(10, after: hintsTitle)
+        for (tag, text) in [
+            ("REALITY", L("SNI, ключ, short ID, время и ограничения версии Xray на сервере. Журнал показывает конкретную причину отказа.")),
+            ("TLS", L("Сертификат, SNI и доступность маскировочного сайта.")),
+            ("DNS", L("Резолвер и маршрут к нему.")),
+            (L("Транспорт"), L("Соответствие TCP/WS/gRPC и пути серверу.")),
+        ] {
+            let row = hint(tag, text)
+            content.addArrangedSubview(row)
+            content.setCustomSpacing(10, after: row)
+        }
+        let warning = UILabel(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются."),
+                              font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
+        if let last = content.arrangedSubviews.last { content.setCustomSpacing(20, after: last) }
+        content.addArrangedSubview(warning)
+
         App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
     }
 
-    private func show() {
-        let on = App.shared.tunnel.state.value.isOn
-        statusDot.backgroundColor = on ? .systemGreen : .tertiaryLabel
-        statusTitle.text = on ? L("Туннель запущен") : L("Туннель остановлен")
-        if on, let node = App.shared.library.activeNode {
-            statusDetail.text = (App.shared.library.activeSubscription.map { App.shared.store.label(of: node, in: $0).text } ?? node.name)
-                + " · " + node.facts.summary
+    /// A small heading: spaced capitals in the summary, a quiet line in the steps.
+    private func header(_ text: String) -> UILabel {
+        let label = UILabel(font: style == .summary ? Theme.font(11, .semibold) : Theme.font(.footnote, .medium), color: .secondaryLabel)
+        if style == .summary {
+            label.attributedText = NSAttributedString(string: text.uppercased(), attributes: [.kern: 1.2])
         } else {
-            statusDetail.text = L("VPN выключен")
+            label.text = text
         }
-        proxyTile.show(proxy)
-        internetTile.show(internet)
-        if let sample = MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)) {
-            let limit = sample.available > 0 ? sample.used + sample.available : 50
-            memoryBar.show(used: sample.used / limit, peak: sample.peak / limit, warning: sample.isNearLimit)
-            memoryUsed.text = String(format: "%.1f ", sample.used) + L("МиБ")
-            memoryFree.text = Lf("пик %@", String(format: "%.1f", sample.peak)) + " · " + Lf("свободно %@", String(format: "%.1f", max(0, sample.available)))
-            memoryTime.text = DateFormatter.localizedString(from: sample.date, dateStyle: .none, timeStyle: .medium)
-            memoryNote.text = Lf("Предел расширения ≈ %@ МиБ.", String(format: "%.0f", limit))
-        } else {
-            memoryBar.show(used: 0, peak: 0, warning: false)
-            memoryUsed.text = "—"
-            memoryFree.text = ""
-            memoryTime.text = ""
-            memoryNote.text = L("Память расширения: ещё не измерялась")
-        }
-        checkButton.isEnabled = !checking
-        if checking { spinner.startAnimating() } else { spinner.stopAnimating() }
+        return label
     }
+
+    private func hint(_ tag: String, _ text: String) -> UIView {
+        let body = UILabel(text, font: Theme.font(.footnote), color: style == .summary ? .label : .secondaryLabel, lines: 0)
+        switch style {
+        case .summary:
+            let key = UILabel(font: Theme.font(11, .semibold), color: .secondaryLabel)
+            key.attributedText = NSAttributedString(string: tag.uppercased(), attributes: [.kern: 1.2])
+            key.widthAnchor.constraint(equalToConstant: 96).isActive = true
+            return UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [key, body])
+        case .steps:
+            let key = UILabel(tag, font: Theme.font(.footnote, .semibold))
+            return UIStackView(.vertical, spacing: 2, alignment: .fill, [key, body])
+        }
+    }
+
+    // MARK: State
+
+    private struct Memory {
+        let used: Double
+        let peak: Double
+        let limit: Double
+        let near: Bool
+        let date: Date
+    }
+
+    private var memory: Memory? {
+        guard let sample = MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)) else { return nil }
+        return Memory(used: sample.used, peak: sample.peak, limit: sample.available > 0 ? sample.used + sample.available : 50,
+                      near: sample.isNearLimit, date: sample.date)
+    }
+
+    private var serverLine: String {
+        guard let node = App.shared.library.activeNode else { return "—" }
+        let name = App.shared.library.activeSubscription.map { App.shared.store.label(of: node, in: $0).text } ?? node.name
+        return name + " · " + node.facts.summary
+    }
+
+    private func show() {
+        for view in body.arrangedSubviews { view.removeFromSuperview() }
+        switch style {
+        case .summary: showSummary()
+        case .steps: showSteps()
+        }
+        let title = checking ? L("Проверяется…") : L("Проверить соединение")
+        checkButton.setTitle(title, for: .normal)
+        checkButton.isEnabled = !checking
+        checkButton.titleLabel?.font = style == .summary ? Theme.font(.body) : Theme.font(.body, .semibold)
+        checkButton.tintColor = Theme.accent
+    }
+
+    // MARK: А · Summary
+
+    private func showSummary() {
+        let on = App.shared.tunnel.state.value.isOn
+        func value(_ text: String, color: UIColor = .label, mono: Bool = false) -> UILabel {
+            let label = UILabel(text, font: mono ? Theme.digits(Theme.font(.body).pointSize, .regular) : Theme.font(.body), color: color, lines: 0)
+            label.textAlignment = .right
+            return label
+        }
+        func row(_ key: String, _ value: UIView) {
+            let line = UIStackView(.horizontal, spacing: 12, alignment: .firstBaseline, [header(key), UIView(), value])
+            let box = UIView()
+            box.addSubview(line)
+            line.pin(to: box, insets: UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0))
+            let rule = UIView()
+            rule.backgroundColor = UIColor.separator.withAlphaComponent(0.5)
+            rule.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(rule)
+            NSLayoutConstraint.activate([
+                rule.leadingAnchor.constraint(equalTo: box.leadingAnchor), rule.trailingAnchor.constraint(equalTo: box.trailingAnchor),
+                rule.bottomAnchor.constraint(equalTo: box.bottomAnchor), rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+            ])
+            body.addArrangedSubview(box)
+        }
+        func probe(_ probe: Probe) -> UILabel {
+            switch probe {
+            case .idle: return value(L("Не проверено"), color: .secondaryLabel)
+            case .checking: return value(L("Проверяется…"), color: .secondaryLabel)
+            case let .passed(figure, caption): return value(figure + " · " + caption, mono: true)
+            case let .failed(reason): return value(Lf("Не отвечает: %@", reason), color: .systemRed)
+            }
+        }
+        let tunnel = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: on ? UIColor.systemGreen : UIColor.tertiaryLabel])
+        tunnel.append(NSAttributedString(string: on ? L("запущен") : L("остановлен"), attributes: [.foregroundColor: UIColor.label]))
+        let tunnelValue = value("")
+        tunnelValue.attributedText = tunnel
+        row(L("Туннель"), tunnelValue)
+        row(L("Сервер"), value(on ? serverLine : "—", color: on ? .label : .secondaryLabel))
+        row(L("Прокси"), probe(proxy))
+        row(L("Интернет"), probe(internet))
+        if let memory {
+            row(L("Память"), value(String(format: "%.1f / %.0f MiB", memory.used, memory.limit), color: memory.near ? .systemOrange : .label, mono: true))
+            let cells = 20
+            let filled = max(0, min(cells, Int((memory.used / memory.limit * Double(cells)).rounded())))
+            let meter = UILabel(String(repeating: "▮", count: filled) + String(repeating: "▯", count: cells - filled),
+                                font: Theme.digits(Theme.font(.caption1).pointSize, .regular), color: memory.near ? .systemOrange : .secondaryLabel)
+            meter.textAlignment = .right
+            let time = DateFormatter.localizedString(from: memory.date, dateStyle: .none, timeStyle: .short)
+            let peak = UILabel(Lf("пик %@", String(format: "%.1f", memory.peak)) + " · " + time,
+                               font: Theme.font(.caption1), color: .secondaryLabel)
+            let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [peak, UIView(), meter])
+            let box = UIView()
+            box.addSubview(line)
+            line.pin(to: box, insets: UIEdgeInsets(top: 8, left: 0, bottom: 4, right: 0))
+            body.addArrangedSubview(box)
+        } else {
+            row(L("Память"), value(L("ещё не измерялась"), color: .secondaryLabel))
+        }
+    }
+
+    // MARK: Г · Steps
+
+    private enum Mark { case ok, failed, idle, busy, warn }
+
+    private func step(_ mark: Mark, _ title: String, _ detail: String, _ figure: String?) {
+        let circle = UIView()
+        circle.layer.cornerRadius = 13
+        circle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 26), circle.heightAnchor.constraint(equalToConstant: 26)])
+        var symbol: String?
+        switch mark {
+        case .ok: circle.backgroundColor = .systemGreen; symbol = "checkmark"
+        case .failed: circle.backgroundColor = .systemRed; symbol = "xmark"
+        case .warn: circle.backgroundColor = .systemOrange; symbol = "exclamationmark"
+        case .idle: circle.backgroundColor = UIColor.label.withAlphaComponent(0.12)
+        case .busy: circle.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+        }
+        if let symbol {
+            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
+            icon.tintColor = .white
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            circle.addSubview(icon)
+            NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor), icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
+        } else if case .busy = mark {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
+            spinner.startAnimating()
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            circle.addSubview(spinner)
+            NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: circle.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
+        }
+        let column = UIStackView(.vertical, spacing: 0, alignment: .center, [circle, UIView()])
+        var failed = false
+        if case .failed = mark { failed = true }
+        let text = UIStackView(.vertical, spacing: 2, alignment: .fill, [
+            UILabel(title, font: Theme.font(.body, .semibold), lines: 0),
+            UILabel(detail, font: Theme.font(.footnote), color: failed ? .systemRed : .secondaryLabel, lines: 0),
+        ])
+        var items: [UIView] = [column, text]
+        if let figure {
+            let value = UILabel(figure, font: Theme.digits(Theme.font(.body).pointSize, .regular))
+            value.setContentHuggingPriority(.required, for: .horizontal)
+            value.setContentCompressionResistancePriority(.required, for: .horizontal)
+            items.append(value)
+        }
+        let line = UIStackView(.horizontal, spacing: 14, alignment: .top, items)
+        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        if !body.arrangedSubviews.isEmpty {
+            // The rail from the step before.
+            let rail = UIView()
+            rail.backgroundColor = UIColor.label.withAlphaComponent(0.12)
+            rail.translatesAutoresizingMaskIntoConstraints = false
+            let holder = UIView()
+            holder.addSubview(rail)
+            NSLayoutConstraint.activate([
+                holder.heightAnchor.constraint(equalToConstant: 16),
+                rail.widthAnchor.constraint(equalToConstant: 2), rail.topAnchor.constraint(equalTo: holder.topAnchor, constant: 3),
+                rail.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -3), rail.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 12),
+            ])
+            body.addArrangedSubview(holder)
+        }
+        body.addArrangedSubview(line)
+    }
+
+    private func probeStep(_ probe: Probe, _ title: String) {
+        switch probe {
+        case .idle: step(.idle, title, L("Не проверено"), nil)
+        case .checking: step(.busy, title, L("Проверяется…"), nil)
+        case let .passed(figure, caption): step(.ok, title, caption, figure)
+        case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil)
+        }
+    }
+
+    private func showSteps() {
+        let on = App.shared.tunnel.state.value.isOn
+        step(on ? .ok : .idle, L("Туннель"), on ? L("запущен") + " · " + serverLine : L("Туннель остановлен"), nil)
+        probeStep(proxy, L("Сервер отвечает"))
+        probeStep(internet, L("Интернет"))
+        if let memory {
+            let time = DateFormatter.localizedString(from: memory.date, dateStyle: .none, timeStyle: .short)
+            step(memory.near ? .warn : .idle, L("Память расширения"),
+                 Lf("пик %@", String(format: "%.1f", memory.peak)) + " · " + Lf("Предел расширения ≈ %@ МиБ.", String(format: "%.0f", memory.limit)) + " · " + time,
+                 String(format: "%.1f ", memory.used) + L("МиБ"))
+        } else {
+            step(.idle, L("Память расширения"), L("ещё не измерялась"), nil)
+        }
+    }
+
+    // MARK: Actions
 
     @objc private func check() {
         guard !checking else { return }
@@ -202,7 +380,8 @@ final class ModernDiagnosticsViewController: UIViewController {
     @objc private func copyReport() {
         let library = App.shared.library
         let report = [
-            "\(TunnelController.appName) \(AboutViewController.version)", statusTitle.text ?? "",
+            "\(TunnelController.appName) \(AboutViewController.version)",
+            App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
             Lf("Прокси: %@", Self.text(proxy)), Lf("Интернет: %@", Self.text(internet)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
@@ -211,103 +390,5 @@ final class ModernDiagnosticsViewController: UIViewController {
         UIPasteboard.general.string = Redactor.forSharing(report, hosts: library.serverHosts)
         Haptics.result(true)
         App.shared.notice.value = L("Отчёт скопирован")
-    }
-
-    /// One check: its icon and name, a mark of how it went, a large figure and a line.
-    private final class ProbeTile: UIView {
-        private let card = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
-        private var stack: UIStackView { card.stack }
-        private let mark = UIImageView()
-        private let figure = UILabel(font: Theme.digits(26, .semibold))
-        private let caption = UILabel(font: Theme.font(.caption1), color: .secondaryLabel, lines: 2)
-
-        init(symbol: String, title: String) {
-            super.init(frame: .zero)
-            addSubview(card)
-            card.pin(to: self)
-            stack.alignment = .fill
-            stack.spacing = 8
-            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
-            icon.tintColor = .secondaryLabel
-            icon.setContentHuggingPriority(.required, for: .horizontal)
-            mark.setContentHuggingPriority(.required, for: .horizontal)
-            let head = UIStackView(.horizontal, spacing: 6, alignment: .center, [
-                icon, UILabel(title, font: Theme.font(.footnote, .medium), color: .secondaryLabel), UIView(), mark,
-            ])
-            figure.adjustsFontSizeToFitWidth = true
-            figure.minimumScaleFactor = 0.5
-            for item in [head, figure, caption] as [UIView] { stack.addArrangedSubview(item) }
-            stack.setCustomSpacing(12, after: head)
-            heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) { fatalError() }
-
-        func show(_ probe: Probe) {
-            let font = UIImage.SymbolConfiguration(font: Theme.font(.body, .semibold))
-            switch probe {
-            case .idle:
-                figure.text = "—"
-                figure.textColor = .tertiaryLabel
-                caption.text = L("Не проверено")
-                mark.image = UIImage(systemName: "circle.dashed", withConfiguration: font)
-                mark.tintColor = .tertiaryLabel
-            case .checking:
-                figure.text = "…"
-                figure.textColor = .secondaryLabel
-                caption.text = L("Проверяется…")
-                mark.image = UIImage(systemName: "circle.dotted", withConfiguration: font)
-                mark.tintColor = .secondaryLabel
-            case let .passed(value, line):
-                figure.text = value
-                figure.textColor = .label
-                caption.text = line
-                mark.image = UIImage(systemName: "checkmark.circle.fill", withConfiguration: font)
-                mark.tintColor = .systemGreen
-            case let .failed(reason):
-                figure.text = L("Нет ответа")
-                figure.textColor = .systemRed
-                caption.text = reason
-                mark.image = UIImage(systemName: "xmark.circle.fill", withConfiguration: font)
-                mark.tintColor = .systemRed
-            }
-        }
-    }
-}
-
-/// The extension's memory: the used part filled, the peak a thin mark.
-private final class MemoryBarView: UIView {
-    private let fill = UIView()
-    private let peakMark = UIView()
-    private var used: CGFloat = 0
-    private var peak: CGFloat = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = UIColor.label.withAlphaComponent(0.08)
-        layer.cornerRadius = 5
-        clipsToBounds = true
-        addSubview(fill)
-        addSubview(peakMark)
-        peakMark.backgroundColor = UIColor.label.withAlphaComponent(0.35)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    func show(used: Double, peak: Double, warning: Bool) {
-        self.used = CGFloat(max(0, min(1, used)))
-        self.peak = CGFloat(max(0, min(1, peak)))
-        fill.backgroundColor = warning ? .systemOrange : Theme.accent.withAlphaComponent(0.75)
-        peakMark.isHidden = peak <= 0
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        fill.frame = CGRect(x: 0, y: 0, width: bounds.width * used, height: bounds.height)
-        fill.layer.cornerRadius = bounds.height / 2
-        peakMark.frame = CGRect(x: max(0, bounds.width * peak - 1), y: 0, width: 2, height: bounds.height)
     }
 }

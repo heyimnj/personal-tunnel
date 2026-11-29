@@ -820,3 +820,9 @@
 "Сертификат, SNI и доступность маскировочного сайта." = "Certificate, SNI and whether the cover site is reachable.";
 "Резолвер и маршрут к нему." = "The resolver and the route to it.";
 "Соответствие TCP/WS/gRPC и пути серверу." = "TCP/WS/gRPC and the path must match the server.";
+"запущен" = "running";
+"остановлен" = "stopped";
+"Память" = "Memory";
+"ещё не измерялась" = "not measured yet";
+"Сервер отвечает" = "The server answers";
+"Туннель" = "Tunnel";

@@ -293,10 +293,20 @@ final class LabHomeViewController: UIViewController {
                 self?.showAnalytics()
             }
         }
+        // 2.25 (the owner: «А» or «Г»): the Modern «Диагностика».
+        let diagnostics = [(ModernDiagnosticsViewController.Look.steps, "Диагностика: Г · по шагам"),
+                           (.summary, "Диагностика: А · сводка, как журнал")].map { look, title in
+            UIAction(title: title, subtitle: "Журнал службы → проверка соединения; со следующего открытия",
+                     state: ModernDiagnosticsViewController.look == look ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: ModernDiagnosticsViewController.lookKey)
+                self?.showAnalytics()
+            }
+        }
         analyticsButton.menu = UIMenu(title: "Вид аналитики", children: [
             UIMenu(options: .displayInline, children: looks),
             UIMenu(options: .displayInline, children: [nowFirst]),
             UIMenu(options: .displayInline, children: scaleActions),
+            UIMenu(options: .displayInline, children: diagnostics),
             UIMenu(title: "Длинный сеанс — со следующего подключения", options: .displayInline, children: [long]),
         ])
     }
