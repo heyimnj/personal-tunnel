@@ -19,6 +19,7 @@ enum LabData {
     /// can be added as in the app; connecting only pretends.
     static func seedIfEmpty(_ store: LibraryStore) {
         seedLongNames(store)
+        seedBulk(store)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
@@ -85,6 +86,43 @@ extension LabData {
         store.update { library in
             let id = library.allocateID()
             library.subscriptions.append(Subscription(id: id, name: "Лаборатория · Длинные имена и много протоколов", nodes: nodes, updatedAt: Date()))
+        }
+    }
+}
+
+extension LabData {
+    /// PTLab 2.49 (the owner: «can you imitate 700 — 500 in one, ~100 in another, the rest
+    /// in a third and fourth?»): once, four subscriptions of 500, 100, 60 and 40 servers.
+    static func seedBulk(_ store: LibraryStore) {
+        let key = "lab.seededBulk"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let countries = ["🇩🇪 Германия", "🇳🇱 Нидерланды", "🇫🇮 Финляндия", "🇺🇸 США", "🇬🇧 Великобритания", "🇫🇷 Франция", "🇸🇪 Швеция", "🇵🇱 Польша", "🇹🇷 Турция", "🇰🇿 Казахстан", "🇯🇵 Япония", "🇸🇬 Сингапур"]
+        let kinds = ["LTE Авто", "Wi-Fi", "Игровой", "Резерв", "Premium"]
+        func link(_ n: Int, _ batch: Int) -> String {
+            let country = countries[n % countries.count]
+            let name = "\(country) · \(kinds[(n / countries.count) % kinds.count]) \(n + 1)"
+            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? name
+            let host = "b\(batch)-\(n)"
+            switch n % 3 {
+            case 0: return "vless://00000000-0000-4000-8000-\(String(format: "%012d", batch * 1000 + n))@\(host).example.com:443?encryption=none&security=tls&type=ws&host=\(host).example.com&path=%2Fws&sni=\(host).example.com#\(encoded)"
+            case 1: return "trojan://lab-password@\(host).example.com:443?security=tls&sni=\(host).example.com#\(encoded)"
+            default: return "hysteria2://lab-password@\(host).example.com:443?sni=\(host).example.com#\(encoded)"
+            }
+        }
+        let batches: [(String, Int)] = [("Лаборатория · 500 серверов", 500), ("Лаборатория · 100 серверов", 100), ("Лаборатория · 60 серверов", 60), ("Лаборатория · 40 серверов", 40)]
+        var built: [(String, [ServerNode])] = []
+        for (index, (name, count)) in batches.enumerated() {
+            let links = (0 ..< count).map { link($0, index + 1) }
+            guard let result = try? ContentImporter.parse(links.joined(separator: "\n")) else { continue }
+            let nodes = NodeAssembler.assemble(result.nodes)
+            if !nodes.isEmpty { built.append((name, nodes)) }
+        }
+        store.update { library in
+            for (name, nodes) in built {
+                let id = library.allocateID()
+                library.subscriptions.append(Subscription(id: id, name: name, nodes: nodes, updatedAt: Date()))
+            }
         }
     }
 }
