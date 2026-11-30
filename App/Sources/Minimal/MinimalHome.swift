@@ -762,11 +762,6 @@ final class MinimalConnectionView: UIView {
         App.shared.tunnel.state.observe(self) { [weak self] in self?.show($0) }
         App.shared.health.state.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
         App.shared.store.library.observe(self) { [weak self] _ in self?.showServer() }
-        // 3.8 beta 3: automatic switching moved to another server — it shows here.
-        App.shared.core.switchedTo.observe(self, fireNow: false) { [weak self] _ in
-            self?.showServer()
-            self?.showRing(animated: true)
-        }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.showDelay() }
         // 3.5 beta 4 (the owner): the chevron points down while the servers are open.
         MinimalServersViewController.shown.observe(self) { [weak self] open in self?.pointOpener(down: open) }
@@ -844,12 +839,7 @@ final class MinimalConnectionView: UIView {
         case .connected:
             let failing = App.shared.health.state.value == .failing
             look = failing ? .failing : .on
-            var text = failing ? L("Сервер не отвечает") : L("Подключено")
-            // 3.8 beta 3 (the owner): the chosen server stopped answering and the tunnel
-            // went on through another — said under the button, the other one named above.
-            if !failing, App.shared.switchedNode != nil, let chosen = App.shared.library.activeNode {
-                text = Lf("Автопереключение: «%@» не ответил", App.shared.serverTitle(chosen.id))
-            }
+            let text = failing ? L("Сервер не отвечает") : L("Подключено")
             if status.text != text {
                 status.text = text
                 button.accessibilityValue = text
@@ -861,7 +851,7 @@ final class MinimalConnectionView: UIView {
 
     private func showServer() {
         let library = App.shared.library
-        guard let subscription = library.activeSubscription, let node = App.shared.switchedNode ?? library.activeNode else {
+        guard let subscription = library.activeSubscription, let node = library.activeNode else {
             name.text = L("Выбрать сервер")
             flag.isHidden = true
             mark.isHidden = false
@@ -897,7 +887,7 @@ final class MinimalConnectionView: UIView {
     private func showDelay() {
         let library = App.shared.library
         var text: String?
-        if !Prefs.autoSelect, let subscription = library.activeSubscription, let node = App.shared.switchedNode ?? library.activeNode,
+        if !Prefs.autoSelect, let subscription = library.activeSubscription, let node = library.activeNode,
            case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result {
             text = "\(value) ms"
         }

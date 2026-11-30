@@ -302,8 +302,6 @@ final class App {
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
         let changed = current?.id != subscription || previousNode != node || Prefs.autoSelect
         latency.cancel()
-        // 3.8 beta 3: a server picked by hand ends the automatic switch shown on the home screen.
-        core.switchedTo.value = Prefs.autoSwitch ? node : nil
         store.update { $0.select(node: node, in: subscription) }
         Prefs.autoSelect = false
         var arrangement = Prefs.arrangement
@@ -526,15 +524,6 @@ final class App {
     // MARK: Updated servers of the running tunnel (3.2.2)
 
     /// What the tunnel would run with the stored servers and settings.
-    /// 3.8 beta 3 (the owner): the server the tunnel really runs when automatic
-    /// switching has moved it off the chosen one; nil otherwise.
-    var switchedNode: ServerNode? {
-        guard Prefs.autoSwitch, !Prefs.autoSelect, tunnel.state.value.isOn,
-              let subscription = library.activeSubscription, let held = core.switchedTo.value,
-              held != library.selectedNodeID(in: subscription) else { return nil }
-        return subscription.node(held)
-    }
-
     /// A server of the connected subscription as the list shows it (flag and name).
     func serverTitle(_ tag: String) -> String {
         guard let subscription = library.activeSubscription, let node = subscription.node(tag) else { return tag }

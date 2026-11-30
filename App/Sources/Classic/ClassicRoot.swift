@@ -159,7 +159,6 @@ final class ClassicHomeViewController: UIViewController {
 
         let app = App.shared
         app.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
-        app.core.switchedTo.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
         app.store.library.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
         app.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
         Prefs.appearanceChanged.observe(self) { [weak self, weak framed] in
@@ -201,12 +200,11 @@ final class ClassicHomeViewController: UIViewController {
         let library = app.library
         let state = app.tunnel.state.value
         let subscription = library.activeSubscription
-        // 3.8 beta 3: the server automatic switching moved to, when it did.
-        let node = app.switchedNode ?? library.activeNode
+        let node = library.activeNode
         let on = state.isOn
         let stateText: String
         switch state {
-        case .connected: stateText = app.switchedNode == nil ? L("Туннель запущен") : L("Автопереключение")
+        case .connected: stateText = L("Туннель запущен")
         case .reasserting: stateText = L("Восстановление туннеля")
         case .connecting: stateText = L("Запуск туннеля")
         case .disconnecting: stateText = L("Туннель останавливается")

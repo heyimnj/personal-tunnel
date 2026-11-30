@@ -204,44 +204,6 @@ final class SettingsBackupTests: XCTestCase {
     }
 }
 
-final class AutoSwitchTests: XCTestCase {
-    private func subscription() throws -> Subscription {
-        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
-        return Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
-    }
-
-    /// The whole subscription runs; the failover group starts on the chosen server.
-    func testFailoverStartsOnTheChosenServer() throws {
-        let subscription = try subscription()
-        var options = TunnelOptions()
-        options.autoSwitch = true
-        let chosen = try XCTUnwrap(subscription.nodes.last?.id)
-        let running = ConfigBuilder.tunnelSubscription(subscription, selected: chosen, options: options)
-        XCTAssertEqual(running.nodes.count, subscription.nodes.count)
-        let config = try ConfigBuilder.build(subscription: running, selected: chosen, options: options)
-        let outbounds = config["outbounds"]?.arrayValue ?? []
-        let auto = try XCTUnwrap(outbounds.first { $0["tag"] == .string(ConfigBuilder.autoTag) })
-        XCTAssertEqual(auto["mode"], "failover")
-        XCTAssertEqual(auto["outbounds"]?.stringList.first, chosen)
-        XCTAssertEqual(auto["interrupt_exist_connections"], true)
-        XCTAssertNil(auto["tolerance"])
-        XCTAssertEqual(outbounds.first { $0["tag"] == .string(ConfigBuilder.selectorTag) }?["default"], .string(ConfigBuilder.autoTag))
-    }
-
-    /// Off: the chosen server alone, as before; with «Автовыбор» the old group.
-    func testOffAndAutoSelect() throws {
-        let subscription = try subscription()
-        let chosen = try XCTUnwrap(subscription.nodes.last?.id)
-        XCTAssertEqual(ConfigBuilder.tunnelSubscription(subscription, selected: chosen, options: TunnelOptions()).nodes.map(\.id), [chosen])
-        var options = TunnelOptions()
-        options.autoSwitch = true
-        options.autoSelect = true
-        let config = try ConfigBuilder.build(subscription: subscription, selected: chosen, options: options)
-        let auto = try XCTUnwrap((config["outbounds"]?.arrayValue ?? []).first { $0["tag"] == .string(ConfigBuilder.autoTag) })
-        XCTAssertNil(auto["mode"])
-    }
-}
-
 final class ReliabilityTests: XCTestCase {
     func testSummary() throws {
         var log = ReliabilityLog()

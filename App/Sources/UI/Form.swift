@@ -121,12 +121,15 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         sections = build()
         quietly = false
         let new = sections
+        // 3.8 beta 5 (the owner: a jerk once the rule was gone): the row closes up
+        // (`.top`: the rows below slide up into its place); a list that changes shape
+        // (the last rule gone, «Пока нет правил» in its place) fades to its new rows.
         if new.count == old.count, path.section < new.count, new[path.section].rows.count == old[path.section].rows.count - 1 {
-            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: .fade) }
+            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: .top) }
         } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
-            tableView.performBatchUpdates { tableView.deleteSections(IndexSet(integer: path.section), with: .fade) }
+            tableView.performBatchUpdates { tableView.deleteSections(IndexSet(integer: path.section), with: .top) }
         } else {
-            tableView.reloadData()
+            UIView.transition(with: tableView, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
         }
     }
     /// 3.5.27 (the owner): a switch whose setting redraws the list (AMOLED, the
@@ -368,13 +371,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 // did nothing): the open menu keeps its place; only its marks and
                 // counts follow the choice. Before, the whole menu was put in place of
                 // the open subscription.
-                // 3.8 beta 2 (the owner: the marks showed only after the menu closed —
-                // changed in place, the open menu was not redrawn): the open level comes
-                // back rebuilt with the same identifiers, so it stays open and redraws.
-                let fresh = build(refresh)
-                button.contextMenuInteraction?.updateVisibleMenu { visible in
-                    visible.replacingChildren((Self.menu(visible.identifier, in: fresh) ?? fresh).children)
-                }
+                // 3.8 beta 5 (the owner: in beta 3 the open menu jumped as it was rebuilt
+                // from new items; in 3.7.1 marks changed in place showed only after it
+                // closed): the open level is handed back with its own items — the tapped
+                // one's mark already flipped — so it redraws the mark and nothing moves.
+                button.contextMenuInteraction?.updateVisibleMenu { visible in visible.replacingChildren(visible.children) }
             }
             configure(button)
             button.showsMenuAsPrimaryAction = true

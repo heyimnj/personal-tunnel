@@ -572,6 +572,9 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         flying = true
         Haptics.tap()
         set(offset: -bounds.width - 12, animated: true, velocity: min(velocity, -600))
+        // 3.8 beta 5 (the owner: a jerk after the delete): the red plate goes with the
+        // card, so no empty plate is left standing until the list takes the row away.
+        UIView.animate(withDuration: 0.2, delay: 0.04, options: [.curveEaseIn]) { self.rail.alpha = 0 }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { done() }
     }
 

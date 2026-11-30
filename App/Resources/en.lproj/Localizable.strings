@@ -902,3 +902,4 @@
 "Автопереключение: «%@» → «%@»." = "Automatic switching: «%@» → «%@».";
 "Автопереключение: «%@» не ответил" = "Auto switch: «%@» did not answer";
 "Автопереключение" = "Automatic switching";
+"за сеанс" = "this session";

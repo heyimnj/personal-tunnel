@@ -616,6 +616,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     static let barSlidesAway = false
     #endif
     private var barFinish: DispatchWorkItem?
+    /// 3.8 beta 5 (the owner: ping, then fold a subscription — the fill vanished instead of
+    /// sliding away): while it slides, a layout of the sheet leaves it be (it put the fill
+    /// back in place mid-way).
+    private var barSliding = false
 
     /// The test is over: complete — the fill runs to the end, stays 0.425 s, fades;
     /// stopped — it fades from where it is.
@@ -633,6 +637,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             UIView.animate(withDuration: Self.barSlidesAway ? 0.45 : 0.6, delay: 0, options: [Self.barSlidesAway ? .curveEaseIn : .curveEaseInOut], animations: {
                 guard let self else { return }
                 if Self.barSlidesAway, let box = self.barFill.superview {
+                    self.barSliding = true
                     // PTLab 2.33 (the owner's note): the fill leaves to the right edge
                     // instead of fading where it stands.
                     self.barFill.frame = CGRect(x: box.bounds.width, y: 0, width: 0, height: box.bounds.height)
@@ -640,7 +645,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                     self.barFill.alpha = 0
                 }
             }, completion: { _ in
-                guard let self, self.barFinish?.isCancelled == false else { return }
+                guard let self else { return }
+                self.barSliding = false
+                guard self.barFinish?.isCancelled == false else { return }
                 self.barFinish = nil
                 self.barShare = nil
                 self.layoutBarFill()
@@ -659,6 +666,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             // A new test while the last one's fill still shows.
             finish.cancel()
             barFinish = nil
+            barSliding = false
             barFill.layer.removeAllAnimations()
             barFill.alpha = 1
             barShare = nil
@@ -673,7 +681,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     private func layoutBarFill() {
-        guard let box = barFill.superview else { return }
+        guard let box = barFill.superview, !barSliding else { return }
         barFill.frame = CGRect(x: 0, y: 0, width: box.bounds.width * max(0, min(1, barShare ?? 0)), height: box.bounds.height)
     }
 
