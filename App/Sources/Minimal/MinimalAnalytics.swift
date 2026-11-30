@@ -1372,6 +1372,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         let more = UIButton(type: .system)
         more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)), for: .normal)
         more.tintColor = Theme.accent
+        // 3.9 (the owner: «…» stayed red after the accent changed).
+        Prefs.appearanceChanged.observe(more) { [weak more] in more?.tintColor = Theme.accent }
         more.showsMenuAsPrimaryAction = true
         more.menu = UIMenu(children: [UIAction(title: L("Сбросить статистику")) { _ in App.shared.core.resetStatistics() }])
         let moreGlass = GlassView()
