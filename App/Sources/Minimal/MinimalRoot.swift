@@ -458,19 +458,28 @@ final class FlatTabBar: UIView {
             turn.duration = 0.7
             turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
             parts[1].layer.add(turn, forKey: "turn")
-            // PTLab 2.53 (the owner: the shake looked like the whole glyph trembling): the
-            // wrenches swell a little and swing back against the gear, then settle where
-            // they were with a soft overshoot.
+            // PTLab 2.55 (the owner: «like an old alarm clock ringing»): the wrenches grow
+            // and rattle fast and small from side to side, the ringing dies down, and they
+            // settle back as they were.
             let degree = CGFloat.pi / 180
-            let swing = CAAnimationGroup()
-            let turnBack = Self.keyframes("transform.rotation.z", [0, -32 * degree, 7 * degree, -2 * degree, 0], 0.7)
-            turnBack.keyTimes = [0, 0.38, 0.68, 0.86, 1]
-            let swell = Self.keyframes("transform.scale", [1, 1.12, 0.97, 1.01, 1], 0.7)
-            swell.keyTimes = [0, 0.38, 0.68, 0.86, 1]
-            for part in [turnBack, swell] { part.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4) }
-            swing.animations = [turnBack, swell]
-            swing.duration = 0.7
-            parts[0].layer.add(swing, forKey: "swing")
+            let ring = CAAnimationGroup()
+            let grow = CAKeyframeAnimation(keyPath: "transform.scale")
+            grow.values = [1, 1.18, 1.18, 1]
+            grow.keyTimes = [0, 0.12, 0.78, 1]
+            grow.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear), CAMediaTimingFunction(name: .easeInEaseOut)]
+            let rattle = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            let beats = 16
+            var angles: [CGFloat] = [0]
+            for beat in 0 ..< beats {
+                let fade = 1 - CGFloat(beat) / CGFloat(beats)
+                angles.append((beat % 2 == 0 ? 1 : -1) * 6 * degree * (0.35 + 0.65 * fade))
+            }
+            angles.append(0)
+            rattle.values = angles
+            rattle.calculationMode = .linear
+            ring.animations = [grow, rattle]
+            ring.duration = 0.7
+            parts[0].layer.add(ring, forKey: "ring")
         }
     }
 
