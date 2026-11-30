@@ -113,7 +113,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             button.layer.cornerCurve = .continuous
             button.heightAnchor.constraint(equalToConstant: 36).isActive = true
         }
-        let parts = UIStackView(.horizontal, spacing: 8, alignment: .fill, [checkButton, speedButton, leakButton])
+        // 3.10.5 (the owner): in the order of the list — the leaks, then the speed.
+        let parts = UIStackView(.horizontal, spacing: 8, alignment: .fill, [checkButton, leakButton, speedButton])
         parts.distribution = .fillEqually
         content.addArrangedSubview(parts)
         let menu = UIMenu(children: [UIAction(title: L("Скопировать отчёт"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyReport() }])
