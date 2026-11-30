@@ -32,6 +32,8 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let checkButton = UIButton(type: .system)
+    private let allButton = UIButton(type: .system)
+    private let serverLabel = UILabel("", font: Theme.font(.footnote), color: .secondaryLabel, lines: 2)
     /// 3.7 beta 1 (the owner: the first of the 3.7 notes): the speed test, its own
     /// button — it spends traffic, so it is never part of the check.
     private var download: Probe = .idle
@@ -79,73 +81,43 @@ final class ModernDiagnosticsViewController: UIViewController {
             content.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -20),
         ])
 
-        // The title and what the page is.
-        let note = UILabel(L("Результаты измерений, а не состояние переключателя"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
+        // 3.9 (the owner: the page took too much room; of the mock-ups — «А»): one
+        // summary of every check — its mark, its name, its result — a button for all of
+        // them in turn and three small ones for a part; no notes. The report is in «…».
         let title = UILabel(L("Диагностика"), font: Theme.font(28, .bold))
         content.addArrangedSubview(title)
-        content.setCustomSpacing(4, after: title)
-        content.addArrangedSubview(note)
-        content.setCustomSpacing(18, after: note)
-        content.addArrangedSubview(body)
-        content.setCustomSpacing(26, after: body)
+        content.setCustomSpacing(2, after: title)
+        content.addArrangedSubview(serverLabel)
+        content.setCustomSpacing(14, after: serverLabel)
+        let card = UIView()
+        card.backgroundColor = .secondarySystemGroupedBackground
+        card.layer.cornerRadius = 18
+        card.layer.cornerCurve = .continuous
+        card.addSubview(body)
+        body.pin(to: card, insets: UIEdgeInsets(top: 4, left: 14, bottom: 4, right: 14))
+        content.addArrangedSubview(card)
+        content.setCustomSpacing(14, after: card)
 
-        // The check, what it asks, the copy.
+        allButton.addTarget(self, action: #selector(checkAll), for: .touchUpInside)
+        allButton.layer.cornerRadius = 25
+        allButton.layer.cornerCurve = .continuous
+        allButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        content.addArrangedSubview(allButton)
+        content.setCustomSpacing(10, after: allButton)
         checkButton.addTarget(self, action: #selector(check), for: .touchUpInside)
-        let copy = UIButton(type: .system)
-        copy.setTitle(L("Скопировать отчёт"), for: .normal)
-        copy.addTarget(self, action: #selector(copyReport), for: .touchUpInside)
-        let probeNote = UILabel(L("Проверка обращается к www.gstatic.com/generate_204: через выбранный outbound и через системный маршрут; таймаут до 8 секунд."),
-                                font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-        do {
-            checkButton.layer.cornerRadius = 25
-            checkButton.layer.borderWidth = 1.5
-            checkButton.layer.borderColor = Theme.accent.cgColor
-            checkButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
-            // PTLab 2.27 (the owner): an outline as the check's; 3.6.26: in the text's
-            // colour, frame and title (black in the light theme, white in the dark one).
-            copy.titleLabel?.font = Theme.font(.body, .semibold)
-            copy.tintColor = .label
-            copy.layer.cornerRadius = 25
-            copy.layer.borderWidth = 1.5
-            copy.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
-            copyButton = copy
-            copy.heightAnchor.constraint(equalToConstant: 50).isActive = true
-            probeNote.textAlignment = .center
-        }
-        // The speed test: its two steps, its button, what it costs.
-        let speedTitle = header(L("Скорость"))
         speedButton.addTarget(self, action: #selector(measureSpeed), for: .touchUpInside)
-        speedButton.layer.cornerRadius = 25
-        speedButton.layer.borderWidth = 1.5
-        speedButton.layer.borderColor = Theme.accent.cgColor
-        speedButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
-        let speedNote = UILabel(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host),
-                                font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-        speedNote.textAlignment = .center
-        // 3.8 beta 6: the leak check — DNS and IPv6 — its button and what it asks.
-        let leakTitle = header(L("Утечки"))
         leakButton.addTarget(self, action: #selector(checkLeaks), for: .touchUpInside)
-        leakButton.layer.cornerRadius = 25
-        leakButton.layer.borderWidth = 1.5
-        leakButton.layer.borderColor = Theme.accent.cgColor
-        leakButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
-        let leakNote = UILabel(L("Проверка обращается к bash.ws (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос."),
-                               font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
-        leakNote.textAlignment = .center
-        for item in [checkButton, probeNote, speedTitle, speedBody, speedButton, speedNote, leakTitle, leakBody, leakButton, leakNote, copy] as [UIView] { content.addArrangedSubview(item) }
-        content.setCustomSpacing(12, after: leakTitle)
-        content.setCustomSpacing(22, after: leakBody)
-        content.setCustomSpacing(8, after: leakButton)
-        content.setCustomSpacing(18, after: leakNote)
-        content.setCustomSpacing(8, after: checkButton)
-        content.setCustomSpacing(26, after: probeNote)
-        content.setCustomSpacing(12, after: speedTitle)
-        content.setCustomSpacing(22, after: speedBody)
-        content.setCustomSpacing(8, after: speedButton)
-        content.setCustomSpacing(26, after: speedNote)
-        content.setCustomSpacing(30, after: copy)
-
-        // 3.8.4 (the owner): the notes on what to check when it does not connect are gone.
+        for button in [checkButton, speedButton, leakButton] {
+            button.backgroundColor = .secondarySystemGroupedBackground
+            button.layer.cornerRadius = 18
+            button.layer.cornerCurve = .continuous
+            button.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        }
+        let parts = UIStackView(.horizontal, spacing: 8, alignment: .fill, [checkButton, speedButton, leakButton])
+        parts.distribution = .fillEqually
+        content.addArrangedSubview(parts)
+        let menu = UIMenu(children: [UIAction(title: L("Скопировать отчёт"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyReport() }])
+        navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
 
         App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
     }
@@ -171,25 +143,114 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     private func show() {
-        for view in body.arrangedSubviews + speedBody.arrangedSubviews + leakBody.arrangedSubviews { view.removeFromSuperview() }
-        probeStep(dnsLeak, "DNS", into: leakBody)
-        probeStep(ipv6Leak, "IPv6", into: leakBody)
-        leakButton.setTitle(leakChecking ? L("Проверяется…") : L("Проверить утечки"), for: .normal)
-        leakButton.isEnabled = !leakChecking
-        leakButton.titleLabel?.font = Theme.font(.body, .semibold)
-        leakButton.tintColor = Theme.accent
-        showSteps()
-        probeStep(download, L("Загрузка"), into: speedBody)
-        probeStep(upload, L("Отдача"), into: speedBody)
-        let title = checking ? L("Проверяется…") : L("Проверить соединение")
-        checkButton.setTitle(title, for: .normal)
-        checkButton.isEnabled = !checking && !measuring
-        checkButton.titleLabel?.font = Theme.font(.body, .semibold)
-        checkButton.tintColor = Theme.accent
-        speedButton.setTitle(measuring ? L("Измеряется…") : L("Измерить скорость"), for: .normal)
-        speedButton.isEnabled = !checking && !measuring
-        speedButton.titleLabel?.font = Theme.font(.body, .semibold)
-        speedButton.tintColor = Theme.accent
+        for view in body.arrangedSubviews { view.removeFromSuperview() }
+        serverLabel.text = App.shared.tunnel.state.value.isOn ? serverLine : L("Туннель остановлен")
+        let on = App.shared.tunnel.state.value.isOn
+        row(on ? .ok : .idle, L("Туннель"), on ? L("работает") : L("остановлен"), nil)
+        probeRow(proxy, L("Сервер отвечает"))
+        probeRow(dns, "DNS")
+        probeRow(internet, L("Интернет"))
+        probeRow(download, L("Загрузка"))
+        probeRow(upload, L("Отдача"))
+        probeRow(dnsLeak, L("Утечка DNS"))
+        probeRow(ipv6Leak, "IPv6")
+        let busy = checking || measuring || leakChecking
+        var filled = UIButton.Configuration.filled()
+        filled.baseBackgroundColor = Theme.accent
+        filled.baseForegroundColor = .white
+        filled.cornerStyle = .capsule
+        var title = AttributedString(busy ? L("Проверяется…") : L("Проверить всё"))
+        title.font = Theme.font(.body, .semibold)
+        filled.attributedTitle = title
+        allButton.configuration = filled
+        allButton.isEnabled = !busy
+        for (button, text) in [(checkButton, L("Соединение")), (speedButton, L("Скорость")), (leakButton, L("Утечки"))] {
+            var plain = UIButton.Configuration.plain()
+            var label = AttributedString(text)
+            label.font = Theme.font(.footnote, .semibold)
+            plain.attributedTitle = label
+            plain.baseForegroundColor = Theme.accent
+            button.configuration = plain
+            button.isEnabled = !busy
+        }
+    }
+
+    /// 3.9 («А»): one line of the summary — mark, name, result; a caption under it only
+    /// when something is wrong or worth a look.
+    private func row(_ mark: Mark, _ title: String, _ figure: String?, _ caption: String?) {
+        let circle = UIView()
+        circle.layer.cornerRadius = 11
+        circle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 22), circle.heightAnchor.constraint(equalToConstant: 22)])
+        var symbol: String?
+        switch mark {
+        case .ok: circle.backgroundColor = .systemGreen; symbol = "checkmark"
+        case .failed: circle.backgroundColor = .systemRed; symbol = "xmark"
+        case .warn: circle.backgroundColor = .systemOrange; symbol = "exclamationmark"
+        case .idle: circle.backgroundColor = UIColor.label.withAlphaComponent(0.12)
+        case .busy: circle.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+        }
+        if let symbol {
+            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)))
+            icon.tintColor = .white
+            icon.translatesAutoresizingMaskIntoConstraints = false
+            circle.addSubview(icon)
+            NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor), icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
+        } else if case .busy = mark {
+            let spinner = UIActivityIndicatorView(style: .medium)
+            spinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+            spinner.startAnimating()
+            spinner.translatesAutoresizingMaskIntoConstraints = false
+            circle.addSubview(spinner)
+            NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: circle.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
+        }
+        let name = UILabel(title, font: Theme.font(.body))
+        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        let value = UILabel(figure ?? "—", font: Theme.digits(Theme.font(.subheadline).pointSize, .regular), color: .secondaryLabel)
+        value.textAlignment = .right
+        value.setContentHuggingPriority(.required, for: .horizontal)
+        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [circle, name, value])
+        var items: [UIView] = [line]
+        if let caption, !caption.isEmpty {
+            var failed = false
+            if case .failed = mark { failed = true }
+            let note = UILabel(caption, font: Theme.font(.caption1), color: failed ? .systemRed : .secondaryLabel, lines: 0)
+            let indent = UIStackView(.horizontal, spacing: 0, alignment: .fill, [note])
+            indent.isLayoutMarginsRelativeArrangement = true
+            indent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 0)
+            items.append(indent)
+        }
+        let cell = UIStackView(.vertical, spacing: 3, alignment: .fill, items)
+        cell.isLayoutMarginsRelativeArrangement = true
+        cell.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 9, leading: 0, bottom: 9, trailing: 0)
+        if !body.arrangedSubviews.isEmpty {
+            let rule = UIView()
+            rule.backgroundColor = UIColor.separator
+            rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+            body.addArrangedSubview(rule)
+        }
+        body.addArrangedSubview(cell)
+    }
+
+    private func probeRow(_ probe: Probe, _ title: String) {
+        switch probe {
+        case .idle: row(.idle, title, nil, nil)
+        case .checking: row(.busy, title, "…", nil)
+        case let .running(figure): row(.busy, title, figure, nil)
+        case let .warning(figure, caption): row(.warn, title, figure, caption)
+        case let .passed(figure, _): row(.ok, title, figure, nil)
+        case let .failed(reason): row(.failed, title, L("нет ответа"), reason)
+        }
+    }
+
+    /// «Проверить всё»: the connection, the leaks, then the speed (it spends traffic — last).
+    @objc private func checkAll() {
+        Task { @MainActor in
+            await self.runCheck()
+            await self.runLeaks()
+            await self.runSpeed()
+        }
     }
 
     // MARK: Г · Steps
@@ -281,7 +342,9 @@ final class ModernDiagnosticsViewController: UIViewController {
 
     // MARK: Actions
 
-    @objc private func check() {
+    @objc private func check() { Task { @MainActor in await self.runCheck() } }
+
+    private func runCheck() async {
         guard !checking else { return }
         Haptics.tap()
         checking = true
@@ -289,7 +352,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         dns = .checking
         internet = .checking
         show()
-        Task { @MainActor in
+        do {
             let probes = NetworkProbes()
             if App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode {
                 switch await LatencyRunner.deadline(seconds: 9, { await probes.url(tag: node.id, link: ConfigBuilder.probeURL, timeoutMs: 8000) }) {
@@ -324,7 +387,9 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     /// Download, then upload; each step's figure follows the last second while it runs.
-    @objc private func measureSpeed() {
+    @objc private func measureSpeed() { Task { @MainActor in await self.runSpeed() } }
+
+    private func runSpeed() async {
         guard !measuring, !checking else { return }
         Haptics.tap()
         measuring = true
@@ -338,7 +403,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         } else {
             route = L("без VPN")
         }
-        Task { @MainActor in
+        do {
             var passed = true
             for direction in [SpeedTest.Direction.download, .upload] {
                 let test = SpeedTest(direction) { [weak self] mbps in
@@ -369,14 +434,16 @@ final class ModernDiagnosticsViewController: UIViewController {
 
     /// 3.8 beta 6: who resolves the names (one network, as the VPN's, is fine), and
     /// whether IPv6 goes out past the VPN (another country or network than the VPN's).
-    @objc private func checkLeaks() {
+    @objc private func checkLeaks() { Task { @MainActor in await self.runLeaks() } }
+
+    private func runLeaks() async {
         guard !leakChecking else { return }
         Haptics.tap()
         leakChecking = true
         dnsLeak = .checking
         ipv6Leak = .checking
         show()
-        Task { @MainActor in
+        do {
             var vpn: DNSLeakReport.Entry?
             do {
                 let report = try await LeakTest.dns()
