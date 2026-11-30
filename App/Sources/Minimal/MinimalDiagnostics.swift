@@ -145,26 +145,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         content.setCustomSpacing(26, after: speedNote)
         content.setCustomSpacing(30, after: copy)
 
-        // The warnings, as the Classic page has them. PTLab 2.27 (the owner: they drew
-        // too much attention): small and grey.
-        let hints = UIStackView(.vertical, spacing: 10, alignment: .fill, [])
-        for (tag, text) in [
-            ("REALITY", L("SNI, ключ, short ID, время и ограничения версии Xray на сервере. Журнал показывает конкретную причину отказа.")),
-            ("TLS", L("Сертификат, SNI и доступность маскировочного сайта.")),
-            ("DNS", L("Резолвер и маршрут к нему.")),
-            (L("Транспорт"), L("Соответствие TCP/WS/gRPC и пути серверу.")),
-        ] {
-            hints.addArrangedSubview(hint(tag, text))
-        }
-        // 2.28 (the owner: not folded — always open, only quieter; folded, the page looked empty).
-        let hintsTitle = header(L("Если не подключается"))
-        content.addArrangedSubview(hintsTitle)
-        content.setCustomSpacing(10, after: hintsTitle)
-        content.addArrangedSubview(hints)
-        content.setCustomSpacing(18, after: hints)
-        let warning = UILabel(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются."),
-                              font: Theme.font(.caption2), color: .tertiaryLabel, lines: 0)
-        content.addArrangedSubview(warning)
+        // 3.8.4 (the owner): the notes on what to check when it does not connect are gone.
 
         App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
     }
