@@ -26,12 +26,24 @@ index 1b88b4e..ae0c7cd 100644
  	}
  	m.closedConnections.Init()
  }
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 8bb9b29..e60560e 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -934,6 +934,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
+ 		})
+ 	}
+ 
++	events = append(events, evictedRouteEventsLx(manager)...) // lx: Personal Tunnel
+ 	return events
+ }
+ 
 diff --git a/common/trafficcontrol/manager_evicted_lx.go b/common/trafficcontrol/manager_evicted_lx.go
 new file mode 100644
-index 0000000..4cd8e67
+index 0000000..29dc4b3
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx.go
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,80 @@
 +package trafficcontrol
 +
 +import "sort"
@@ -45,19 +57,43 @@ index 0000000..4cd8e67
 +	Inbound      string
 +	Outbound     string
 +	OutboundType string
++	// Site is the domain the connection went to, else its address (lx 0011:
++	// Personal Tunnel's «Куда уходит трафик»); empty past evictedSitesLimitLx.
++	Site         string
 +	Upload       int64
 +	Download     int64
 +}
 +
++// evictedSitesLimitLx bounds the entries kept by site (a few hundred bytes each):
++// past it a route's traffic is kept without its site, never dropped.
++const evictedSitesLimitLx = 2000
++
++func siteLx(metadata *TrackerMetadata) string {
++	if metadata.Metadata.Domain != "" {
++		return metadata.Metadata.Domain
++	}
++	if metadata.Metadata.Destination.IsValid() {
++		return metadata.Metadata.Destination.AddrString()
++	}
++	return ""
++}
++
 +// noteEvictedLx is called with closedConnectionsAccess held.
 +func (m *Manager) noteEvictedLx(metadata *TrackerMetadata) {
-+	key := metadata.Metadata.Inbound + "\x00" + metadata.OutboundType + "\x00" + metadata.Outbound
 +	if m.evictedLx == nil {
 +		m.evictedLx = make(map[string]*EvictedRouteLx)
 +	}
++	routeKey := metadata.Metadata.Inbound + "\x00" + metadata.OutboundType + "\x00" + metadata.Outbound
++	site := siteLx(metadata)
++	key := routeKey + "\x00" + site
 +	route := m.evictedLx[key]
++	if route == nil && len(m.evictedLx) >= evictedSitesLimitLx {
++		site = ""
++		key = routeKey + "\x00"
++		route = m.evictedLx[key]
++	}
 +	if route == nil {
-+		route = &EvictedRouteLx{Inbound: metadata.Metadata.Inbound, Outbound: metadata.Outbound, OutboundType: metadata.OutboundType}
++		route = &EvictedRouteLx{Inbound: metadata.Metadata.Inbound, Outbound: metadata.Outbound, OutboundType: metadata.OutboundType, Site: site}
 +		m.evictedLx[key] = route
 +	}
 +	route.Upload += metadata.Upload.Load()
@@ -81,16 +117,19 @@ index 0000000..4cd8e67
 +		if a.OutboundType != b.OutboundType {
 +			return a.OutboundType < b.OutboundType
 +		}
-+		return a.Outbound < b.Outbound
++		if a.Outbound != b.Outbound {
++			return a.Outbound < b.Outbound
++		}
++		return a.Site < b.Site
 +	})
 +	return routes
 +}
 diff --git a/common/trafficcontrol/manager_evicted_lx_test.go b/common/trafficcontrol/manager_evicted_lx_test.go
 new file mode 100644
-index 0000000..bf190f9
+index 0000000..3f9ba63
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx_test.go
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,88 @@
 +package trafficcontrol
 +
 +import (
@@ -145,12 +184,46 @@ index 0000000..bf190f9
 +		t.Fatalf("after clear: %d/%d, total %d/%d", up, down, totalUp, totalDown)
 +	}
 +}
++
++// Personal Tunnel (lx 0011): evicted traffic is kept by site too, and past the
++// limit by route alone — never lost.
++func TestEvictedSitesLX(t *testing.T) {
++	m := NewManager()
++	for i := 0; i < closedConnectionsLimit+4; i++ {
++		tracker := newTestTrackerLx("a", 1, 1)
++		if i%2 == 0 {
++			tracker.metadata.Metadata.Domain = "example.com"
++		} else {
++			tracker.metadata.Metadata.Domain = "example.org"
++		}
++		m.join(tracker)
++		m.leave(tracker)
++	}
++	routes := m.EvictedRoutesLx()
++	if len(routes) != 2 || routes[0].Site != "example.com" || routes[0].Upload != 2 || routes[1].Site != "example.org" || routes[1].Upload != 2 {
++		t.Fatalf("by site: %+v", routes)
++	}
++	m = NewManager()
++	for i := 0; i < evictedSitesLimitLx+closedConnectionsLimit+10; i++ {
++		tracker := newTestTrackerLx("a", 1, 0)
++		tracker.metadata.Metadata.Domain = "site" + string(rune('a'+i%26)) + string(rune('a'+(i/26)%26)) + string(rune('a'+(i/676)%26)) + ".test"
++		m.join(tracker)
++		m.leave(tracker)
++	}
++	var up int64
++	for _, route := range m.EvictedRoutesLx() {
++		up += route.Upload
++	}
++	if count := len(m.EvictedRoutesLx()); count > evictedSitesLimitLx+1 || up != evictedSitesLimitLx+10 {
++		t.Fatalf("past the limit: %d entries, %d up", count, up)
++	}
++}
 diff --git a/daemon/connections_evicted_lx.go b/daemon/connections_evicted_lx.go
 new file mode 100644
-index 0000000..8802720
+index 0000000..04d7325
 --- /dev/null
 +++ b/daemon/connections_evicted_lx.go
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +package daemon
 +
 +import (
@@ -173,7 +246,7 @@ index 0000000..8802720
 +	now := time.Now().UnixMilli()
 +	events := make([]*ConnectionEvent, 0, len(routes))
 +	for _, route := range routes {
-+		id := EvictedConnectionPrefixLx + route.Inbound + "/" + route.OutboundType + "/" + route.Outbound
++		id := EvictedConnectionPrefixLx + route.Inbound + "/" + route.OutboundType + "/" + route.Outbound + "/" + route.Site
 +		events = append(events, &ConnectionEvent{
 +			Type: ConnectionEventType_CONNECTION_EVENT_NEW,
 +			Id:   id,
@@ -182,6 +255,7 @@ index 0000000..8802720
 +				Inbound:       route.Inbound,
 +				Outbound:      route.Outbound,
 +				OutboundType:  route.OutboundType,
++				Domain:        route.Site,
 +				CreatedAt:     now,
 +				ClosedAt:      now,
 +				UplinkTotal:   route.Upload,
@@ -191,15 +265,3 @@ index 0000000..8802720
 +	}
 +	return events
 +}
-diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 8bb9b29..e60560e 100644
---- a/daemon/started_service.go
-+++ b/daemon/started_service.go
-@@ -934,6 +934,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
- 		})
- 	}
- 
-+	events = append(events, evictedRouteEventsLx(manager)...) // lx: Personal Tunnel
- 	return events
- }
- 
