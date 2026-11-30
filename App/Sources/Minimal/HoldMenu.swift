@@ -287,6 +287,24 @@ final class HoldMenuView: UIView {
         mask.path = path.cgPath
         mask.fillRule = .evenOdd
         backdrop.layer.mask = mask
+        // 3.10.6 (the owner: with a subscription open the bar was gone): the lifted
+        // picture of an open subscription reaches the bottom of the screen, over the
+        // bar — the same holes are cut in it.
+        if let lifted, lifted.transform.isIdentity {
+            let origin = lifted.frame.origin
+            let own = UIBezierPath(rect: lifted.bounds)
+            for view in views where view.window != nil && !view.isHidden && view.alpha > 0.01 {
+                let frame = view.convert(view.bounds, to: self).offsetBy(dx: -origin.x, dy: -origin.y)
+                guard frame.intersects(lifted.bounds) else { continue }
+                let radius = view.layer.cornerRadius > 0 ? view.layer.cornerRadius : min(frame.width, frame.height) / 2
+                own.append(UIBezierPath(roundedRect: frame, cornerRadius: radius))
+            }
+            let cut = CAShapeLayer()
+            cut.frame = lifted.bounds
+            cut.path = own.cgPath
+            cut.fillRule = .evenOdd
+            lifted.layer.mask = cut
+        }
     }
 
     /// A thin inset rule before the destructive action, as in system menus.
