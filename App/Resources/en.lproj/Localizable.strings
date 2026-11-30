@@ -946,3 +946,15 @@
 "пока приложение было закрыто" = "while the app was closed";
 "Адреса сайтов узнаёт %@ (%@) — не через VPN: возможна утечка" = "Site addresses are looked up by %@ (%@), not through the VPN: a possible leak";
 "Адреса сайтов узнаёт %@ (%@) через VPN — так и должно быть" = "Site addresses are looked up by %@ (%@) through the VPN, as they should be";
+"1.1.1.1 — быстрый, без фильтров. Так было всегда." = "1.1.1.1: fast, no filters. As it has always been.";
+"8.8.8.8 — без фильтров." = "8.8.8.8: no filters.";
+"9.9.9.9 — не открывает известные вредоносные и фишинговые сайты." = "9.9.9.9: does not open known malware and phishing sites.";
+"94.140.14.14 — сам блокирует рекламу и трекеры (вместе с блокировкой рекламы приложения или вместо неё)." = "94.140.14.14: blocks ads and trackers itself (together with the app's ad blocking or instead of it).";
+"Свой: %@" = "Own: %@";
+"Свой…" = "Own…";
+"Ваш сервер: сначала обычный DNS по TCP, затем DNS over HTTPS по адресу, если сервер его поддерживает." = "Your server: plain DNS over TCP first, then DNS over HTTPS by address if the server supports it.";
+"DNS через VPN" = "DNS through the VPN";
+"Через этот сервер узнаются адреса сайтов, когда VPN включён: запрос идёт через сервер VPN, ваш провайдер его не видит. Российские сайты при обходе по-прежнему узнаются через Яндекс, адреса серверов VPN — в «DNS вне туннеля». Изменение применяется сразу." = "This server looks up the sites' addresses while the VPN is on: the request goes through the VPN server, your provider does not see it. Russian sites in the bypass are still looked up through Yandex, the VPN servers' addresses in «DNS outside the tunnel». A change applies at once.";
+"Свой DNS" = "Own DNS";
+"IPv4- или IPv6-адрес сервера DNS." = "The DNS server's IPv4 or IPv6 address.";
+"Это не адрес: нужен IPv4 (например, 1.1.1.1) или IPv6." = "Not an address: an IPv4 (for example 1.1.1.1) or IPv6 one is needed.";

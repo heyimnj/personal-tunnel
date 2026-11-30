@@ -243,6 +243,17 @@ final class ControlGlassView: UIView {
             return
         }
         effectView.backgroundColor = .clear
+        #if LAB
+        // PTLab 2.39 (the owner: the look the two buttons take in the app switcher — the
+        // background's own colour, a little lighter, a thin even edge, no shine or shadow).
+        if Self.flat {
+            effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+            effectView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.03) : UIColor.white.withAlphaComponent(0.14) }
+            effectView.alpha = CGFloat(Prefs.opacity(Prefs.glassOpacityKey) * Prefs.opacity(opacityKey))
+            updateRimColors()
+            return
+        }
+        #endif
         if #available(iOS 26.0, *) {
             let glass: UIGlassEffect
             switch Prefs.glassStyle {
@@ -262,8 +273,22 @@ final class ControlGlassView: UIView {
         updateRimColors()
     }
 
+    #if LAB
+    static let flat = true
+    #else
+    static let flat = false
+    #endif
+
     private func updateRimColors() {
         let dark = traitCollection.userInterfaceStyle == .dark
+        if Self.flat {
+            // An even hairline all round, as in the app switcher.
+            let edge = dark ? UIColor.white.withAlphaComponent(0.16) : UIColor(red: 0.42, green: 0.52, blue: 0.62, alpha: 0.45)
+            rim.colors = [edge, edge].map(\.cgColor)
+            rim.locations = [0, 1]
+            rimShape.lineWidth = 1
+            return
+        }
         rim.colors = [
             UIColor.white.withAlphaComponent(dark ? 0.24 : 0.85), UIColor.white.withAlphaComponent(0.02), UIColor.clear,
             UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.06), UIColor.white.withAlphaComponent(dark ? 0.16 : 0.65),

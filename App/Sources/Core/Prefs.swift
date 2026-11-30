@@ -352,6 +352,18 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "pt.net.directResolvers") }
     }
 
+    /// 3.8.4 (the owner): «DNS» — the tunnel's resolver (`TunnelDNS`).
+    static var tunnelDNS: String {
+        get { defaults.string(forKey: "pt.dns.tunnel") ?? TunnelDNS.defaultID }
+        set { defaults.set(newValue, forKey: "pt.dns.tunnel") }
+    }
+
+    /// The owner's own resolver, by address (used when `tunnelDNS` is «custom»).
+    static var tunnelDNSCustom: String {
+        get { defaults.string(forKey: "pt.dns.custom") ?? "" }
+        set { defaults.set(newValue, forKey: "pt.dns.custom") }
+    }
+
     static func resolverTitle(_ preset: String) -> String {
         switch preset {
         case "cloudflare": return "Cloudflare"
@@ -386,6 +398,7 @@ enum Prefs {
         options.blockQUIC = blockQUIC
         options.autoSelect = autoSelect
         options.directResolvers = DirectResolvers.addresses(directResolvers)
+        options.dnsServer = TunnelDNS.address(tunnelDNS, custom: tunnelDNSCustom)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment
         return options

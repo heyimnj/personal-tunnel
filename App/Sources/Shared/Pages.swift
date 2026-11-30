@@ -443,7 +443,7 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
         let flags: [(String, Bool)] = [("autoSelect", options.autoSelect), ("killSwitch", Prefs.killSwitch), ("bypassRussia", options.bypassRussia),
                                        ("adBlocking", options.adBlocking), ("blockEncryptedDNS", options.blockEncryptedDNS), ("localNetwork", options.bypassPrivate), ("blockQUIC", options.blockQUIC),
                                        ("secureDNS", Prefs.secureDNS), ("autoConnect", Prefs.autoConnect), ("autoPing", Prefs.autoPing)]
-        text.append(L("Настройки: ") + flags.map { "\($0.0)=\($0.1 ? "on" : "off")" }.joined(separator: ", ") + ", log=\(options.logLevel), ping=\(Prefs.pingMode)"
+        text.append(L("Настройки: ") + flags.map { "\($0.0)=\($0.1 ? "on" : "off")" }.joined(separator: ", ") + ", log=\(options.logLevel), ping=\(Prefs.pingMode), dns=\(Prefs.tunnelDNS == TunnelDNS.customID ? "own" : Prefs.tunnelDNS)"
                     // 3.7 beta 5: the owner's rules (counts only: the domains stay out of the report) and the TLS split.
                     + ", tlsFragment=\(options.tlsFragment.rawValue), rules=\(Prefs.ruleGroups.filter { $0.target == .proxy }.count) VPN / \(Prefs.ruleGroups.filter { $0.target == .direct }.count) direct")
         text.append("")

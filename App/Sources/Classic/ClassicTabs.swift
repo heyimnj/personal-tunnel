@@ -522,6 +522,7 @@ final class ClassicSettingsViewController: ClassicPage {
         ] as [UIView]), spacing: 14))
         content.addArrangedSubview(section(L("МАРШРУТИЗАЦИЯ"), [
             link(L("Блокировка рекламы")) { AdBlockViewController() },
+            link("DNS") { DNSViewController() },
             // 3.7 beta 3: the owner's own rules.
             link(L("Правила")) { RulesViewController() },
             toggle(L("Обход российских сайтов"), Prefs.bypassRussia) { Prefs.bypassRussia = $0; changed() },

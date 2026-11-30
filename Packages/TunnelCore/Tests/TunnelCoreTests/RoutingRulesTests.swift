@@ -265,3 +265,30 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(DNSLeakReport.summary(leaking.leaks), "Rostelecom (Russia)")
     }
 }
+
+/// 3.8.4: «DNS» — the tunnel's resolver by choice.
+final class TunnelDNSTests: XCTestCase {
+    func testAddresses() {
+        XCTAssertEqual(TunnelDNS.address("cloudflare", custom: ""), "1.1.1.1")
+        XCTAssertEqual(TunnelDNS.address("adguard", custom: ""), "94.140.14.14")
+        XCTAssertEqual(TunnelDNS.address("custom", custom: " 10.0.0.53 "), "10.0.0.53")
+        XCTAssertEqual(TunnelDNS.address("custom", custom: "dns.example"), "1.1.1.1")
+        XCTAssertEqual(TunnelDNS.address("unknown", custom: ""), "1.1.1.1")
+        XCTAssertEqual(TunnelDNS.validated("[2606:4700:4700::1111]"), "2606:4700:4700::1111")
+        XCTAssertNil(TunnelDNS.validated("256.1.1.1"))
+        XCTAssertNil(TunnelDNS.validated("1.1.1"))
+        XCTAssertNil(TunnelDNS.validated("1::2::3"))
+    }
+
+    func testConfigUsesTheChosenServer() throws {
+        var options = TunnelOptions()
+        options.dnsServer = TunnelDNS.address("google", custom: "")
+        let node = try ShareLink.parse("trojan://secret@203.0.113.10:443?sni=example.com#T")
+        let subscription = Subscription(id: 1, name: "T", nodes: NodeAssembler.assemble([node]))
+        let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        let servers = try XCTUnwrap(config.at("dns", "servers")?.arrayValue)
+        let remote = servers.filter { $0["tag"] == "dns-remote-tcp" || $0["tag"] == "dns-remote-https" }
+        XCTAssertEqual(remote.count, 2)
+        XCTAssertTrue(remote.allSatisfy { $0["server"] == "8.8.8.8" })
+    }
+}

@@ -164,6 +164,9 @@ try write("rules-and-tls-fragment", try samples.filter { !$0.0.hasPrefix("vless-
                      RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct), RoutingRule("2001:db8::/32", .proxy)]
     options.tlsFragment = .full
 }
+// 3.8.4: «DNS» — the tunnel's resolver by choice (here AdGuard's, and an own IPv6 one).
+try write("tunnel-dns-adguard", try samples[0].1.map(ShareLink.parse)) { $0.dnsServer = TunnelDNS.address("adguard", custom: "") }
+try write("tunnel-dns-own-ipv6", try samples[0].1.map(ShareLink.parse)) { $0.dnsServer = TunnelDNS.address("custom", custom: "2606:4700:4700::1111") }
 try write("tls-fragment-records", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { $0.tlsFragment = .records }
 // 3.5.17: a WebSocket path with its own query (a relay's token), to a local
 // server — `scripts/e2e-local.sh` runs real traffic through it.
