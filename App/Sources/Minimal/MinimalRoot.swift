@@ -130,6 +130,9 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
         view.backgroundColor = Theme.background
         setViewControllers([home, settings], animated: false)
         delegate = self
+        #if LAB
+        installFlatBar()
+        #endif
         updateItems()
         Prefs.appearanceChanged.observe(self) { [weak self] in
             self?.view.backgroundColor = Theme.background
@@ -153,7 +156,48 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
             item.setTitleTextAttributes(attributes, for: .normal)
             item.setTitleTextAttributes(attributes, for: .selected)
         }
+        #if LAB
+        flatBar?.update(items: [home.tabBarItem, settings.tabBarItem], selected: selectedIndex)
+        #endif
     }
+
+    #if LAB
+    /// PTLab 2.42 (the owner: the system's Liquid Glass bar does not fit the new look):
+    /// the bar in the home buttons' style — see-through, the background's colour, a thin
+    /// edge — with a quiet pill under the chosen tab. The system bar is hidden; the pages
+    /// keep the same room at the bottom.
+    private var flatBar: FlatTabBar?
+
+    private func installFlatBar() {
+        if #available(iOS 18.0, *) { setTabBarHidden(true, animated: false) } else { tabBar.isHidden = true }
+        let bar = FlatTabBar()
+        bar.onSelect = { [weak self] index in self?.choose(index) }
+        view.addSubview(bar)
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            bar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2),
+            bar.widthAnchor.constraint(equalToConstant: 236),
+            bar.heightAnchor.constraint(equalToConstant: FlatTabBar.height),
+        ])
+        flatBar = bar
+        additionalSafeAreaInsets.bottom = FlatTabBar.height + 10
+    }
+
+    private func choose(_ index: Int) {
+        guard let controllers = viewControllers, controllers.indices.contains(index) else { return }
+        let controller = controllers[index]
+        guard tabBarController(self, shouldSelect: controller) else { return }
+        selectedIndex = index
+        flatBar?.update(items: [home.tabBarItem, settings.tabBarItem], selected: index)
+        tabBarController(self, didSelect: controller)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let flatBar { view.bringSubviewToFront(flatBar) }
+    }
+    #endif
 
     /// Settings tapped again (3.1.4): a page that is not at its top goes back to
     /// it first; one already at its top goes back one page, not to the root.
@@ -201,3 +245,80 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
         present(MinimalServersViewController.wrapped(), animated: true)
     }
 }
+
+#if LAB
+/// PTLab 2.42: two tabs on the home buttons' surface (`ControlGlassView`, flat).
+final class FlatTabBar: UIView {
+    static let height: CGFloat = 62
+    var onSelect: ((Int) -> Void)?
+    private let surface = ControlGlassView(circle: false, opacityKey: Prefs.serverOpacityKey)
+    private let pill = UIView()
+    private var buttons: [UIButton] = []
+    private var selected = 0
+
+    init() {
+        super.init(frame: .zero)
+        addSubview(surface)
+        surface.pin(to: self)
+        pill.isUserInteractionEnabled = false
+        pill.layer.cornerCurve = .continuous
+        addSubview(pill)
+        for index in 0 ..< 2 {
+            let button = UIButton(type: .custom)
+            button.addAction(UIAction { [weak self] _ in self?.onSelect?(index) }, for: .touchUpInside)
+            addSubview(button)
+            buttons.append(button)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    func update(items: [UITabBarItem?], selected: Int) {
+        let moved = selected != self.selected
+        self.selected = selected
+        for (index, button) in buttons.enumerated() {
+            let item = items.indices.contains(index) ? items[index] : nil
+            var configuration = UIButton.Configuration.plain()
+            configuration.image = item?.image?.withRenderingMode(.alwaysTemplate)
+            configuration.imagePlacement = .top
+            configuration.imagePadding = 2
+            configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 20, weight: .medium)
+            if let title = item?.title {
+                var text = AttributedString(title)
+                text.font = (Prefs.fontFile ?? "").isEmpty ? UIFont.systemFont(ofSize: 10, weight: .semibold) : Theme.fixed(10, .medium)
+                configuration.attributedTitle = text
+            }
+            configuration.baseForegroundColor = index == selected ? Theme.accent : .label
+            configuration.contentInsets = .zero
+            button.configuration = configuration
+            button.accessibilityLabel = item?.accessibilityLabel
+            button.accessibilityTraits = index == selected ? [.button, .selected] : .button
+        }
+        pill.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.1) : UIColor.black.withAlphaComponent(0.06) }
+        if moved {
+            UIView.animate(withDuration: 0.36, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                self.layoutPill()
+            }
+        } else {
+            setNeedsLayout()
+        }
+    }
+
+    private func layoutPill() {
+        let inset: CGFloat = 5
+        let width = (bounds.width - inset * 2) / CGFloat(max(1, buttons.count))
+        pill.frame = CGRect(x: inset + width * CGFloat(selected), y: inset, width: width, height: bounds.height - inset * 2)
+        pill.layer.cornerRadius = pill.bounds.height / 2
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let width = bounds.width / CGFloat(max(1, buttons.count))
+        for (index, button) in buttons.enumerated() {
+            button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
+        }
+        layoutPill()
+    }
+}
+#endif

@@ -1492,6 +1492,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         for item in [delayHead, reading, UIView()] as [UIView] { delay.stack.addArrangedSubview(item) }
         for item in [delayHead, reading] { item.widthAnchor.constraint(equalTo: delay.stack.widthAnchor).isActive = true }
         delayCaption.widthAnchor.constraint(equalTo: reading.widthAnchor).isActive = true
+        // 3.9 (the owner: the delay jumped as it was checked): «Проверка…» and «HTTPS до
+        // «⚡ …»» (an emoji makes a taller line) moved the gauge; the caption keeps the
+        // height of its two lines.
+        delayCaption.heightAnchor.constraint(equalToConstant: ceil(delayCaption.font.lineHeight * 2.3)).isActive = true
         let delayButton = pressable(delay, label: L("Задержка")) { [weak self] in self?.testConnected() }
         delayButton.accessibilityHint = L("Проверить пинг")
 
