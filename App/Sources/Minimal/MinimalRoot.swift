@@ -343,11 +343,13 @@ final class FlatTabBar: UIView {
                 // A slide that changed the tab is not also a tap (a second tap on a tab
                 // takes its page back to the top).
                 guard let self, !self.slideMoved else { return }
-                #if LAB
-                self.play(index)
-                #endif
                 self.onSelect?(index)
             }, for: .touchUpInside)
+            #if LAB
+            // PTLab 2.53 (the owner): the glyph comes alive as the finger lands on it
+            // (a hold too), not when it lifts; a slide across the bar does not play it.
+            button.addAction(UIAction { [weak self] _ in self?.play(index) }, for: .touchDown)
+            #endif
             addSubview(button)
             buttons.append(button)
             #if LAB
