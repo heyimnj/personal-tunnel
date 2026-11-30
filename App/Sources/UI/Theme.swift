@@ -20,7 +20,21 @@ extension UIColor {
 /// Colours and fonts of the current style. Values come from `Prefs`; screens
 /// restyle when `Prefs.appearanceChanged` fires.
 enum Theme {
-    static var accent: UIColor { UIColor(hex: Prefs.accentHex()) ?? .systemBlue }
+    /// 3.10: each theme's own (`Prefs.themedHex`), resolved by the trait it is drawn in.
+    static var accent: UIColor {
+        let style = Prefs.style
+        let light = UIColor(hex: Prefs.accentHex(style, dark: false)) ?? .systemBlue
+        let dark = UIColor(hex: Prefs.accentHex(style, dark: true)) ?? .systemBlue
+        return light == dark ? light : UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+    }
+
+    /// A colour of «Внешний вид» for both themes, or `fallback` where it has none.
+    private static func themed(_ hex: (Bool) -> String?, _ fallback: UIColor) -> UIColor {
+        let light = UIColor(hex: hex(false))
+        let dark = UIColor(hex: hex(true))
+        if light == nil, dark == nil { return fallback }
+        return UIColor { traits in (traits.userInterfaceStyle == .dark ? dark : light)?.resolvedColor(with: traits) ?? fallback.resolvedColor(with: traits) }
+    }
 
     static var userInterfaceStyle: UIUserInterfaceStyle {
         switch Prefs.theme {
@@ -40,10 +54,10 @@ enum Theme {
         }
     }
 
-    static var text: UIColor { UIColor(hex: Prefs.textHex) ?? .label }
+    static var text: UIColor { themed({ Prefs.textHex(dark: $0) }, .label) }
     static let secondaryText = UIColor.secondaryLabel
     /// Dark slabs of the Classic interface.
-    static var panel: UIColor { UIColor(hex: Prefs.panelHex) ?? UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1) }
+    static var panel: UIColor { themed({ Prefs.panelHex(dark: $0) }, UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)) }
     static let line = UIColor.separator
     static let danger = UIColor(red: 0.82, green: 0.24, blue: 0.20, alpha: 1)
     static let connected = UIColor.systemGreen
@@ -53,7 +67,7 @@ enum Theme {
     /// 3.5 beta 2: its colour and how solid it is are the owner's to choose
     /// («Стекло и прозрачность» → «Фон карточек»).
     static var card: UIColor {
-        let base = UIColor(hex: Prefs.cardHex) ?? .secondarySystemBackground
+        let base = themed({ Prefs.cardHex(dark: $0) }, .secondarySystemBackground)
         return UIAccessibility.isReduceTransparencyEnabled ? base : base.withAlphaComponent(CGFloat(Prefs.cardFill))
     }
 

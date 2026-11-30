@@ -171,7 +171,8 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
         bar.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             bar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -2),
+            // 3.10 (the owner): 1 pt lower — without the system bar's edge it looked high.
+            bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -1),
             bar.widthAnchor.constraint(equalToConstant: 220),
             bar.heightAnchor.constraint(equalToConstant: FlatTabBar.height),
         ])
@@ -253,10 +254,35 @@ final class FlatTabBar: UIView {
         super.init(frame: .zero)
         for index in 0 ..< 2 {
             let button = UIButton(type: .custom)
-            button.addAction(UIAction { [weak self] _ in self?.onSelect?(index) }, for: .touchUpInside)
+            button.addAction(UIAction { [weak self] _ in
+                // A slide that changed the tab is not also a tap (a second tap on a tab
+                // takes its page back to the top).
+                guard let self, !self.slideMoved else { return }
+                self.onSelect?(index)
+            }, for: .touchUpInside)
             addSubview(button)
             buttons.append(button)
         }
+        // 3.10 (the owner): hold a tab and slide — the bar is two halves, the half under
+        // the finger is the tab shown; each page stays where it was.
+        let slide = UIPanGestureRecognizer(target: self, action: #selector(slid(_:)))
+        slide.cancelsTouchesInView = false
+        addGestureRecognizer(slide)
+    }
+
+    private var slideMoved = false
+
+    @objc private func slid(_ pan: UIPanGestureRecognizer) {
+        if pan.state == .ended || pan.state == .cancelled || pan.state == .failed {
+            DispatchQueue.main.async { self.slideMoved = false }
+            return
+        }
+        guard pan.state == .began || pan.state == .changed, bounds.width > 0, !buttons.isEmpty else { return }
+        let x = pan.location(in: self).x
+        let index = max(0, min(buttons.count - 1, Int(x / (bounds.width / CGFloat(buttons.count)))))
+        guard index != selected else { return }
+        slideMoved = true
+        onSelect?(index)
     }
 
     @available(*, unavailable)

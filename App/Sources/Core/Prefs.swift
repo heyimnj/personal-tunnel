@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import TunnelCore
+import UIKit
 
 enum InterfaceStyle: String {
     case classic
@@ -82,23 +83,58 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.modern.cardFill"); appearanceChanged.fire() }
     }
 
+    /// 3.10 (the owner): every colour of «Внешний вид» per theme. A colour chosen in a
+    /// theme is that theme's (`<key>.light` / `<key>.dark`); a theme with none of its own
+    /// takes the other's; with neither — the colour from before (`<key>`, both themes).
+    static func themedHex(_ key: String, dark: Bool) -> String? {
+        defaults.string(forKey: key + (dark ? ".dark" : ".light")) ?? defaults.string(forKey: key + (dark ? ".light" : ".dark")) ?? defaults.string(forKey: key)
+    }
+
+    static func setThemedHex(_ hex: String?, _ key: String, dark: Bool = Prefs.editingDark) {
+        if let hex {
+            defaults.set(hex, forKey: key + (dark ? ".dark" : ".light"))
+        } else {
+            // Back to the default: this theme's own value and the shared one go.
+            defaults.removeObject(forKey: key + (dark ? ".dark" : ".light"))
+            defaults.removeObject(forKey: key)
+        }
+        appearanceChanged.fire()
+    }
+
+    /// «Сбросить всё»: every themed colour, both themes and the shared value.
+    static func resetThemedColors() {
+        for key in [accentKey(.minimal), accentKey(.classic), "personal.modern.cardHex", "personal.textHex", "personal.panelHex"] {
+            for suffix in ["", ".light", ".dark"] { defaults.removeObject(forKey: key + suffix) }
+        }
+        appearanceChanged.fire()
+    }
+
+    /// The theme a colour chosen now is for: the app's own, or the system's.
+    static var editingDark: Bool {
+        switch theme {
+        case "dark": return true
+        case "light": return false
+        default: return UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        }
+    }
+
     /// The cards' own colour, «RRGGBB»; nil: the system's grouped surface.
+    static func cardHex(dark: Bool = Prefs.editingDark) -> String? { themedHex("personal.modern.cardHex", dark: dark) }
     static var cardHex: String? {
-        get { defaults.string(forKey: "personal.modern.cardHex") }
-        set { defaults.set(newValue, forKey: "personal.modern.cardHex"); appearanceChanged.fire() }
+        get { cardHex() }
+        set { setThemedHex(newValue, "personal.modern.cardHex") }
     }
 
     static func accentKey(_ style: InterfaceStyle) -> String {
         style == .classic ? "personal.classicAccentHex" : "personal.modernAccentHex"
     }
 
-    static func accentHex(_ style: InterfaceStyle = Prefs.style) -> String {
-        defaults.string(forKey: accentKey(style)) ?? (style == .classic ? "3478F6" : "FA243C")
+    static func accentHex(_ style: InterfaceStyle = Prefs.style, dark: Bool = Prefs.editingDark) -> String {
+        themedHex(accentKey(style), dark: dark) ?? (style == .classic ? "3478F6" : "FA243C")
     }
 
     static func setAccentHex(_ hex: String?, _ style: InterfaceStyle = Prefs.style) {
-        defaults.set(hex, forKey: accentKey(style))
-        appearanceChanged.fire()
+        setThemedHex(hex, accentKey(style))
     }
 
     static var amoled: Bool {
@@ -158,14 +194,16 @@ enum Prefs {
         appearanceChanged.fire()
     }
 
+    static func textHex(dark: Bool) -> String? { themedHex("personal.textHex", dark: dark) }
     static var textHex: String? {
-        get { defaults.string(forKey: "personal.textHex") }
-        set { defaults.set(newValue, forKey: "personal.textHex"); appearanceChanged.fire() }
+        get { textHex(dark: editingDark) }
+        set { setThemedHex(newValue, "personal.textHex") }
     }
 
+    static func panelHex(dark: Bool) -> String? { themedHex("personal.panelHex", dark: dark) }
     static var panelHex: String? {
-        get { defaults.string(forKey: "personal.panelHex") }
-        set { defaults.set(newValue, forKey: "personal.panelHex"); appearanceChanged.fire() }
+        get { panelHex(dark: editingDark) }
+        set { setThemedHex(newValue, "personal.panelHex") }
     }
 
     /// File name of the imported font inside Application Support/Fonts.

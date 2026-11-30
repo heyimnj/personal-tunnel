@@ -964,3 +964,5 @@
 "Проверить всё" = "Check everything";
 "Соединение" = "Connection";
 "Утечка DNS" = "DNS leak";
+"Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же." = "A colour is chosen for the theme that is on now, light or dark. Until the other theme has one of its own, it takes this one.";
+"Отменить" = "Cancel";

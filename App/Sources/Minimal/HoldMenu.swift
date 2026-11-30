@@ -155,8 +155,15 @@ final class HoldMenuView: UIView {
         menu.build(items)
         var row = CGRect(origin: point, size: .zero)
         if let source {
-            if !source.lift.isNull { menu.lift(source.view, source.lift) }
             row = source.view.convert(source.rect, to: menu)
+            #if LAB
+            if !source.lift.isNull, let server = sequence(first: source.view, next: { $0.superview }).compactMap({ $0 as? ServerRowView }).first,
+               let end = menu.liftServer(server, from: source.view) {
+                row = end
+            } else if !source.lift.isNull { menu.lift(source.view, source.lift) }
+            #else
+            if !source.lift.isNull { menu.lift(source.view, source.lift) }
+            #endif
         }
         if menu.dims { menu.keep(keep) }
         menu.place(at: point, row: row)
@@ -196,16 +203,58 @@ final class HoldMenuView: UIView {
         stretch.addSubview(items)
     }
 
+    #if LAB
+    /// The held server's row while its own card is up (hidden under it, shown again after).
+    private weak var hiddenRow: UIView?
+
+    /// PTLab 2.44 (the owner: «as if it rose towards you — and grew to show everything:
+    /// the whole name, every protocol, the ping»): the row itself hides; a card of its
+    /// own rises from its place — 4 % larger, a soft shadow under it — and grows to its
+    /// content (down, or up near the bottom). Returns where it ends, for the menu.
+    private func liftServer(_ row: ServerRowView, from view: UIView) -> CGRect? {
+        let (card, height) = row.liftedCard()
+        let start = view.convert(view.bounds, to: self)
+        var end = start
+        end.size.height = height
+        if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
+        let holder = UIView(frame: start)
+        holder.isUserInteractionEnabled = false
+        holder.layer.shadowColor = UIColor.black.cgColor
+        holder.layer.shadowOffset = CGSize(width: 0, height: 8)
+        holder.layer.shadowRadius = 18
+        holder.layer.shadowOpacity = 0
+        card.frame = holder.bounds
+        card.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        holder.addSubview(card)
+        insertSubview(holder, aboveSubview: backdrop)
+        lifted = holder
+        liftedFrom = start
+        row.alpha = 0
+        hiddenRow = row
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let rise = UIViewPropertyAnimator(duration: 0.42, timingParameters: UISpringTimingParameters(dampingRatio: 0.78, initialVelocity: .zero))
+        rise.addAnimations {
+            holder.frame = end
+            holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
+        }
+        let shade = CABasicAnimation(keyPath: "shadowOpacity")
+        shade.fromValue = 0
+        shade.toValue = dark ? 0.5 : 0.18
+        shade.duration = 0.3
+        holder.layer.shadowOpacity = dark ? 0.5 : 0.18
+        holder.layer.add(shade, forKey: "rise")
+        run(rise)
+        return end.insetBy(dx: -end.width * 0.02, dy: -end.height * 0.02)
+    }
+
+    /// Where the lifted card came from (it settles back there as the menu closes).
+    private var liftedFrom: CGRect?
+    #endif
+
     /// The pressed row stays bright above the dim, where it is.
     private func lift(_ view: UIView, _ rect: CGRect) {
-        #if LAB
-        // PTLab 2.40: the picture as the row is now (a held server's whole name).
-        let fresh = true
-        #else
-        let fresh = false
-        #endif
         guard rect.width > 1, rect.height > 1,
-              let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: fresh, withCapInsets: .zero) else { return }
+              let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero) else { return }
         picture.frame = view.convert(rect, to: self)
         picture.isUserInteractionEnabled = false
         // 3.5.27 (the owner): a held subscription (a part of the sheet, not a card of
@@ -222,35 +271,6 @@ final class HoldMenuView: UIView {
             glow.isUserInteractionEnabled = false
             picture.addSubview(glow)
         }
-        #if LAB
-        // PTLab 2.40 (the owner: «it grows a little and rises above the others, with a
-        // tap you feel»): a held server — a card of its own, not a subscription — grows
-        // 4 % with a soft shadow under it.
-        if view is TapControl {
-            let holder = UIView(frame: picture.frame)
-            holder.isUserInteractionEnabled = false
-            picture.frame = holder.bounds
-            holder.addSubview(picture)
-            holder.layer.shadowColor = UIColor.black.cgColor
-            holder.layer.shadowOffset = CGSize(width: 0, height: 6)
-            holder.layer.shadowRadius = 14
-            holder.layer.shadowOpacity = 0
-            holder.layer.shadowPath = UIBezierPath(roundedRect: holder.bounds, cornerRadius: view.layer.cornerRadius > 0 ? view.layer.cornerRadius : 14).cgPath
-            insertSubview(holder, aboveSubview: backdrop)
-            lifted = holder
-            let dark = traitCollection.userInterfaceStyle == .dark
-            let rise = UIViewPropertyAnimator(duration: 0.38, timingParameters: UISpringTimingParameters(dampingRatio: 0.72, initialVelocity: .zero))
-            rise.addAnimations { holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04) }
-            let shade = CABasicAnimation(keyPath: "shadowOpacity")
-            shade.fromValue = 0
-            shade.toValue = dark ? 0.45 : 0.16
-            shade.duration = 0.25
-            holder.layer.shadowOpacity = dark ? 0.45 : 0.16
-            holder.layer.add(shade, forKey: "rise")
-            run(rise)
-            return
-        }
-        #endif
         insertSubview(picture, aboveSubview: backdrop)
         lifted = picture
     }
@@ -348,11 +368,18 @@ final class HoldMenuView: UIView {
             self.backdrop.alpha = 0
             self.lifted?.alpha = 0
             self.lifted?.transform = .identity
+            #if LAB
+            if let from = self.liftedFrom { self.lifted?.frame = from }
+            #endif
             guard !reduce else { return }
             self.items.alpha = 0
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)
             self.stretch.transform = CGAffineTransform(scaleX: 1, y: 0.12)
         }
+        #if LAB
+        // The row is back under the card as it settles and fades onto it.
+        hiddenRow?.alpha = 1
+        #endif
         shrink.addCompletion { [weak self] _ in
             self?.removeFromSuperview()
             if let action { DispatchQueue.main.async(execute: action) }

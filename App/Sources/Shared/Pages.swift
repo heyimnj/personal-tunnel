@@ -236,7 +236,8 @@ final class DiagnosticsViewController: UIViewController {
 final class ServiceLogViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private let table = UITableView(frame: .zero, style: .plain)
     private lazy var scrubber = ScrollScrubber(scrollView: table)
-    private let live = UILabel("LIVE", font: Theme.font(12, .bold), color: .systemRed)
+    private let live = UILabel("LIVE", font: Theme.font(12, .bold), color: Theme.accent)
+    private weak var liveDot: UIView?
     private let state = UILabel("STREAMING", font: Theme.font(12, .semibold), color: .secondaryLabel)
     /// 3.6.16 (the owner: from the analytics): the core's memory, a thin line over
     /// the entries while the tunnel is up — «Память ядра  31.0 MB из 50 MB · 49 goroutines».
@@ -270,7 +271,9 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
             return button
         }
         let dot = UIView()
-        dot.backgroundColor = .systemRed
+        // 3.10 (the owner): «LIVE» and its dot in the accent.
+        dot.backgroundColor = Theme.accent
+        liveDot = dot
         dot.layer.cornerRadius = 4
         dot.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8)])
@@ -402,6 +405,8 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
         let running = App.shared.tunnel.state.value.isOn
         state.text = !running ? "STOPPED" : (App.shared.core.logsPaused ? "PAUSED" : "STREAMING")
         live.text = running && !App.shared.core.logsPaused ? "LIVE" : "PAUSE"
+        live.textColor = Theme.accent
+        liveDot?.backgroundColor = Theme.accent
     }
 
     /// Every line of the log, and the extension's own short log (memory, starts,

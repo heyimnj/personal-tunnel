@@ -126,10 +126,12 @@ enum AnalyticsLook {
     static var card: UIColor {
         guard unified else { return Theme.card }
         let plain = Theme.card
-        let own = UIColor(hex: Prefs.cardHex)
+        let ownLight = UIColor(hex: Prefs.cardHex(dark: false))
+        let ownDark = UIColor(hex: Prefs.cardHex(dark: true))
         let fill = max(CGFloat(Prefs.cardFill), 0.85)
         return UIColor { traits in
             guard Wallpaper.active(traits), !UIAccessibility.isReduceTransparencyEnabled else { return plain.resolvedColor(with: traits) }
+            let own = traits.userInterfaceStyle == .dark ? ownDark : ownLight
             return (own ?? .systemBackground).resolvedColor(with: traits).withAlphaComponent(fill)
         }
     }

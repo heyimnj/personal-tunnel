@@ -71,7 +71,7 @@ final class AppearanceViewController: ColorsViewController {
                 .picker(title: L("Язык"), options: [("system", L("Системный")), ("ru", "Русский"), ("en", "English")], get: { Prefs.language }, set: { Prefs.language = $0 }),
                 .note(L("Системный — язык устройства: русский на русском iPhone, иначе английский.")),
             ]),
-            FormSection(L("Цвета"), colorRows()),
+            FormSection(L("Цвета"), footer: L("Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же."), colorRows()),
             FormSection(L("Фон"), [
                 // 3.5.24 (the owner): the background — one colour or a gradient — on its own page with a preview.
                 .swatch(title: L("Цвет фона"), image: { [weak self] in self?.backgroundSwatch() ?? UIImage() }) { [weak self] in
@@ -112,11 +112,9 @@ final class AppearanceViewController: ColorsViewController {
 
     private func resetAll() {
         discardChanges()
-        Prefs.setAccentHex(nil)
+        // 3.10: both themes' colours go (each theme has its own now).
+        Prefs.resetThemedColors()
         Prefs.resetBackgrounds()
-        Prefs.textHex = nil
-        Prefs.panelHex = nil
-        Prefs.cardHex = nil
         Prefs.cardFill = Prefs.defaultCardFill
         Prefs.amoled = true
         Prefs.fontName = ""
@@ -298,7 +296,7 @@ class ColorsViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
-        [FormSection(L("Цвета"), colorRows() + [
+        [FormSection(L("Цвета"), footer: L("Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же."), colorRows() + [
             .toggle(title: L("AMOLED — чёрный фон в тёмной теме"), get: { Prefs.amoled }, set: { Prefs.amoled = $0 }),
         ]), fontSection()]
     }

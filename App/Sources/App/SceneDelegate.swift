@@ -19,6 +19,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         lockIfNeeded()
     }
 
+    /// 3.10: each theme has its own colours — when the system's theme changes (the app
+    /// set to follow it), what was drawn once with a colour is drawn again.
+    func windowScene(_ scene: UIWindowScene, didUpdate _: UICoordinateSpace, interfaceOrientation _: UIInterfaceOrientation, traitCollection previous: UITraitCollection) {
+        guard scene.traitCollection.userInterfaceStyle != previous.userInterfaceStyle, Prefs.theme == "system" else { return }
+        Prefs.appearanceChanged.fire()
+    }
+
     func sceneDidEnterBackground(_: UIScene) {
         if Prefs.appLock { showCover() }
     }

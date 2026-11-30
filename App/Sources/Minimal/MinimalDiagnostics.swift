@@ -159,11 +159,15 @@ final class ModernDiagnosticsViewController: UIViewController {
         filled.baseBackgroundColor = Theme.accent
         filled.baseForegroundColor = .white
         filled.cornerStyle = .capsule
-        var title = AttributedString(busy ? L("Проверяется…") : L("Проверить всё"))
+        // 3.10 (the owner): while anything runs — from here or from a small button —
+        // the big one calls it off, as the ping button does.
+        filled.image = UIImage(systemName: busy ? "stop.fill" : "checkmark.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold))
+        filled.imagePadding = 8
+        var title = AttributedString(busy ? L("Отменить") : L("Проверить всё"))
         title.font = Theme.font(.body, .semibold)
         filled.attributedTitle = title
         allButton.configuration = filled
-        allButton.isEnabled = !busy
+        allButton.isEnabled = true
         for (button, text) in [(checkButton, L("Соединение")), (speedButton, L("Скорость")), (leakButton, L("Утечки"))] {
             var plain = UIButton.Configuration.plain()
             var label = AttributedString(text)
@@ -246,10 +250,14 @@ final class ModernDiagnosticsViewController: UIViewController {
 
     /// «Проверить всё»: the connection, the leaks, then the speed (it spends traffic — last).
     @objc private func checkAll() {
-        Task { @MainActor in
-            await self.runCheck()
-            await self.runLeaks()
-            await self.runSpeed()
+        let busy = checking || measuring || leakChecking
+        if busy { cancelAll(); return }
+        start { page in
+            await page.runCheck()
+            guard !Task.isCancelled else { return }
+            await page.runLeaks()
+            guard !Task.isCancelled else { return }
+            await page.runSpeed()
         }
     }
 
@@ -342,7 +350,39 @@ final class ModernDiagnosticsViewController: UIViewController {
 
     // MARK: Actions
 
-    @objc private func check() { Task { @MainActor in await self.runCheck() } }
+    @objc private func check() { start { await $0.runCheck() } }
+
+    /// 3.10 (the owner): what runs, so the big button can call it off.
+    private var running: Task<Void, Never>?
+
+    private func start(_ work: @escaping (ModernDiagnosticsViewController) async -> Void) {
+        running = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await work(self)
+        }
+    }
+
+    /// «Отменить»: every check stops; what had no answer yet goes back to «not checked».
+    private func cancelAll() {
+        Haptics.tap()
+        running?.cancel()
+        running = nil
+        speedTest?.cancel()
+        speedTest = nil
+        checking = false
+        measuring = false
+        leakChecking = false
+        func calm(_ probe: inout Probe) {
+            switch probe {
+            case .checking, .running: probe = .idle
+            default: break
+            }
+        }
+        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
+            calm(&self[keyPath: keyPath])
+        }
+        show()
+    }
 
     private func runCheck() async {
         guard !checking else { return }
@@ -362,6 +402,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             } else {
                 self.proxy = .failed(L("Туннель не запущен"))
             }
+            // 3.10: called off meanwhile — the answer is not shown.
+            guard !Task.isCancelled else { self.proxy = .idle; return }
             self.show()
             // The name the checks ask for, through the system's resolver (the tunnel's DNS while it runs).
             let host = URL(string: ConfigBuilder.probeURL)?.host ?? "www.gstatic.com"
@@ -369,6 +411,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             case let .success(ms, count): self.dns = .passed(figure: "\(ms) ms", caption: Lf("%@ · адресов: %@", host, "\(count)"))
             case let .failure(reason): self.dns = .failed(reason)
             }
+            // 3.10: called off meanwhile — the answer is not shown.
+            guard !Task.isCancelled else { self.dns = .idle; return }
             self.show()
             var request = URLRequest(url: URL(string: ConfigBuilder.probeURL)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
             request.httpMethod = "HEAD"
@@ -380,6 +424,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             } catch {
                 self.internet = .failed(error.localizedDescription)
             }
+            // 3.10: called off meanwhile — the answer is not shown.
+            guard !Task.isCancelled else { self.internet = .idle; return }
             self.checking = false
             Haptics.result(true)
             self.show()
@@ -387,7 +433,7 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     /// Download, then upload; each step's figure follows the last second while it runs.
-    @objc private func measureSpeed() { Task { @MainActor in await self.runSpeed() } }
+    @objc private func measureSpeed() { start { await $0.runSpeed() } }
 
     private func runSpeed() async {
         guard !measuring, !checking else { return }
@@ -422,6 +468,7 @@ final class ModernDiagnosticsViewController: UIViewController {
                     passed = false
                     self.set(direction, .failed((error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))
                 }
+                guard !Task.isCancelled else { self.set(direction, .idle); return }
                 self.show()
                 if self.viewIfLoaded?.window == nil { break }
             }
@@ -434,7 +481,7 @@ final class ModernDiagnosticsViewController: UIViewController {
 
     /// 3.8 beta 6: who resolves the names (one network, as the VPN's, is fine), and
     /// whether IPv6 goes out past the VPN (another country or network than the VPN's).
-    @objc private func checkLeaks() { Task { @MainActor in await self.runLeaks() } }
+    @objc private func checkLeaks() { start { await $0.runLeaks() } }
 
     private func runLeaks() async {
         guard !leakChecking else { return }
@@ -464,6 +511,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             } catch {
                 self.dnsLeak = .failed(error.localizedDescription)
             }
+            // 3.10: called off meanwhile — the answer is not shown.
+            guard !Task.isCancelled else { self.dnsLeak = .idle; return }
             self.show()
             let ipv6 = await LeakTest.ipv6()
             if let address = ipv6.address {
@@ -475,6 +524,8 @@ final class ModernDiagnosticsViewController: UIViewController {
             } else {
                 self.ipv6Leak = .passed(figure: L("нет"), caption: L("IPv6 до сайтов не доходит — утекать нечему"))
             }
+            // 3.10: called off meanwhile — the answer is not shown.
+            guard !Task.isCancelled else { self.ipv6Leak = .idle; return }
             self.leakChecking = false
             Haptics.result(true)
             self.show()

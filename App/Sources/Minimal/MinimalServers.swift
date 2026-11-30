@@ -12,6 +12,19 @@ final class BadgeRow: UIView {
 
     private static let font = Theme.font(11, .semibold)
     private var widths: [CGFloat] = []
+    /// PTLab 2.44: a held server's card shows every badge — the row wraps to more lines.
+    var wraps = false
+    var badges: [String] { shown }
+
+    /// The height every badge takes at this width (wrapping).
+    func wrappedHeight(for width: CGFloat) -> CGFloat {
+        var x: CGFloat = 0, lines: CGFloat = 1
+        for item in widths {
+            if x > 0, x + item > width { lines += 1; x = 0 }
+            x += item + 4
+        }
+        return widths.isEmpty ? 0 : lines * 17 + (lines - 1) * 4
+    }
 
     /// Reuses its pills: a row scrolled into view only changes texts, it creates
     /// no views (creating them was the hitch while scrolling an open subscription).
@@ -56,6 +69,7 @@ final class BadgeRow: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         var x: CGFloat = 0
+        var y: CGFloat = 0
         for (index, (label, pill)) in zip(labels, pills).enumerated() {
             guard index < widths.count else {
                 label.isHidden = true
@@ -63,9 +77,10 @@ final class BadgeRow: UIView {
                 continue
             }
             let width = widths[index]
-            let frame = CGRect(x: x, y: 0, width: width, height: 17)
+            if wraps, x > 0, x + width > bounds.width { x = 0; y += 21 }
+            let frame = CGRect(x: x, y: y, width: width, height: 17)
             if label.frame != frame { label.frame = frame; pill.frame = frame }
-            let hidden = x + width > bounds.width
+            let hidden = !wraps && x + width > bounds.width
             label.isHidden = hidden
             pill.isHidden = hidden
             x += width + 4

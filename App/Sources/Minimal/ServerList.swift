@@ -728,6 +728,54 @@ final class ServerRowView: SwipeRow {
         pingWidth?.constant = selected != nil ? 60 : 96
     }
 
+    #if LAB
+    /// PTLab 2.44 (the owner: the lifted picture lay over the row — two names, two sets of
+    /// edges; and it only stretched): a card of its own, everything in full — the whole
+    /// name, every badge, the ping — as tall as that takes. `HoldMenuView` lifts it.
+    func liftedCard() -> (card: UIView, height: CGFloat) {
+        let width = card.bounds.width
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: card.bounds.height))
+        // The card's own surface (the held row is tinted by now).
+        view.backgroundColor = .secondarySystemGroupedBackground
+        view.layer.cornerRadius = card.layer.cornerRadius
+        view.layer.cornerCurve = .continuous
+        view.clipsToBounds = true
+        let left: CGFloat = 14 + 30 + 12
+        let figure = UILabel(ping.text ?? "", font: ping.font, color: ping.textColor)
+        figure.sizeToFit()
+        let right: CGFloat = 16 + (figure.text?.isEmpty == false ? figure.bounds.width + 10 : 0)
+        let textWidth = max(60, width - left - right)
+        let title = UILabel(name.text ?? "", font: name.font, color: name.textColor, lines: 0)
+        let titleHeight = ceil(title.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
+        let wrapped = BadgeRow()
+        wrapped.wraps = true
+        wrapped.set(badges.badges)
+        let badgeHeight = wrapped.wrappedHeight(for: textWidth)
+        let content = titleHeight + (badgeHeight > 0 ? 5 + badgeHeight : 0)
+        let height = max(card.bounds.height, ceil(content + 24))
+        let top = (height - content) / 2
+        title.frame = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
+        wrapped.frame = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
+        for item in [title, wrapped] as [UIView] {
+            item.autoresizingMask = [.flexibleBottomMargin]
+            view.addSubview(item)
+        }
+        let mark = UILabel(flag.isHidden ? "" : (flag.text ?? ""), font: flag.font)
+        mark.textAlignment = .center
+        mark.frame = CGRect(x: 14, y: 0, width: 30, height: height)
+        if flag.isHidden, let image = globe.image {
+            let pin = UIImageView(image: image)
+            pin.tintColor = globe.tintColor
+            pin.center = CGPoint(x: 29, y: height / 2)
+            view.addSubview(pin)
+        }
+        view.addSubview(mark)
+        figure.frame = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
+        view.addSubview(figure)
+        return (view, height)
+    }
+    #endif
+
     /// PTLab 2.40: a name cut short takes two lines while the server is held (its
     /// badges step aside for it); back to one line after.
     func showWholeName(_ whole: Bool) {
@@ -1798,16 +1846,7 @@ final class ServerListView: UIScrollView {
             } else if let row = rows.values.first(where: { $0.superview === surface && $0.frame.contains(local) }) {
                 Haptics.holdServer()
                 row.setHeld(true)
-                #if LAB
-                // PTLab 2.40 (the owner): the held server shows its whole name, in two lines.
-                row.showWholeName(true)
-                #endif
-                onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in
-                    row?.setHeld(false)
-                    #if LAB
-                    row?.showWholeName(false)
-                    #endif
-                }
+                onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in row?.setHeld(false) }
             }
             return
         }
