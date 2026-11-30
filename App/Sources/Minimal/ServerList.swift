@@ -695,7 +695,6 @@ final class ServerRowView: SwipeRow {
         pingSpace.isUserInteractionEnabled = false
         let steady = pingSpace.widthAnchor.constraint(equalToConstant: reserve)
         steady.priority = .defaultHigh
-        NSLayoutConstraint.activate([steady, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16)])
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
@@ -706,7 +705,10 @@ final class ServerRowView: SwipeRow {
         row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0))
         pingButton.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(pingButton)
+        // 3.8.1 crashed opening the servers: the figure and its room were tied before
+        // they were in one view (no common ancestor). Tied once both are in the row.
         NSLayoutConstraint.activate([
+            steady, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16),
             pingSpace.heightAnchor.constraint(equalTo: row.heightAnchor),
             pingButton.topAnchor.constraint(equalTo: row.topAnchor), pingButton.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             pingButton.trailingAnchor.constraint(equalTo: row.trailingAnchor),

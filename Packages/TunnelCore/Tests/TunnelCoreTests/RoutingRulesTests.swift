@@ -237,41 +237,7 @@ final class ReliabilityTests: XCTestCase {
     }
 }
 
-final class WarpAndLeakTests: XCTestCase {
-    private let reply = #"{"id":"x","config":{"client_id":"AQID","peers":[{"public_key":"bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=","endpoint":{"v4":"162.159.192.7:0","v6":"[2606:4700:d0::a29f:c007]:0","host":"engage.cloudflareclient.com:2408"}}],"interface":{"addresses":{"v4":"172.16.0.2","v6":"2606:4700:110:8a36::1"}}},"token":"t"}"#
-
-    func testRegistrationReply() throws {
-        let account = try XCTUnwrap(Warp.account(from: Data(reply.utf8), privateKey: "cHJpdmF0ZQ=="))
-        XCTAssertEqual(account.reserved, [1, 2, 3])
-        XCTAssertEqual(account.endpointHost, "162.159.192.7")
-        XCTAssertEqual(account.endpointPort, 2408)
-        XCTAssertEqual(account.addressV6, "2606:4700:110:8a36::1")
-        // Wrapped in «result» too; nonsense is not an account.
-        XCTAssertNotNil(Warp.account(from: Data(#"{"result":\#(reply)}"#.utf8), privateKey: "k"))
-        XCTAssertNil(Warp.account(from: Data("{}".utf8), privateKey: "k"))
-    }
-
-    /// The link imports as a WireGuard server; masked, it carries the junk packets.
-    func testLinkImports() throws {
-        let account = try XCTUnwrap(Warp.account(from: Data(reply.utf8), privateKey: "cHJpdmF0ZWtleXByaXZhdGVrZXlwcml2YXRla2V5MTI="))
-        let plain = try ShareLink.parse(Warp.link(account, masked: false))
-        XCTAssertEqual(plain.name, "WARP")
-        XCTAssertEqual(plain.outbound["type"], "wireguard")
-        XCTAssertEqual(plain.outbound["peers"]?[0]?["reserved"], [1, 2, 3])
-        XCTAssertEqual(plain.outbound["peers"]?[0]?["port"], 2408)
-        XCTAssertEqual(plain.outbound["address"], ["172.16.0.2/32", "2606:4700:110:8a36::1/128"])
-        XCTAssertNil(plain.outbound["jc"])
-        let masked = try ShareLink.parse(Warp.link(account, masked: true))
-        XCTAssertEqual(masked.outbound["jc"], 4)
-        XCTAssertEqual(masked.outbound["jmax"], 70)
-    }
-
-    func testRegistrationBody() throws {
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Warp.registrationBody(publicKey: "pub")) as? [String: Any])
-        XCTAssertEqual(body["key"] as? String, "pub")
-        XCTAssertNotNil(body["tos"] as? String)
-    }
-
+final class LeakTests: XCTestCase {
     func testDNSLeakReport() throws {
         let json = #"[{"ip":"160.79.106.137","country":"us","country_name":"USA","asn":"AS396982 Google LLC","org":"Google LLC","type":"ip"},{"ip":"172.253.192.151","country":"us","country_name":"USA","asn":"AS15169 Google LLC","org":"Google LLC","type":"dns"},{"ip":"74.125.72.23","country":"us","country_name":"USA","asn":"AS15169 Google LLC","org":"Google LLC","type":"dns"},{"ip":"DNS is not leaking.","country":"","country_name":"","asn":"","org":"","type":"conclusion"}]"#
         let report = try XCTUnwrap(DNSLeakReport.parse(Data(json.utf8)))

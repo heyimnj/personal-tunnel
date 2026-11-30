@@ -940,3 +940,7 @@
 "серверов DNS" = "DNS servers";
 "Возможна утечка: имена узнаёт %@ — не через VPN" = "Possible leak: names are looked up by %@, not through the VPN";
 "Утечки нет: имена узнаёт %@ через VPN" = "No leak: names are looked up by %@ through the VPN";
+"Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru." = "Tap «+» at the top right to add a rule, for example «Yandex Maps» with yandex.ru.";
+"запросы адресов сайтов" = "looking up the sites' addresses";
+"пинг и проверки приложения" = "the app's pings and checks";
+"пока приложение было закрыто" = "while the app was closed";

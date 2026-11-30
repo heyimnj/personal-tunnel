@@ -2655,7 +2655,10 @@ final class SitesTrafficViewController: UITableViewController {
     private struct Site: Equatable {
         let name: String
         let traffic: SiteTraffic
+        /// 3.8.2: not a site — DNS, the app's tests, what could not be split; grey, with its own caption.
+        var note: String?
     }
+    static let unseen = "\u{1}unseen"
     private var sites: [Site] = []
     private var total: Int64 = 0
     private let header = SitesHeader()
@@ -2691,7 +2694,12 @@ final class SitesTrafficViewController: UITableViewController {
     }
 
     static func color(_ index: Int, route: String) -> UIColor {
-        route == CoreConnections.direct ? .systemGray : palette[index % palette.count]
+        switch route {
+        case CoreConnections.direct, unseen: return .systemGray
+        case CoreConnections.dns: return .systemGray3
+        case CoreConnections.probes: return .systemGray4
+        default: return palette[index % palette.count]
+        }
     }
 
     /// «rr5---sn….googlevideo.com» → googlevideo.com, «news.bbc.co.uk» → bbc.co.uk;
@@ -2716,7 +2724,21 @@ final class SitesTrafficViewController: UITableViewController {
             entry.bytes += traffic.bytes
             bySite[site] = entry
         }
-        let next = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60).map { Site(name: $0.key, traffic: $0.value) }
+        var next = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60).map { Site(name: $0.key, traffic: $0.value) }
+        // 3.8.2 (the owner: «Без разбивки» 10.6 MB in the routes, nowhere here): the
+        // session's whole total, as the routes card counts it — the tunnel's DNS, the
+        // app's server tests, and what no site could take (the core's connections
+        // from while the app was closed, those before its name was known).
+        let sitesSum = bySite.values.reduce(0) { $0 + $1.bytes }
+        let dns = connections.routes[CoreConnections.dns] ?? 0
+        let probes = connections.routes[CoreConnections.probes] ?? 0
+        let session = App.shared.core.status.value.map { $0.uplinkTotal + $0.downlinkTotal } ?? 0
+        let rest = session - sitesSum - dns - probes
+        var extra: [Site] = []
+        if dns > 0 { extra.append(Site(name: "DNS", traffic: SiteTraffic(bytes: dns, route: CoreConnections.dns), note: L("запросы адресов сайтов"))) }
+        if probes > 0 { extra.append(Site(name: L("Проверки серверов"), traffic: SiteTraffic(bytes: probes, route: CoreConnections.probes), note: L("пинг и проверки приложения"))) }
+        if rest > 0, rest * 50 > session { extra.append(Site(name: L("Без разбивки"), traffic: SiteTraffic(bytes: rest, route: Self.unseen), note: L("пока приложение было закрыто"))) }
+        next = (next + extra).sorted { $0.traffic.bytes > $1.traffic.bytes }
         total = next.reduce(0) { $0 + $1.traffic.bytes }
         empty.isHidden = !next.isEmpty
         header.show(total: total, parts: next.prefix(8).enumerated().map { item in (Double(item.element.traffic.bytes), Self.color(item.offset, route: item.element.traffic.route)) },
@@ -2740,7 +2762,7 @@ final class SitesTrafficViewController: UITableViewController {
 
     private func configure(_ cell: SiteTrafficCell, _ row: Int) {
         let site = sites[row]
-        cell.show(name: site.name, route: Self.routeTitle(site.traffic.route), direct: site.traffic.route == CoreConnections.direct,
+        cell.show(name: site.name, route: site.note ?? Self.routeTitle(site.traffic.route), direct: site.note != nil || site.traffic.route == CoreConnections.direct,
                   bytes: site.traffic.bytes, share: total > 0 ? Double(site.traffic.bytes) / Double(total) : 0,
                   largest: Double(sites.first?.traffic.bytes ?? 1), color: Self.color(row, route: site.traffic.route))
     }

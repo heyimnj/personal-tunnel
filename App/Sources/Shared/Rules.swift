@@ -33,7 +33,10 @@ final class RulesViewController: FormViewController {
         let direct = rules.filter { $0.target == .direct }
         var sections: [FormSection] = []
         if rules.isEmpty {
-            sections.append(FormSection(footer: L("Нажмите «+» справа сверху, чтобы добавить правило: например, «Яндекс Карты» с доменами yandex.ru и yandex.net."), [
+            // 3.8.2 (the owner: the page jumped as the last rule went — «Пока нет правил»
+            // stood higher than the rule had): a heading of the same height (empty), and
+            // a note as long as the one under «Новые».
+            sections.append(FormSection(" ", footer: L("Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru."), [
                 .value(title: L("Пока нет правил"), detail: { "" }),
             ]))
         }
@@ -189,7 +192,7 @@ final class RuleEditorViewController: FormViewController {
                 toggle(subscription: nil, server: key)
             }
         }
-        let all = UIAction(title: L("Ко всем подключениям"), image: UIImage(systemName: "globe"), identifier: UIAction.Identifier("pt.scope.all"), state: picked == nil ? .on : .off) { [weak self] _ in
+        let all = UIAction(title: L("Ко всем подключениям"), identifier: UIAction.Identifier("pt.scope.all"), state: picked == nil ? .on : .off) { [weak self] _ in
             self?.update { $0.scope = .all }
         }
         let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
@@ -199,9 +202,10 @@ final class RuleEditorViewController: FormViewController {
                 toggle(subscription: subscription.id, server: nil)
             }
             let servers = UIMenu(title: L("Или отдельные серверы"), identifier: UIMenu.Identifier("pt.scope.servers.\(subscription.id)"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
-            let mark = ids.contains(subscription.id) ? "checkmark.circle.fill" : (chosen > 0 ? "circle.lefthalf.filled" : "circle")
-            let menu = UIMenu(title: subscription.name, image: UIImage(systemName: mark), identifier: UIMenu.Identifier("pt.scope.subscription.\(subscription.id)"), children: [whole, servers])
-            menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
+            // 3.8.2 (the owner: the circles did nothing and pushed the names right, off
+            // the middle): no circle; what is chosen is said under the name.
+            let menu = UIMenu(title: subscription.name, identifier: UIMenu.Identifier("pt.scope.subscription.\(subscription.id)"), children: [whole, servers])
+            menu.subtitle = ids.contains(subscription.id) ? L("Вся подписка") : (chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil)
             return menu
         }
         let own = library.subscriptions.filter { $0.isStandalone }
@@ -209,7 +213,7 @@ final class RuleEditorViewController: FormViewController {
         if !groups.isEmpty { children.append(UIMenu(title: L("Подписки"), identifier: UIMenu.Identifier("pt.scope.subscriptions"), options: .displayInline, children: groups)) }
         if !own.isEmpty {
             let chosen = own.filter { subscription in subscription.nodes.contains { keys.contains(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id)) } }.count
-            let menu = UIMenu(title: L("Серверы"), image: UIImage(systemName: "server.rack"), identifier: UIMenu.Identifier("pt.scope.own"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
+            let menu = UIMenu(title: L("Серверы"), identifier: UIMenu.Identifier("pt.scope.own"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
             menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
             children.append(UIMenu(identifier: UIMenu.Identifier("pt.scope.ownGroup"), options: .displayInline, children: [menu]))
         }

@@ -385,12 +385,19 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 // on a choice; its value is redrawn as it closes — or now, if it has
                 // closed already (UIKit may run the choice after the menu is gone).
                 if !button.isMenuOpen { button.onMenuEnd?() }
+                // 3.8.2 (the owner: «1 server» showed a second or two late): not left to
+                // the menu's own closing alone — redrawn as soon as the menu is gone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak button] in button?.onMenuEnd?() }
             }
             configure(button)
             button.onMenuEnd = { [weak button] in
                 guard let button, button.needsRedraw else { return }
                 button.needsRedraw = false
-                configure(button)
+                UIView.performWithoutAnimation {
+                    configure(button)
+                    button.superview?.setNeedsLayout()
+                    button.superview?.layoutIfNeeded()
+                }
             }
             button.showsMenuAsPrimaryAction = true
             // Built afresh each time it opens: the marks show what is chosen now.
