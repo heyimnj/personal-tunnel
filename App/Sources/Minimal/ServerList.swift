@@ -757,7 +757,10 @@ final class ServerRowView: SwipeRow {
     /// name, every badge, the ping — as tall as that takes. `HoldMenuView` lifts it.
     func liftedCard() -> (card: UIView, height: CGFloat) {
         let width = card.bounds.width
-        let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: card.bounds.height))
+        // 3.10.6 (the owner: the menu lay over the card): the row as it shows — its card
+        // reaches further down than the row lets it be seen.
+        let base = min(card.bounds.height, ServerListView.rowHeight)
+        let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: base))
         // The card's own surface (the held row is tinted by now).
         view.backgroundColor = .secondarySystemGroupedBackground
         view.layer.cornerRadius = card.layer.cornerRadius
@@ -775,7 +778,7 @@ final class ServerRowView: SwipeRow {
         wrapped.set(badges.badges)
         let badgeHeight = wrapped.wrappedHeight(for: textWidth)
         let content = titleHeight + (badgeHeight > 0 ? 5 + badgeHeight : 0)
-        let height = max(card.bounds.height, ceil(content + 24))
+        let height = max(base, ceil(content + 24))
         let top = (height - content) / 2
         title.frame = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
         wrapped.frame = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)

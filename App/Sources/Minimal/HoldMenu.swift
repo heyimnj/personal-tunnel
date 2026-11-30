@@ -208,7 +208,7 @@ final class HoldMenuView: UIView {
     /// content (down, or up near the bottom). Returns where it ends, for the menu.
     private func liftServer(_ row: ServerRowView, from view: UIView) -> CGRect? {
         let (card, height) = row.liftedCard()
-        let start = view.convert(view.bounds, to: self)
+        let start = view.convert(CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, ServerListView.rowHeight)), to: self)
         var end = start
         end.size.height = height
         if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
@@ -224,6 +224,8 @@ final class HoldMenuView: UIView {
         insertSubview(holder, aboveSubview: backdrop)
         lifted = holder
         liftedFrom = start
+        liftedBadges = card.subviews.compactMap { $0 as? BadgeRow }.flatMap { $0.subviews.filter { !$0.isHidden } }
+            .sorted { ($0.frame.minY, $0.frame.minX) > ($1.frame.minY, $1.frame.minX) }
         row.alpha = 0
         hiddenRow = row
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -244,6 +246,34 @@ final class HoldMenuView: UIView {
 
     /// Where the lifted card came from (it settles back there as the menu closes).
     private var liftedFrom: CGRect?
+    /// Its badges, the last first (they leave in the reverse of how they came).
+    private var liftedBadges: [UIView] = []
+
+    /// 3.10.6 (the owner: the way back was not smooth — the badges jumped, the edges
+    /// were cut straight to the row): the opening in reverse — the badges dip away from
+    /// the last one, the card shrinks to the row and loses its shadow, and only at the
+    /// very end melts into the row under it.
+    private func settleServerCard(_ holder: UIView, to frame: CGRect) {
+        for (index, badge) in liftedBadges.enumerated() {
+            UIView.animate(withDuration: 0.14, delay: Double(index) * 0.025, options: [.curveEaseIn, .beginFromCurrentState]) {
+                badge.alpha = 0
+                badge.transform = CGAffineTransform(translationX: -6, y: 0).scaledBy(x: 0.7, y: 0.7)
+            }
+        }
+        let fade = CABasicAnimation(keyPath: "shadowOpacity")
+        fade.fromValue = holder.layer.presentation()?.shadowOpacity ?? holder.layer.shadowOpacity
+        fade.toValue = 0
+        fade.duration = 0.22
+        holder.layer.shadowOpacity = 0
+        holder.layer.add(fade, forKey: "settle")
+        UIView.animateKeyframes(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .calculationModeCubic]) {
+            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                holder.transform = .identity
+                holder.frame = frame
+            }
+            UIView.addKeyframe(withRelativeStartTime: 0.7, relativeDuration: 0.3) { holder.alpha = 0 }
+        }
+    }
 
     /// The pressed row stays bright above the dim, where it is.
     private func lift(_ view: UIView, _ rect: CGRect) {
@@ -388,9 +418,7 @@ final class HoldMenuView: UIView {
         let shrink = UIViewPropertyAnimator(duration: 0.24, controlPoint1: CGPoint(x: 0.4, y: 0), controlPoint2: CGPoint(x: 0.2, y: 1)) {
             self.card.alpha = 0
             self.backdrop.alpha = 0
-            self.lifted?.alpha = 0
-            self.lifted?.transform = .identity
-            if let from = self.liftedFrom { self.lifted?.frame = from }
+            if self.liftedFrom == nil { self.lifted?.alpha = 0 }
             guard !reduce else { return }
             self.items.alpha = 0
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)
@@ -398,8 +426,16 @@ final class HoldMenuView: UIView {
         }
         // The row is back under the card as it settles and fades onto it.
         hiddenRow?.alpha = 1
+        let serverCard = liftedFrom.flatMap { from in lifted.map { ($0, from) } }
+        if let pair = serverCard { settleServerCard(pair.0, to: pair.1) }
         shrink.addCompletion { [weak self] _ in
-            self?.removeFromSuperview()
+            guard serverCard != nil else {
+                self?.removeFromSuperview()
+                if let action { DispatchQueue.main.async(execute: action) }
+                return
+            }
+            // The card settles a little longer than the menu takes to go.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.removeFromSuperview() }
             if let action { DispatchQueue.main.async(execute: action) }
         }
         animators = [shrink]
