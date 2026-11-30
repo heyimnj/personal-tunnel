@@ -167,7 +167,8 @@ final class ConfigBuilderTests: XCTestCase {
         options.blockEncryptedDNS = false
         let open = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         XCTAssertEqual(open.at("route", "rules")?[3]?["ip_is_private"], true)
-        XCTAssertEqual(open.at("dns", "rules")?.arrayValue?.count, 4)
+        // The ad rules' three and the Russian names' two (no IPv6 answers, then Yandex's resolver: 3.7 beta 5).
+        XCTAssertEqual(open.at("dns", "rules")?.arrayValue?.count, 5)
         XCTAssertFalse(open.serialized(pretty: false).contains("pt-doh"))
         // Every bundled file the levels name exists in the extension's Rules folder.
         let rulesFolder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../PacketTunnel/Rules").standardized

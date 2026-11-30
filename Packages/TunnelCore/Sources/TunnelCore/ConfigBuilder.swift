@@ -397,6 +397,7 @@ public enum ConfigBuilder {
             let outbound: JSONValue = group.target == .proxy ? .string(selectorTag) : "direct"
             if !group.domains.isEmpty {
                 routeRules.append(["domain_suffix": JSONValue(group.domains), "outbound": outbound])
+                if group.target == .direct { dnsRules.append(Self.withoutIPv6(["domain_suffix": JSONValue(group.domains)])) }
                 dnsRules.append(["domain_suffix": JSONValue(group.domains), "server": group.target == .proxy ? "dns-remote" : "dns-direct"])
             }
             if !group.networks.isEmpty {
@@ -411,6 +412,7 @@ public enum ConfigBuilder {
             routeRules.append(["rule_set": JSONValue(RuleSet.russia), "outbound": "direct"])
             // Names that leave the tunnel are resolved outside it as well: 3.3 (PT-09)
             // by Yandex over DNS over HTTPS, only for these names.
+            dnsRules.append(Self.withoutIPv6(["rule_set": ["pt-ru-domains", "pt-ru-inside"]]))
             dnsRules.append(["rule_set": ["pt-ru-domains", "pt-ru-inside"], "server": .string(DirectResolvers.russianTag)])
         }
         if options.blockQUIC {
@@ -544,6 +546,20 @@ public enum ConfigBuilder {
             hash = hash &* 0x0000_0100_0000_01B3
         }
         return String(hash, radix: 16)
+    }
+
+    /// 3.7 beta 5 (the owner's friend: Yandex Maps did not load): a name that leaves
+    /// past the VPN gets no IPv6 address from the tunnel's DNS — an empty answer to
+    /// AAAA and HTTPS (its `ipv6hint`). Maps dialled its server over IPv6, the core
+    /// sent that past the VPN into a network with no IPv6 («no route to host»), and
+    /// the app, whose connection the tunnel had already accepted, never fell back to
+    /// IPv4. Through the VPN nothing changes.
+    static func withoutIPv6(_ match: [String: JSONValue]) -> JSONValue {
+        var rule = match
+        rule["query_type"] = ["AAAA", "HTTPS"]
+        rule["action"] = "predefined"
+        rule["rcode"] = "NOERROR"
+        return .object(rule)
     }
 
     /// Every server address of the subscriptions, without repeats (3.1.2).

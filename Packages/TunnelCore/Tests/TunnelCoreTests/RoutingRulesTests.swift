@@ -77,9 +77,18 @@ final class RoutingRulesTests: XCTestCase {
         let dns = config.at("dns", "rules")?.arrayValue ?? []
         let remote = try XCTUnwrap(dns.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
         XCTAssertEqual(dns[remote]["server"], "dns-remote")
-        XCTAssertEqual(dns.first { $0["domain_suffix"] == ["example.com"] }?["server"], "dns-direct")
+        XCTAssertNotNil(dns.first { $0["domain_suffix"] == ["example.com"] && $0["server"] == "dns-direct" })
         let russianDNS = try XCTUnwrap(dns.firstIndex { $0["server"] == .string(DirectResolvers.russianTag) })
         XCTAssertLessThan(remote, russianDNS)
+
+        // Past the VPN, no IPv6 answers (a network without IPv6 failed them); through it, untouched.
+        let noIPv6 = try XCTUnwrap(dns.firstIndex { $0["domain_suffix"] == ["example.com"] && $0["action"] == "predefined" })
+        XCTAssertEqual(dns[noIPv6]["query_type"], ["AAAA", "HTTPS"])
+        XCTAssertLessThan(noIPv6, try XCTUnwrap(dns.firstIndex { $0["domain_suffix"] == ["example.com"] && $0["server"] == "dns-direct" }))
+        XCTAssertNil(dns.first { $0["domain_suffix"] == ["ozon.ru"] && $0["action"] == "predefined" })
+        let russian = try XCTUnwrap(dns.firstIndex { $0["rule_set"]?.stringList == ["pt-ru-domains", "pt-ru-inside"] && $0["action"] == "predefined" })
+        XCTAssertLessThan(russian, russianDNS)
+        XCTAssertLessThan(remote, russian)
 
         let plain = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
         XCTAssertFalse((plain.at("route", "rules")?.arrayValue ?? []).contains { $0["domain_suffix"] != nil })
