@@ -2,7 +2,7 @@ import TunnelCore
 import UIKit
 
 /// 3.7 beta 6 (the owner: its own item beside «Подключение» and «Правила»):
-/// «Фрагментация без VPN» — zapret's way. The chosen sites go past the VPN, and the
+/// «Фрагментация мимо VPN» — zapret's way. The chosen sites go past the VPN, and the
 /// start of their TLS connection is split, so a filter that reads the site's name
 /// from one packet (the slowing of YouTube) does not see it. Shared by both styles.
 final class DirectFragmentViewController: FormViewController {
@@ -12,7 +12,7 @@ final class DirectFragmentViewController: FormViewController {
         ("Discord", ["discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media", "discordcdn.com"]),
     ]
 
-    init() { super.init(title: L("Фрагментация без VPN")) }
+    init() { super.init(title: L("Фрагментация мимо VPN")) }
 
     private func changed() {
         App.shared.networkSettingsChanged()
@@ -32,7 +32,7 @@ final class DirectFragmentViewController: FormViewController {
         sites.append(.button(title: L("Добавить сайты"), destructive: false) { [weak self] in self?.askDomains() })
         return [
             FormSection(footer: L("Выбранные сайты идут мимо VPN, а начало их TLS-соединения делится на части, чтобы провайдер не узнал сайт по имени и не замедлил его. Так работает zapret. Сайт видит ваш настоящий IP, скорость — вашего интернета, трафик VPN не тратится."), [
-                .toggle(title: L("Фрагментация без VPN"), get: { Prefs.directFragmentOn }, set: { [weak self] in Prefs.directFragmentOn = $0; self?.changed() }),
+                .toggle(title: L("Фрагментация мимо VPN"), get: { Prefs.directFragmentOn }, set: { [weak self] in Prefs.directFragmentOn = $0; self?.changed() }),
                 .picker(title: L("Способ"), options: [(DirectFragment.Mode.records.rawValue, L("Записи TLS")), (DirectFragment.Mode.packets.rawValue, L("Пакеты"))],
                         get: { Prefs.directFragmentMode.rawValue }, set: { [weak self] in Prefs.directFragmentMode = DirectFragment.Mode(rawValue: $0) ?? .records; self?.changed() }),
                 .note(L("«Записи TLS» почти ничего не стоит. «Пакеты» сильнее, но соединение устанавливается медленнее. Не помогает один способ — попробуйте другой.")),

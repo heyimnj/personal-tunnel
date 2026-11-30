@@ -299,7 +299,7 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 }
 
-/// 3.7 beta 6 (the owner): «Фрагментация без VPN», as zapret does it — the chosen
+/// 3.7 beta 6 (the owner): «Фрагментация мимо VPN», as zapret does it — the chosen
 /// sites go past the VPN with their TLS ClientHello split, so a filter that reads
 /// the site's name from one packet misses it. Empty: off.
 public struct DirectFragment: Codable, Equatable, Sendable {

@@ -896,7 +896,7 @@
 "Убрать «%@»?" = "Remove «%@»?";
 "Удалить правило" = "Delete the rule";
 "Удалить правило «%@»?" = "Delete the rule «%@»?";
-"Фрагментация без VPN" = "Fragmentation without VPN";
+"Фрагментация мимо VPN" = "Fragmentation past the VPN";
 "Яндекс Карты" = "Yandex Maps";
 "выбранные подписки" = "chosen subscriptions";
 "выбранные серверы" = "chosen servers";

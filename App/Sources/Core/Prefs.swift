@@ -422,7 +422,7 @@ enum Prefs {
         }
     }
 
-    /// 3.7 beta 6: «Фрагментация без VPN» (zapret's way): the sites go past the VPN with
+    /// 3.7 beta 6: «Фрагментация мимо VPN» (zapret's way): the sites go past the VPN with
     /// their TLS split.
     static var directFragmentOn: Bool {
         get { bool("pt.directFragment.on", false) }
