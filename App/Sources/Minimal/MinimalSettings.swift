@@ -37,6 +37,8 @@ final class MinimalSettingsViewController: FormViewController {
             // копии», «Журнал службы», «Конфиденциальность» and «О приложении» together.
             FormSection(security + [
                 .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController(.connection)) },
+                // 3.8 beta 4 (the owner): out of «Подключение», between it and «Правила».
+                .link(symbol: "shield.lefthalf.filled", title: L("Блокировка рекламы")) { [weak self] in self?.push(AdBlockViewController()) },
                 .link(symbol: "arrow.triangle.branch", title: L("Правила")) { [weak self] in self?.push(RulesViewController()) },
             ]),
             FormSection(footer: AboutViewController.version, [
@@ -205,7 +207,6 @@ final class NetworkSettingsViewController: FormViewController {
         let changed = { App.shared.networkSettingsChanged() }
         return [
             FormSection(L("Маршрутизация и DNS"), [
-                .link(symbol: nil, title: L("Блокировка рекламы")) { [weak self] in self?.navigationController?.pushViewController(AdBlockViewController(), animated: true) },
                 .toggle(title: L("Обход российских сайтов"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() }),
                 .note(L("Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN.")),
                 .toggle(title: L("Без QUIC через VPN"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() }),

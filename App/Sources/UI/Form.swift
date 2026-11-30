@@ -384,7 +384,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         case let .swipe(title, detail, delete, action):
             cell.backgroundColor = .clear
             cell.separatorInset = UIEdgeInsets(top: 0, left: 10_000, bottom: 0, right: 0)
-            let row = SwipeDeleteRow(title: title, detail: detail, action: action)
+            let row = FormSwipeRow(title: title, detail: detail, action: action)
             row.onDelete = { [weak self, weak cell] in
                 guard let self else { return }
                 delete()
@@ -392,7 +392,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
             cell.contentView.addSubview(row)
             row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 3, left: 0, bottom: 3, right: 0))
-            row.heightAnchor.constraint(equalToConstant: SwipeDeleteRow.height).isActive = true
+            row.heightAnchor.constraint(equalToConstant: FormSwipeRow.height).isActive = true
             return cell
         case let .custom(height, make):
             let view = make()
@@ -717,46 +717,34 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
     }
 }
 
-/// 3.8 beta 2 (the owner: 3.7.1's swipe was jerky, crooked, and a long swipe did not
-/// delete): a list row as its own card over a red plate. The card follows the finger
-/// one to one (a transform, nothing laid out); let go past half the row, or with a
-/// quick flick, and it flies off and the row is deleted; a short swipe leaves the
-/// bin showing — a tap on it deletes, a tap on the card closes.
-final class SwipeDeleteRow: UIView, UIGestureRecognizerDelegate {
+/// 3.8 beta 4 (the owner: «the same as the servers' swipe, smooth, and deleted with one
+/// swipe»): the servers' own swipe (`SwipeRow`: the card slides, the red plate opens
+/// beside it after a gap) with a long swipe that deletes (`fullSwipe`). The card does
+/// not shrink under the finger (`pressScale` 1, as the servers' cards): in 3.7.1 and
+/// beta 2 the press's scale and the swipe's move fought over the card's transform —
+/// the jerks and the red edge round the card.
+final class FormSwipeRow: SwipeRow {
     static let height: CGFloat = 54
-    private static let openWidth: CGFloat = 84
     var onDelete: (() -> Void)?
     private let card = TapControl()
-    private let plate = UIControl()
-    private let bin = UIImageView(image: UIImage(systemName: "trash.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
-    private var offset: CGFloat = 0
-    private var start: CGFloat = 0
-    private var armed = false
-    private var deleting = false
 
     init(title: String, detail: String, action: @escaping () -> Void) {
         super.init(frame: .zero)
-        plate.backgroundColor = .systemRed
-        plate.layer.cornerRadius = 14
-        plate.layer.cornerCurve = .continuous
-        plate.alpha = 0
-        bin.tintColor = .white
-        plate.addSubview(bin)
-        plate.addAction(UIAction { [weak self] _ in self?.fly() }, for: .touchUpInside)
-        addSubview(plate)
-        plate.pin(to: self)
+        contentHeight = Self.height
+        tileRadius = 14
+        tileColor = FormViewController.cellColor
         card.backgroundColor = FormViewController.cellColor
         card.layer.cornerRadius = 14
         card.layer.cornerCurve = .continuous
-        card.pressScale = 0.98
+        card.pressScale = 1
         card.onTap = { [weak self] in
             guard let self else { return }
-            if self.offset != 0 { self.settle(to: 0, velocity: 0); return }
+            if self.isOpen { self.close(animated: true); return }
             Haptics.tap()
             action()
         }
-        addSubview(card)
-        card.pin(to: self)
+        front.addSubview(card)
+        host = card
         let name = UILabel(title, font: Theme.font(17), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         let value = UILabel(detail, font: Theme.font(15), color: .secondaryLabel)
@@ -764,91 +752,13 @@ final class SwipeDeleteRow: UIView, UIGestureRecognizerDelegate {
         let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
         chevron.tintColor = .tertiaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
-        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
-        line.isUserInteractionEnabled = false
-        card.addSubview(line)
-        line.pin(to: card, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
-        pan.delegate = self
-        addGestureRecognizer(pan)
+        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
+        sliding.addSubview(line)
+        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
+        fullSwipe = { [weak self] in self?.onDelete?() }
+        actions = [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.flyAway() }]
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        place()
-    }
-
-    /// The card at the offset; the bin centred in the red it uncovers.
-    private func place() {
-        card.transform = offset == 0 ? .identity : CGAffineTransform(translationX: offset, y: 0)
-        let shown = -offset
-        plate.alpha = shown > 1 ? 1 : 0
-        let size = bin.intrinsicContentSize
-        let room = max(Self.openWidth, shown)
-        bin.frame = CGRect(x: bounds.width - room / 2 - size.width / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-        bin.alpha = min(1, shown / 40)
-    }
-
-    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let pan = gesture as? UIPanGestureRecognizer, !deleting else { return false }
-        let velocity = pan.velocity(in: self)
-        return abs(velocity.x) > abs(velocity.y) * 1.2 && (velocity.x < 0 || offset != 0)
-    }
-
-    private var deleteLine: CGFloat { -bounds.width * 0.5 }
-
-    @objc private func panned(_ pan: UIPanGestureRecognizer) {
-        switch pan.state {
-        case .began:
-            Haptics.prepare()
-            card.layer.removeAllAnimations()
-            start = offset
-        case .changed:
-            var next = start + pan.translation(in: self).x
-            if next > 0 { next = next / 4 } // past the resting place it resists
-            offset = next
-            let past = next < deleteLine
-            if past != armed {
-                armed = past
-                Haptics.soft(0.5)
-            }
-            place()
-        case .ended, .cancelled:
-            let velocity = pan.velocity(in: self).x
-            if pan.state == .ended, offset < deleteLine || (velocity < -1400 && offset < -40) {
-                fly()
-            } else if pan.state == .ended, offset < -Self.openWidth / 2 || velocity < -500 {
-                settle(to: -Self.openWidth, velocity: velocity)
-            } else {
-                settle(to: 0, velocity: velocity)
-            }
-            armed = false
-        default: break
-        }
-    }
-
-    private func settle(to target: CGFloat, velocity: CGFloat) {
-        let distance = target - offset
-        let speed = distance == 0 ? 0 : velocity / distance
-        offset = target
-        UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: speed,
-                       options: [.allowUserInteraction, .beginFromCurrentState]) { self.place() }
-    }
-
-    /// The card leaves to the left, then the list takes the row away.
-    private func fly() {
-        guard !deleting else { return }
-        deleting = true
-        Haptics.tap()
-        offset = -bounds.width - 20
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
-            self.card.transform = CGAffineTransform(translationX: self.offset, y: 0)
-            self.bin.center.x = self.bounds.midX
-        } completion: { _ in
-            self.onDelete?()
-        }
-    }
 }

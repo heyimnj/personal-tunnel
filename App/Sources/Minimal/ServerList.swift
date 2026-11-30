@@ -294,6 +294,12 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         didSet { plate.tint = tileColor }
     }
     var onOpen: ((SwipeRow) -> Void)?
+    /// 3.8 beta 4 (the owner, for the rules): with this, a long swipe (past half the
+    /// row, or a fast flick past the actions) takes the card off to the left and calls
+    /// it — deleted in one move. Nil (the servers): the swipe stops at the actions.
+    var fullSwipe: (() -> Void)?
+    private var fullArmed = false
+    private var flying = false
     /// Every placement (the swipe offset), on every frame: the list moves the
     /// surface with a card that has none of its own.
     var onSlide: ((CGFloat) -> Void)?
@@ -495,7 +501,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     }
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let pan = gesture as? UIPanGestureRecognizer, !actions.isEmpty else { return false }
+        guard let pan = gesture as? UIPanGestureRecognizer, !actions.isEmpty, !flying else { return false }
         // A swipe from the very edge of the screen belongs to the sheet (it closes
         // it), while that gesture is on.
         if MinimalServersViewController.edgeCloseEnabled, let window {
@@ -524,8 +530,16 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             onOpen?(self)
         case .changed:
             var next = panStart + pan.translation(in: self).x
-            // Past the actions and past the resting place the row resists, softly.
-            if next < -width { next = -width - rubber(-width - next, limit: 90) }
+            // Past the actions and past the resting place the row resists, softly —
+            // unless a long swipe deletes (`fullSwipe`): then it follows the finger.
+            if fullSwipe == nil, next < -width { next = -width - rubber(-width - next, limit: 90) }
+            if fullSwipe != nil {
+                let armed = next < -bounds.width * 0.5
+                if armed != fullArmed {
+                    fullArmed = armed
+                    Haptics.soft(0.55)
+                }
+            }
             if next > 0 { next = rubber(next, limit: 30) }
             // 3.1.9: placed on the display's next frame, at 120 Hz (`FramePacer`).
             pendingOffset = next
@@ -539,12 +553,26 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             }
             pacer.stop()
             let velocity = pan.velocity(in: self).x
+            fullArmed = false
+            if pan.state == .ended, fullSwipe != nil, offset < -bounds.width * 0.5 || (velocity < -1500 && offset < -width) {
+                flyAway(velocity: velocity)
+                return
+            }
             // Where a free flick would come to rest decides, as the system's lists do.
             let projected = offset + velocity * 0.1
             let open = pan.state == .ended && (velocity < -500 || (velocity < 500 && projected < -width / 2))
             set(offset: open ? -width : 0, animated: true, velocity: velocity)
         default: break
         }
+    }
+
+    /// 3.8 beta 4: the card goes off to the left, then `fullSwipe` (the list takes the row away).
+    func flyAway(velocity: CGFloat = 0) {
+        guard !flying, let done = fullSwipe else { return }
+        flying = true
+        Haptics.tap()
+        set(offset: -bounds.width - 12, animated: true, velocity: min(velocity, -600))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { done() }
     }
 
     /// iOS's rubber band: the further past, the less it follows, never beyond `limit`.

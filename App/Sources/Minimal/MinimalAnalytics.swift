@@ -1566,7 +1566,14 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // 3.6.21 (unified look): the ring no larger than it needs to be beside its legend.
         if unified { routeRing.heightAnchor.constraint(lessThanOrEqualToConstant: 120).isActive = true }
         // 3.5.26 (the owner): no note for the routes at all.
-        for item in [small(L("Маршруты за сеанс")), routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
+        // PTLab 2.36 (the owner): an arrow, as on the connections card — the card opens «Куда уходит трафик».
+        var routesHead: UIView = small(L("Маршруты за сеанс"))
+        #if LAB
+        let routesChevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
+        routesChevron.tintColor = .tertiaryLabel
+        routesHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [small(L("Маршруты за сеанс")), UIView(), routesChevron])
+        #endif
+        for item in [routesHead, routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
         // PTLab 2.35 (the owner): «Куда уходит трафик» opens from the routes card, as the
         // open connections open from theirs: every site of the session and its route.
@@ -2646,11 +2653,14 @@ private final class BackdropTicker: NSObject {
 }
 
 /// PTLab 2.35 (the owner): «Куда уходит трафик» — every site of the session, the
-/// largest first: its bytes, a bar against the largest, and on the right where it
-/// went (the server, or «Напрямую»). Opens from «Маршруты за сеанс».
-final class SitesTrafficViewController: UITableViewController {
-    private var items: [(site: String, traffic: SiteTraffic)] = []
+/// largest first. PTLab 2.36 (the owner: «as the first table, a bar for each — not
+/// cards in the style of TCP/UDP»): one card of rows, as 2.33's card was — the site,
+/// where it went and its bytes, a bar against the largest under each.
+final class SitesTrafficViewController: UIViewController {
+    private let scroll = UIScrollView()
+    private let card = AnalyticsCard(insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
     private let empty = UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.body), color: .secondaryLabel, lines: 0)
+    private var shown: [String] = []
 
     static func wrapped() -> UIViewController {
         let navigation = UINavigationController(rootViewController: SitesTrafficViewController())
@@ -2659,7 +2669,7 @@ final class SitesTrafficViewController: UITableViewController {
     }
 
     init() {
-        super.init(style: .plain)
+        super.init(nibName: nil, bundle: nil)
         title = L("Куда уходит трафик")
     }
 
@@ -2671,15 +2681,19 @@ final class SitesTrafficViewController: UITableViewController {
         view.backgroundColor = Theme.background
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        tableView.backgroundColor = .clear
-        tableView.separatorStyle = .none
-        tableView.allowsSelection = false
-        tableView.rowHeight = UITableView.automaticDimension
-        tableView.estimatedRowHeight = 84
-        tableView.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 30, right: 0)
-        tableView.register(SiteTrafficCell.self, forCellReuseIdentifier: "site")
-        tableView.backgroundView = empty
-        empty.textAlignment = .center
+        scroll.alwaysBounceVertical = true
+        view.addSubview(scroll)
+        scroll.pin(to: view)
+        card.stack.spacing = 14
+        card.stack.alignment = .fill
+        scroll.addSubview(card)
+        card.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            card.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12),
+            card.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -30),
+            card.leadingAnchor.constraint(equalTo: scroll.frameLayoutGuide.leadingAnchor, constant: 16),
+            card.trailingAnchor.constraint(equalTo: scroll.frameLayoutGuide.trailingAnchor, constant: -16),
+        ])
         show(App.shared.core.connections.value)
         App.shared.core.connections.observe(self, fireNow: false) { [weak self] connections in self?.show(connections) }
     }
@@ -2693,26 +2707,18 @@ final class SitesTrafficViewController: UITableViewController {
             entry.bytes += traffic.bytes
             bySite[site] = entry
         }
-        let next = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60).map { (site: $0.key, traffic: $0.value) }
-        empty.isHidden = !next.isEmpty
-        let same = next.map(\.site) == items.map(\.site)
-        items = next
-        if same {
-            for cell in tableView.visibleCells {
-                guard let cell = cell as? SiteTrafficCell, let row = tableView.indexPath(for: cell)?.row, items.indices.contains(row) else { continue }
-                cell.show(items[row], largest: items.first?.traffic.bytes ?? 1)
-            }
-        } else {
-            tableView.reloadData()
+        let items = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60)
+        let names = items.map(\.key)
+        if names != shown {
+            shown = names
+            for row in card.stack.arrangedSubviews { row.removeFromSuperview() }
+            if items.isEmpty { card.stack.addArrangedSubview(empty) }
+            for _ in items { card.stack.addArrangedSubview(SiteTrafficRow()) }
         }
-    }
-
-    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { items.count }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "site", for: indexPath)
-        (cell as? SiteTrafficCell)?.show(items[indexPath.row], largest: items.first?.traffic.bytes ?? 1)
-        return cell
+        let largest = max(items.first?.value.bytes ?? 1, 1)
+        for (row, item) in zip(card.stack.arrangedSubviews.compactMap { $0 as? SiteTrafficRow }, items) {
+            row.show(site: item.key, traffic: item.value, largest: largest)
+        }
     }
 
     /// The route by its name: «Напрямую», DNS, or the server as the list shows it.
@@ -2721,60 +2727,45 @@ final class SitesTrafficViewController: UITableViewController {
         case CoreConnections.direct: return L("Напрямую")
         case CoreConnections.dns: return "DNS"
         case CoreConnections.probes: return L("Проверки серверов")
-        default:
-            let library = App.shared.library
-            if let subscription = library.activeSubscription, let node = subscription.node(route) {
-                return App.shared.store.label(of: node, in: subscription).text
-            }
-            return route
+        default: return App.shared.serverTitle(route)
         }
     }
 }
 
-/// One site: its name and route on the first line, the bytes and a bar below.
-private final class SiteTrafficCell: UITableViewCell {
-    private let site = UILabel(font: Theme.font(.callout, .medium))
+/// One site: its name, where it went (small, on the right) and its bytes; a bar under.
+private final class SiteTrafficRow: UIStackView {
+    private let site = UILabel(font: Theme.font(.subheadline, .medium))
     private let route = UILabel(font: Theme.font(.caption1, .semibold))
-    private let routePill = UIView()
-    private let bytes = UILabel(font: Theme.digits(Theme.font(.caption1).pointSize, .regular), color: .secondaryLabel)
+    private let bytes = UILabel(font: Theme.digits(13, .regular), color: .secondaryLabel)
     private let bar = UIProgressView(progressViewStyle: .bar)
 
-    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
-        super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .clear
-        let card = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
-        card.stack.spacing = 8
+    init() {
+        super.init(frame: .zero)
+        axis = .vertical
+        spacing = 5
         site.lineBreakMode = .byTruncatingMiddle
-        routePill.layer.cornerRadius = 9
-        routePill.layer.cornerCurve = .continuous
-        routePill.addSubview(route)
-        route.pin(to: routePill, insets: UIEdgeInsets(top: 2, left: 8, bottom: 2, right: 8))
-        routePill.setContentHuggingPriority(.required, for: .horizontal)
-        routePill.setContentCompressionResistancePriority(.required, for: .horizontal)
-        route.setContentCompressionResistancePriority(.required, for: .horizontal)
+        for label in [route, bytes] {
+            label.setContentHuggingPriority(.required, for: .horizontal)
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+        }
         bar.trackTintColor = UIColor.label.withAlphaComponent(0.08)
         bar.layer.cornerRadius = 2
         bar.clipsToBounds = true
         bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
-        card.stack.addArrangedSubview(UIStackView(.horizontal, spacing: 10, alignment: .center, [site, UIView(), routePill]))
-        card.stack.addArrangedSubview(bar)
-        card.stack.addArrangedSubview(bytes)
-        contentView.addSubview(card)
-        card.pin(to: contentView, insets: UIEdgeInsets(top: 6, left: 20, bottom: 6, right: 20))
+        addArrangedSubview(UIStackView(.horizontal, spacing: 10, alignment: .firstBaseline, [site, UIView(), route, bytes]))
+        addArrangedSubview(bar)
     }
 
     @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
+    required init(coder _: NSCoder) { fatalError() }
 
-    func show(_ item: (site: String, traffic: SiteTraffic), largest: Int64) {
-        site.showText(item.site)
-        route.showText(SitesTrafficViewController.routeTitle(item.traffic.route))
-        let direct = item.traffic.route == CoreConnections.direct
-        let tint: UIColor = direct ? .secondaryLabel : Theme.accent
-        route.textColor = tint
-        routePill.backgroundColor = tint.withAlphaComponent(0.12)
+    func show(site name: String, traffic: SiteTraffic, largest: Int64) {
+        site.showText(name)
+        route.showText(SitesTrafficViewController.routeTitle(traffic.route))
+        let direct = traffic.route == CoreConnections.direct
+        route.textColor = direct ? .secondaryLabel : Theme.accent
         bar.progressTintColor = direct ? .systemGray : Theme.accent
-        bar.setProgress(Float(Double(item.traffic.bytes) / Double(max(largest, 1))), animated: false)
-        bytes.showText(Format.bytes(item.traffic.bytes))
+        bar.setProgress(Float(Double(traffic.bytes) / Double(largest)), animated: false)
+        bytes.showText(Format.bytes(traffic.bytes))
     }
 }
