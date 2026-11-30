@@ -21,7 +21,7 @@ public enum SettingsBackup {
     /// The settings worth keeping, out of everything the app stores.
     public static func settings(from all: [String: Any]) -> [String: Any] {
         all.filter { key, _ in
-            prefixes.contains { key.hasPrefix($0) } && !excluded.contains(key) && !key.hasPrefix("pt.lab.") && !key.hasPrefix("pt.diagnostic") && !key.hasPrefix("pt.directFragment.")
+            prefixes.contains { key.hasPrefix($0) } && !excluded.contains(key) && !key.hasPrefix("pt.lab.") && !key.hasPrefix("pt.diagnostic") && !key.hasPrefix("pt.directFragment.") && !key.hasPrefix("pt.warp.")
         }
     }
 

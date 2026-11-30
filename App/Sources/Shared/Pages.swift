@@ -23,6 +23,12 @@ final class DiagnosticsViewController: UIViewController {
     private var uploadResult = L("Не проверено")
     private var measuring = false
     private var speedTest: SpeedTest?
+    /// 3.8 beta 6: the leak check, as on the Modern page.
+    private let leaks = UILabel(font: Theme.font(20, .semibold), lines: 0)
+    private let leaksDetail = UILabel(font: Theme.font(14), color: .secondaryLabel, lines: 0)
+    private var dnsLeakResult = L("Не проверено")
+    private var ipv6LeakResult = L("Не проверено")
+    private var leakChecking = false
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
@@ -57,6 +63,9 @@ final class DiagnosticsViewController: UIViewController {
             speed, speedDetail,
             action(L("Измерить скорость"), #selector(measureSpeed)),
             note(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host)),
+            leaks, leaksDetail,
+            action(L("Проверить утечки"), #selector(checkLeaks)),
+            note(L("Проверка обращается к bash.ws (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос.")),
             // 3.5.25 (the owner): no «Открыть журнал службы» — the log opens this page,
             // and the two led into each other without end.
             action(L("Скопировать отчёт"), #selector(copyReport)),
@@ -67,6 +76,7 @@ final class DiagnosticsViewController: UIViewController {
         stack.setCustomSpacing(4, after: proxy)
         stack.setCustomSpacing(4, after: internet)
         stack.setCustomSpacing(4, after: speed)
+        stack.setCustomSpacing(4, after: leaks)
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -86,6 +96,8 @@ final class DiagnosticsViewController: UIViewController {
         internetDetail.text = internetResult
         speed.text = L("Скорость")
         speedDetail.text = Lf("Загрузка: %@", downloadResult) + "\n" + Lf("Отдача: %@", uploadResult)
+        leaks.text = L("Утечки")
+        leaksDetail.text = Lf("Утечка DNS: %@", dnsLeakResult) + "\n" + Lf("IPv6: %@", ipv6LeakResult)
         // The extension's last memory sample: kept in the group even when the log is not.
         if let sample = MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)) {
             let time = DateFormatter.localizedString(from: sample.date, dateStyle: .short, timeStyle: .medium)
@@ -168,6 +180,37 @@ final class DiagnosticsViewController: UIViewController {
         }
     }
 
+    @objc private func checkLeaks() {
+        guard !leakChecking else { return }
+        leakChecking = true
+        dnsLeakResult = L("Проверяется…")
+        ipv6LeakResult = L("Проверяется…")
+        show()
+        Task { @MainActor in
+            var vpnCountry = ""
+            do {
+                let report = try await LeakTest.dns()
+                vpnCountry = report.addresses.first?.country ?? ""
+                let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
+                self.dnsLeakResult = report.leaking == true ? Lf("Возможна утечка: %@", summary) : Lf("Утечки нет: %@", summary)
+            } catch {
+                self.dnsLeakResult = Lf("Не отвечает: %@", error.localizedDescription)
+            }
+            self.show()
+            let ipv6 = await LeakTest.ipv6()
+            if let address = ipv6.address {
+                let place = [ipv6.network, ipv6.country].filter { !$0.isEmpty }.joined(separator: ", ")
+                self.ipv6LeakResult = !vpnCountry.isEmpty && vpnCountry == ipv6.country
+                    ? L("через VPN") + " · " + (place.isEmpty ? address : place)
+                    : Lf("IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него", address, place.isEmpty ? "?" : place)
+            } else {
+                self.ipv6LeakResult = L("IPv6 до сайтов не доходит — утекать нечему")
+            }
+            self.leakChecking = false
+            self.show()
+        }
+    }
+
     @objc private func openLog() {
         navigationController?.pushViewController(ServiceLogViewController(), animated: true)
     }
@@ -177,6 +220,7 @@ final class DiagnosticsViewController: UIViewController {
         let report = [
             "\(TunnelController.appName) \(AboutViewController.version)", tunnel.text ?? "", Lf("Прокси: %@", "\(proxyResult)"), Lf("Интернет: %@", "\(internetResult)"),
             Lf("Загрузка: %@", downloadResult), Lf("Отдача: %@", uploadResult),
+            Lf("Утечка DNS: %@", dnsLeakResult), Lf("IPv6: %@", ipv6LeakResult),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore, memory.text ?? "",
         ].joined(separator: "\n")

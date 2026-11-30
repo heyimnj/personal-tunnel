@@ -17,6 +17,8 @@ final class ModernDiagnosticsViewController: UIViewController {
         case failed(String)
         /// The speed test's figure while it runs.
         case running(String)
+        /// 3.8 beta 6: answered, but something to look at (a possible leak).
+        case warning(figure: String, caption: String)
     }
 
     private let scroll = UIScrollView()
@@ -38,6 +40,12 @@ final class ModernDiagnosticsViewController: UIViewController {
     private var speedTest: SpeedTest?
     private let speedBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let speedButton = UIButton(type: .system)
+    /// 3.8 beta 6 (the owner): «Утечки» — DNS and IPv6, on their own button.
+    private var dnsLeak: Probe = .idle
+    private var ipv6Leak: Probe = .idle
+    private var leakChecking = false
+    private let leakBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
+    private let leakButton = UIButton(type: .system)
     private weak var copyButton: UIButton?
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -46,6 +54,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         copyButton?.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
         checkButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
         speedButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
+        leakButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -113,13 +122,27 @@ final class ModernDiagnosticsViewController: UIViewController {
         let speedNote = UILabel(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host),
                                 font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
         speedNote.textAlignment = .center
-        for item in [checkButton, probeNote, speedTitle, speedBody, speedButton, speedNote, copy] as [UIView] { content.addArrangedSubview(item) }
+        // 3.8 beta 6: the leak check — DNS and IPv6 — its button and what it asks.
+        let leakTitle = header(L("Утечки"))
+        leakButton.addTarget(self, action: #selector(checkLeaks), for: .touchUpInside)
+        leakButton.layer.cornerRadius = 25
+        leakButton.layer.borderWidth = 1.5
+        leakButton.layer.borderColor = Theme.accent.cgColor
+        leakButton.heightAnchor.constraint(equalToConstant: 50).isActive = true
+        let leakNote = UILabel(L("Проверка обращается к bash.ws (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос."),
+                               font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
+        leakNote.textAlignment = .center
+        for item in [checkButton, probeNote, speedTitle, speedBody, speedButton, speedNote, leakTitle, leakBody, leakButton, leakNote, copy] as [UIView] { content.addArrangedSubview(item) }
+        content.setCustomSpacing(12, after: leakTitle)
+        content.setCustomSpacing(22, after: leakBody)
+        content.setCustomSpacing(8, after: leakButton)
+        content.setCustomSpacing(18, after: leakNote)
         content.setCustomSpacing(8, after: checkButton)
         content.setCustomSpacing(26, after: probeNote)
         content.setCustomSpacing(12, after: speedTitle)
         content.setCustomSpacing(22, after: speedBody)
         content.setCustomSpacing(8, after: speedButton)
-        content.setCustomSpacing(18, after: speedNote)
+        content.setCustomSpacing(26, after: speedNote)
         content.setCustomSpacing(30, after: copy)
 
         // The warnings, as the Classic page has them. PTLab 2.27 (the owner: they drew
@@ -167,7 +190,13 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     private func show() {
-        for view in body.arrangedSubviews + speedBody.arrangedSubviews { view.removeFromSuperview() }
+        for view in body.arrangedSubviews + speedBody.arrangedSubviews + leakBody.arrangedSubviews { view.removeFromSuperview() }
+        probeStep(dnsLeak, "DNS", into: leakBody)
+        probeStep(ipv6Leak, "IPv6", into: leakBody)
+        leakButton.setTitle(leakChecking ? L("Проверяется…") : L("Проверить утечки"), for: .normal)
+        leakButton.isEnabled = !leakChecking
+        leakButton.titleLabel?.font = Theme.font(.body, .semibold)
+        leakButton.tintColor = Theme.accent
         showSteps()
         probeStep(download, L("Загрузка"), into: speedBody)
         probeStep(upload, L("Отдача"), into: speedBody)
@@ -255,6 +284,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case .idle: step(.idle, title, L("Не проверено"), nil, into: target)
         case .checking: step(.busy, title, L("Проверяется…"), nil, into: target)
         case let .running(figure): step(.busy, title, L("Измеряется…"), figure, into: target)
+        case let .warning(figure, caption): step(.warn, title, caption, figure, into: target)
         case let .passed(figure, caption): step(.ok, title, caption, figure, into: target)
         case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil, into: target)
         }
@@ -356,6 +386,47 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
+    /// 3.8 beta 6: who resolves the names (one network, as the VPN's, is fine), and
+    /// whether IPv6 goes out past the VPN (another country or network than the VPN's).
+    @objc private func checkLeaks() {
+        guard !leakChecking else { return }
+        Haptics.tap()
+        leakChecking = true
+        dnsLeak = .checking
+        ipv6Leak = .checking
+        show()
+        Task { @MainActor in
+            var vpn: DNSLeakReport.Entry?
+            do {
+                let report = try await LeakTest.dns()
+                vpn = report.addresses.first
+                let figure = Format.plural(report.resolvers.count, L("резолвер"), L("резолвера"), L("резолверов"))
+                let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
+                if report.leaking == true {
+                    self.dnsLeak = .warning(figure: figure, caption: Lf("Возможна утечка: %@", summary))
+                } else {
+                    self.dnsLeak = .passed(figure: figure, caption: Lf("Утечки нет: %@", summary))
+                }
+            } catch {
+                self.dnsLeak = .failed(error.localizedDescription)
+            }
+            self.show()
+            let ipv6 = await LeakTest.ipv6()
+            if let address = ipv6.address {
+                let place = [ipv6.network, ipv6.country].filter { !$0.isEmpty }.joined(separator: ", ")
+                let same = vpn.map { !$0.country.isEmpty && $0.country == ipv6.country } ?? false
+                self.ipv6Leak = same
+                    ? .passed(figure: L("через VPN"), caption: place.isEmpty ? address : place)
+                    : .warning(figure: L("проверьте"), caption: Lf("IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него", address, place.isEmpty ? "?" : place))
+            } else {
+                self.ipv6Leak = .passed(figure: L("нет"), caption: L("IPv6 до сайтов не доходит — утекать нечему"))
+            }
+            self.leakChecking = false
+            Haptics.result(true)
+            self.show()
+        }
+    }
+
     private func set(_ direction: SpeedTest.Direction, _ probe: Probe) {
         switch direction {
         case .download: download = probe
@@ -408,6 +479,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case let .passed(figure, caption): return figure + " · " + caption
         case let .failed(reason): return Lf("Не отвечает: %@", reason)
         case let .running(figure): return figure
+        case let .warning(figure, caption): return figure + " · " + caption
         }
     }
 
@@ -418,6 +490,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
             Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)),
             Lf("Загрузка: %@", Self.text(download)), Lf("Отдача: %@", Self.text(upload)),
+            Lf("Утечка DNS: %@", Self.text(dnsLeak)), Lf("IPv6: %@", Self.text(ipv6Leak)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
             MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)).map { $0.line } ?? "",

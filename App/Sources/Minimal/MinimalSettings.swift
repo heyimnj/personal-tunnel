@@ -39,6 +39,8 @@ final class MinimalSettingsViewController: FormViewController {
                 .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController(.connection)) },
                 // 3.8 beta 4 (the owner): out of «Подключение», between it and «Правила».
                 .link(symbol: "shield.lefthalf.filled", title: L("Блокировка рекламы")) { [weak self] in self?.push(AdBlockViewController()) },
+                // 3.8 beta 6 (the owner): under «Блокировка рекламы».
+                .link(symbol: "cloud", title: L("Запасной выход (WARP)")) { [weak self] in self?.push(WarpViewController()) },
                 .link(symbol: "arrow.triangle.branch", title: L("Правила")) { [weak self] in self?.push(RulesViewController()) },
             ]),
             FormSection(footer: AboutViewController.version, [

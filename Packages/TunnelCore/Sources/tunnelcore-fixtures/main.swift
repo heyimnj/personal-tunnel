@@ -164,6 +164,13 @@ try write("rules-and-tls-fragment", try samples.filter { !$0.0.hasPrefix("vless-
                      RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct), RoutingRule("2001:db8::/32", .proxy)]
     options.tlsFragment = .full
 }
+// 3.8 beta 6: WARP as the app imports it, plain and masked (AmneziaWG junk packets).
+do {
+    let account = WarpAccount(privateKey: wgPrivate, peerPublicKey: wgPublic, addressV4: "172.16.0.2", addressV6: "2606:4700:110:8a36::1",
+                              reserved: [1, 2, 3], endpointHost: "162.159.192.1", endpointPort: 2408)
+    try write("warp-plain", [try ShareLink.parse(Warp.link(account, masked: false))])
+    try write("warp-masked", [try ShareLink.parse(Warp.link(account, masked: true))])
+}
 try write("tls-fragment-records", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { $0.tlsFragment = .records }
 // 3.5.17: a WebSocket path with its own query (a relay's token), to a local
 // server — `scripts/e2e-local.sh` runs real traffic through it.
