@@ -10,9 +10,11 @@ enum FormRow {
     /// `menu` gets `refresh`: an item that keeps the menu open calls it, and the marks
     /// of the open menu change in place (the menu itself stays as it is).
     case menu(title: String, value: () -> String, menu: (@escaping () -> Void) -> UIMenu)
-    /// 3.7.1 (the owner: the system swipe was slow): a card of its own with the
-    /// servers' swipe (`SwipeRow`): from the right, its actions.
-    case swipe(title: String, detail: String, actions: [SwipeAction], action: () -> Void)
+    /// 3.7.1 (the owner: the system swipe was slow): a card of its own, swiped from the
+    /// right to delete; 3.8 beta 2 (the owner: 3.7.1's was jerky and needed a tap after
+    /// the swipe): our own light swipe — a long swipe deletes at once. `delete` changes
+    /// the data; the list takes the row away itself.
+    case swipe(title: String, detail: String, delete: () -> Void, action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -106,7 +108,25 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     var sections: [FormSection] = [] {
         didSet {
             (sections, infos) = Self.foldDescriptions(sections)
-            reloadAfterToggle()
+            if !quietly { reloadAfterToggle() }
+        }
+    }
+    private var quietly = false
+
+    /// 3.8 beta 2: the list without one row, the row (or its emptied section) fading
+    /// out in place instead of the whole list being redrawn.
+    func rebuild(removingRowAt path: IndexPath) {
+        let old = sections
+        quietly = true
+        sections = build()
+        quietly = false
+        let new = sections
+        if new.count == old.count, path.section < new.count, new[path.section].rows.count == old[path.section].rows.count - 1 {
+            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: .fade) }
+        } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
+            tableView.performBatchUpdates { tableView.deleteSections(IndexSet(integer: path.section), with: .fade) }
+        } else {
+            tableView.reloadData()
         }
     }
     /// 3.5.27 (the owner): a switch whose setting redraws the list (AMOLED, the
@@ -130,38 +150,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
     /// tap on the setting (not on its switch or its menu) shows it.
     private var infos: [IndexPath: String] = [:]
-    /// 3.7.1: the marks and counts of `fresh` in the open menu `visible`, matched by
-    /// identifier; nothing else changes.
-    static func sync(_ visible: UIMenu, from fresh: UIMenu) {
-        var states: [String: UIMenuElement.State] = [:]
-        var subtitles: [String: String?] = [:]
-        var images: [String: UIImage?] = [:]
-        func collect(_ menu: UIMenu) {
-            for element in menu.children {
-                if let action = element as? UIAction {
-                    states[action.identifier.rawValue] = action.state
-                    images.updateValue(action.image, forKey: action.identifier.rawValue)
-                }
-                if let menu = element as? UIMenu {
-                    subtitles.updateValue(menu.subtitle, forKey: menu.identifier.rawValue)
-                    collect(menu)
-                }
-            }
+    /// The menu with this identifier anywhere in `menu`.
+    static func menu(_ identifier: UIMenu.Identifier, in menu: UIMenu) -> UIMenu? {
+        if menu.identifier == identifier { return menu }
+        for case let child as UIMenu in menu.children {
+            if let found = Self.menu(identifier, in: child) { return found }
         }
-        func apply(_ menu: UIMenu) {
-            for element in menu.children {
-                if let action = element as? UIAction, let state = states[action.identifier.rawValue] {
-                    if action.state != state { action.state = state }
-                    if let image = images[action.identifier.rawValue], action.image != image { action.image = image }
-                }
-                if let menu = element as? UIMenu {
-                    if let subtitle = subtitles[menu.identifier.rawValue], menu.subtitle != subtitle { menu.subtitle = subtitle }
-                    apply(menu)
-                }
-            }
-        }
-        collect(fresh)
-        apply(visible)
+        return nil
     }
 
     private var colorSetter: ((UIColor) -> Void)?
@@ -373,10 +368,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 // did nothing): the open menu keeps its place; only its marks and
                 // counts follow the choice. Before, the whole menu was put in place of
                 // the open subscription.
+                // 3.8 beta 2 (the owner: the marks showed only after the menu closed —
+                // changed in place, the open menu was not redrawn): the open level comes
+                // back rebuilt with the same identifiers, so it stays open and redraws.
                 let fresh = build(refresh)
                 button.contextMenuInteraction?.updateVisibleMenu { visible in
-                    Self.sync(visible, from: fresh)
-                    return visible
+                    visible.replacingChildren((Self.menu(visible.identifier, in: fresh) ?? fresh).children)
                 }
             }
             configure(button)
@@ -384,13 +381,18 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             // Built afresh each time it opens: the marks show what is chosen now.
             button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
             cell.accessoryView = button
-        case let .swipe(title, detail, actions, action):
+        case let .swipe(title, detail, delete, action):
             cell.backgroundColor = .clear
             cell.separatorInset = UIEdgeInsets(top: 0, left: 10_000, bottom: 0, right: 0)
-            let row = FormSwipeRow(title: title, detail: detail, actions: actions, action: action)
+            let row = SwipeDeleteRow(title: title, detail: detail, action: action)
+            row.onDelete = { [weak self, weak cell] in
+                guard let self else { return }
+                delete()
+                if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
+            }
             cell.contentView.addSubview(row)
             row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 3, left: 0, bottom: 3, right: 0))
-            row.heightAnchor.constraint(equalToConstant: FormSwipeRow.height).isActive = true
+            row.heightAnchor.constraint(equalToConstant: SwipeDeleteRow.height).isActive = true
             return cell
         case let .custom(height, make):
             let view = make()
@@ -715,25 +717,46 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
     }
 }
 
-/// 3.7.1 (the owner: the system swipe was slow and did not answer): a list row as
-/// its own card with the servers' swipe (`SwipeRow`, as on the home screen): a tap
-/// opens it, a swipe from the right shows its actions.
-final class FormSwipeRow: SwipeRow {
+/// 3.8 beta 2 (the owner: 3.7.1's swipe was jerky, crooked, and a long swipe did not
+/// delete): a list row as its own card over a red plate. The card follows the finger
+/// one to one (a transform, nothing laid out); let go past half the row, or with a
+/// quick flick, and it flies off and the row is deleted; a short swipe leaves the
+/// bin showing — a tap on it deletes, a tap on the card closes.
+final class SwipeDeleteRow: UIView, UIGestureRecognizerDelegate {
     static let height: CGFloat = 54
+    private static let openWidth: CGFloat = 84
+    var onDelete: (() -> Void)?
     private let card = TapControl()
+    private let plate = UIControl()
+    private let bin = UIImageView(image: UIImage(systemName: "trash.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)))
+    private var offset: CGFloat = 0
+    private var start: CGFloat = 0
+    private var armed = false
+    private var deleting = false
 
-    init(title: String, detail: String, actions: [SwipeAction], action: @escaping () -> Void) {
+    init(title: String, detail: String, action: @escaping () -> Void) {
         super.init(frame: .zero)
-        contentHeight = Self.height
-        tileRadius = 14
-        tileColor = FormViewController.cellColor
+        plate.backgroundColor = .systemRed
+        plate.layer.cornerRadius = 14
+        plate.layer.cornerCurve = .continuous
+        plate.alpha = 0
+        bin.tintColor = .white
+        plate.addSubview(bin)
+        plate.addAction(UIAction { [weak self] _ in self?.fly() }, for: .touchUpInside)
+        addSubview(plate)
+        plate.pin(to: self)
         card.backgroundColor = FormViewController.cellColor
         card.layer.cornerRadius = 14
         card.layer.cornerCurve = .continuous
         card.pressScale = 0.98
-        card.onTap = { Haptics.tap(); action() }
-        front.addSubview(card)
-        host = card
+        card.onTap = { [weak self] in
+            guard let self else { return }
+            if self.offset != 0 { self.settle(to: 0, velocity: 0); return }
+            Haptics.tap()
+            action()
+        }
+        addSubview(card)
+        card.pin(to: self)
         let name = UILabel(title, font: Theme.font(17), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         let value = UILabel(detail, font: Theme.font(15), color: .secondaryLabel)
@@ -741,12 +764,91 @@ final class FormSwipeRow: SwipeRow {
         let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
         chevron.tintColor = .tertiaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
-        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
-        sliding.addSubview(line)
-        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
-        self.actions = actions
+        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
+        line.isUserInteractionEnabled = false
+        card.addSubview(line)
+        line.pin(to: card, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
+        pan.delegate = self
+        addGestureRecognizer(pan)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        place()
+    }
+
+    /// The card at the offset; the bin centred in the red it uncovers.
+    private func place() {
+        card.transform = offset == 0 ? .identity : CGAffineTransform(translationX: offset, y: 0)
+        let shown = -offset
+        plate.alpha = shown > 1 ? 1 : 0
+        let size = bin.intrinsicContentSize
+        let room = max(Self.openWidth, shown)
+        bin.frame = CGRect(x: bounds.width - room / 2 - size.width / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        bin.alpha = min(1, shown / 40)
+    }
+
+    override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let pan = gesture as? UIPanGestureRecognizer, !deleting else { return false }
+        let velocity = pan.velocity(in: self)
+        return abs(velocity.x) > abs(velocity.y) * 1.2 && (velocity.x < 0 || offset != 0)
+    }
+
+    private var deleteLine: CGFloat { -bounds.width * 0.5 }
+
+    @objc private func panned(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began:
+            Haptics.prepare()
+            card.layer.removeAllAnimations()
+            start = offset
+        case .changed:
+            var next = start + pan.translation(in: self).x
+            if next > 0 { next = next / 4 } // past the resting place it resists
+            offset = next
+            let past = next < deleteLine
+            if past != armed {
+                armed = past
+                Haptics.soft(0.5)
+            }
+            place()
+        case .ended, .cancelled:
+            let velocity = pan.velocity(in: self).x
+            if pan.state == .ended, offset < deleteLine || (velocity < -1400 && offset < -40) {
+                fly()
+            } else if pan.state == .ended, offset < -Self.openWidth / 2 || velocity < -500 {
+                settle(to: -Self.openWidth, velocity: velocity)
+            } else {
+                settle(to: 0, velocity: velocity)
+            }
+            armed = false
+        default: break
+        }
+    }
+
+    private func settle(to target: CGFloat, velocity: CGFloat) {
+        let distance = target - offset
+        let speed = distance == 0 ? 0 : velocity / distance
+        offset = target
+        UIView.animate(withDuration: 0.38, delay: 0, usingSpringWithDamping: 0.86, initialSpringVelocity: speed,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) { self.place() }
+    }
+
+    /// The card leaves to the left, then the list takes the row away.
+    private func fly() {
+        guard !deleting else { return }
+        deleting = true
+        Haptics.tap()
+        offset = -bounds.width - 20
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseIn, .beginFromCurrentState]) {
+            self.card.transform = CGAffineTransform(translationX: self.offset, y: 0)
+            self.bin.center.x = self.bounds.midX
+        } completion: { _ in
+            self.onDelete?()
+        }
+    }
 }

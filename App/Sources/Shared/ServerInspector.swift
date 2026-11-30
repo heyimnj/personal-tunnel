@@ -11,7 +11,7 @@ final class ServerInspectorViewController: FormViewController {
     init(node: ServerNode, subscription: Subscription) {
         subscriptionID = subscription.id
         tag = node.id
-        super.init(title: L("Ссылка, QR и JSON"))
+        super.init(title: L("Информация"))
     }
 
     private var current: (Subscription, ServerNode)? {

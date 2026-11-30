@@ -648,8 +648,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             })
         }
         barFinish = work
-        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2); 3.6.25: 0.675 s; 3.6.26: 0.425 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.425 : 0.1), execute: work)
+        // 2.30 (the owner): the full fill stays 0.8 s (was 1.2); 3.6.25: 0.675 s; 3.6.26: 0.425 s;
+        // 3.8 beta 2 / PTLab 2.34: 0.2 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + run + (complete ? 0.2 : 0.1), execute: work)
     }
 
     /// The fill follows the test; it does not jump back when a new one starts.
@@ -721,7 +722,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 items.append(HoldMenuItem(title: L("Проверить выбранные узлы"), symbol: "waveform.path.ecg") { [weak self] in self?.pingSelected() })
             }
             if selectedNodes.count == 1, let only = selectedNodes.first.flatMap(Self.split) {
-                items.append(HoldMenuItem(title: L("Ссылка, QR и JSON"), symbol: "info.circle") { [weak self] in self?.inspect(only.1, in: only.0) })
+                items.append(HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in self?.inspect(only.1, in: only.0) })
             }
         } else {
             items.append(HoldMenuItem(title: L("Закрепить текущий сервер"), symbol: "pin") { [weak self] in self?.pinCurrentServer() })
@@ -1387,7 +1388,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 HoldMenuItem(title: node.link != nil ? L("Скопировать ссылку") : L("Скопировать JSON"), symbol: "doc.on.doc") { [weak self] in
                     self?.copyServer(node)
                 },
-                HoldMenuItem(title: L("Ссылка, QR и JSON"), symbol: "info.circle") { [weak self] in self?.inspect(tag, in: id) },
+                HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in self?.inspect(tag, in: id) },
             ]
             if subscription.isStandalone, subscription.isRemote {
                 items.append(HoldMenuItem(title: L("Обновить"), symbol: "arrow.clockwise") { App.shared.refresh(id) })

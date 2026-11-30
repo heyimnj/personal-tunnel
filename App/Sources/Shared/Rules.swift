@@ -25,8 +25,7 @@ final class RulesViewController: FormViewController {
         let rules = Prefs.ruleGroups
         func rows(_ list: [RuleGroup]) -> [FormRow] {
             list.map { rule in
-                .swipe(title: rule.name, detail: Self.summary(rule),
-                       actions: [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.delete(rule) }]) { [weak self] in self?.open(rule) }
+                .swipe(title: rule.name, detail: Self.summary(rule), delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
             }
         }
         let fresh = rules.filter { $0.target == nil }
@@ -75,16 +74,11 @@ final class RulesViewController: FormViewController {
         present(alert, animated: true)
     }
 
-    /// 3.7 (the owner): a swipe from the right deletes a rule without opening it;
-    /// 3.7.1: the servers' swipe, the list fading to its new rows.
-    private func delete(_ rule: RuleGroup) {
+    /// 3.7 (the owner): a swipe from the right deletes a rule without opening it
+    /// (the list takes its row away itself).
+    private static func delete(_ rule: RuleGroup) {
         Prefs.ruleGroups = Prefs.ruleGroups.filter { $0.id != rule.id }
         App.shared.networkSettingsChanged()
-        // After the card has slid home.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self else { return }
-            UIView.transition(with: self.tableView, duration: 0.22, options: .transitionCrossDissolve) { self.rebuild() }
-        }
     }
 
     private func open(_ rule: RuleGroup) {
@@ -192,7 +186,7 @@ final class RuleEditorViewController: FormViewController {
                             attributes: .keepsMenuPresented,
                             state: keys.contains(key) ? .on : .off) { _ in toggle(subscription: nil, server: key) }
         }
-        let all = UIAction(title: L("Ко всем подключениям"), image: UIImage(systemName: "globe"), state: picked == nil ? .on : .off) { [weak self] _ in
+        let all = UIAction(title: L("Ко всем подключениям"), image: UIImage(systemName: "globe"), identifier: UIAction.Identifier("pt.scope.all"), state: picked == nil ? .on : .off) { [weak self] _ in
             self?.update { $0.scope = .all }
         }
         let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
@@ -200,7 +194,7 @@ final class RuleEditorViewController: FormViewController {
             let whole = UIAction(title: L("Вся подписка"), identifier: UIAction.Identifier("pt.scope.whole.\(subscription.id)"), attributes: .keepsMenuPresented, state: ids.contains(subscription.id) ? .on : .off) { _ in
                 toggle(subscription: subscription.id, server: nil)
             }
-            let servers = UIMenu(title: L("Или отдельные серверы"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
+            let servers = UIMenu(title: L("Или отдельные серверы"), identifier: UIMenu.Identifier("pt.scope.servers.\(subscription.id)"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
             let mark = ids.contains(subscription.id) ? "checkmark.circle.fill" : (chosen > 0 ? "circle.lefthalf.filled" : "circle")
             let menu = UIMenu(title: subscription.name, image: UIImage(systemName: mark), identifier: UIMenu.Identifier("pt.scope.subscription.\(subscription.id)"), children: [whole, servers])
             menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
@@ -208,12 +202,12 @@ final class RuleEditorViewController: FormViewController {
         }
         let own = library.subscriptions.filter { $0.isStandalone }
         var children: [UIMenuElement] = [all]
-        if !groups.isEmpty { children.append(UIMenu(title: L("Подписки"), options: .displayInline, children: groups)) }
+        if !groups.isEmpty { children.append(UIMenu(title: L("Подписки"), identifier: UIMenu.Identifier("pt.scope.subscriptions"), options: .displayInline, children: groups)) }
         if !own.isEmpty {
             let chosen = own.filter { subscription in subscription.nodes.contains { keys.contains(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id)) } }.count
             let menu = UIMenu(title: L("Серверы"), image: UIImage(systemName: "server.rack"), identifier: UIMenu.Identifier("pt.scope.own"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
             menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
-            children.append(UIMenu(options: .displayInline, children: [menu]))
+            children.append(UIMenu(identifier: UIMenu.Identifier("pt.scope.ownGroup"), options: .displayInline, children: [menu]))
         }
         return UIMenu(children: children)
     }

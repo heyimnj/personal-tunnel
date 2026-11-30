@@ -395,7 +395,6 @@
 "Скопировано строк: %@." = "Lines copied: %@.";
 "Память расширения (%@): %@" = "Extension memory (%@): %@";
 "Память расширения: ещё не измерялась" = "Extension memory: not measured yet";
-"Ссылка, QR и JSON" = "Link, QR and JSON";
 "Сервер не найден." = "Server not found.";
 "Протокол" = "Protocol";
 "проверяется…" = "checking…";
@@ -899,3 +898,4 @@
 "Медианная задержка" = "Median delay";
 "%@ %% · %@ из %@" = "%@ %% · %@ of %@";
 "Или отдельные серверы" = "Or single servers";
+"Информация" = "Info";
