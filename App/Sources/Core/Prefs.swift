@@ -370,7 +370,7 @@ enum Prefs {
 
     /// 3.8 beta 1: «Автопереключение сервера». Off in a release before 3.8 (3.7.1 is
     /// built from the same code): `autoSwitchAvailable`.
-    static let autoSwitchAvailable = false
+    static let autoSwitchAvailable = true
     static var autoSwitch: Bool {
         get { autoSwitchAvailable && bool("pt.autoSwitch", false) }
         set { defaults.set(newValue, forKey: "pt.autoSwitch") }
