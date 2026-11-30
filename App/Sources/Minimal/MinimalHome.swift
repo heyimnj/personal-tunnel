@@ -272,9 +272,15 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// The page follows a pull handed over by the analytics list.
     private var pullingPage = false
 
+    /// PTLab 2.38: a pull from the analytics list while the page already springs home
+    /// is left alone (it used to put the page back where the pull began).
+    private var pullIgnored = false
+
     private func pullPage(_ pull: CGFloat) {
         let height = pager.bounds.height
         guard height > 0 else { return }
+        if Self.keepsWayHome, !pullingPage, pull > 0, pageSpring.isRunning, pageSpring.target < 1 { pullIgnored = true }
+        if pullIgnored { return }
         stopPageAnimator()
         if pageSpring.isRunning {
             pageSpring.stop()
@@ -299,6 +305,10 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     }
 
     private func releasePage(_ velocity: CGFloat) {
+        if pullIgnored {
+            pullIgnored = false
+            return
+        }
         let height = pager.bounds.height
         guard pullingPage, height > 0 else { return }
         pullingPage = false
@@ -596,8 +606,35 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analytics.setVisible(visible)
     }
 
+    /// PTLab 2.38 (the owner's recording: a second swipe down while the page was already
+    /// on its way home dragged its last stretch with the finger in a frame — a jolt):
+    /// a swipe the way the page already goes leaves the spring to finish (a little
+    /// faster for it); only a swipe back the other way catches the page, where it shows.
+    #if LAB
+    static let keepsWayHome = true
+    #else
+    static let keepsWayHome = false
+    #endif
+
+    /// The page is springing home and this swipe goes home too.
+    private func swipeFollowsWayHome(_ pan: UIPanGestureRecognizer) -> Bool {
+        guard Self.keepsWayHome, pageSpring.isRunning, pageSpring.target < 1 else { return false }
+        return pan.velocity(in: pager).y > 0
+    }
+
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         guard scrollView === pager else { return }
+        if swipeFollowsWayHome(pager.panGestureRecognizer) {
+            // Not taken: the drag is cancelled, the spring goes on with its speed.
+            pager.panGestureRecognizer.isEnabled = false
+            pager.panGestureRecognizer.isEnabled = true
+            pageSpring.run(from: pager.contentOffset.y, to: 0, velocity: min(pageSpring.velocity, -1200), feel: .page) { [weak self] in
+                guard let self else { return }
+                self.animatingPage = false
+                self.settled()
+            }
+            return
+        }
         // Caught mid-way: the page is where it shows; the finger takes it from there.
         stopPageAnimator()
         if pageSpring.isRunning {
