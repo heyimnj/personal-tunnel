@@ -153,6 +153,17 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
     /// tap on the setting (not on its switch or its menu) shows it.
     private var infos: [IndexPath: String] = [:]
+    /// 3.8 beta 6 (the owner): the scroll bar does not flash as a page opens (the
+    /// table's own flash on appearing); it shows only once the page is scrolled.
+    override func viewWillAppear(_ animated: Bool) {
+        tableView.showsVerticalScrollIndicator = false
+        super.viewWillAppear(animated)
+    }
+
+    override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        if !scrollView.showsVerticalScrollIndicator { scrollView.showsVerticalScrollIndicator = true }
+    }
+
     /// The menu with this identifier anywhere in `menu`.
     static func menu(_ identifier: UIMenu.Identifier, in menu: UIMenu) -> UIMenu? {
         if menu.identifier == identifier { return menu }
