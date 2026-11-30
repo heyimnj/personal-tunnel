@@ -491,6 +491,26 @@ final class CoreClient {
                 // kill switch's way out are not the device's connections; their bytes
                 // count in the session's routes under their own names (3.5.20).
                 if item.outboundType == "dns" || item.inbound == ProbeExit.inboundTag { continue }
+                // 3.8.3 (the owner: «Без разбивки» with the app open the whole time): a
+                // connection the core had no way out for when it opened was left out,
+                // and its bytes with it until it closed. Once it has one, what it moved
+                // so far counts.
+                if events != nil, item.closedAt == 0, routeOf[item.id_] == nil {
+                    let route = Self.route(of: item)
+                    if !route.isEmpty {
+                        let id = item.id_
+                        let total = item.uplinkTotal + item.downlinkTotal
+                        let delta = total - counted[id, default: 0]
+                        let site = self.site(of: item)
+                        if delta > 0 {
+                            counted[id] = total
+                            sessionRoutes[route, default: 0] += delta
+                            if !site.isEmpty { addSite(site, delta, route) }
+                        }
+                        routeOf[id] = route
+                        siteOf[id] = site
+                    }
+                }
                 if item.closedAt == 0 {
                     let udp = item.network == "udp"
                     if udp { result.udp += 1 } else { result.tcp += 1 }

@@ -377,17 +377,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             weak var weakButton = button
             func refresh() {
                 guard let button = weakButton else { return }
-                // 3.8 beta 6 (the owner: an item still twitched on every tick): the
-                // button is the menu's anchor — its value changing width moved the open
-                // menu. It is left as it is while the menu is open, and redrawn as it closes.
+                // 3.8.3 (the owner: a jerk choosing one server): the menu closes into the
+                // button; it showed the old value as it landed, then jumped to the new
+                // one. Now the value changes at the choice, so the menu lands on it.
                 button.needsRedraw = true
-                // 3.8.1 (the owner: «as it was — tap, and the menu goes»): the menu closes
-                // on a choice; its value is redrawn as it closes — or now, if it has
-                // closed already (UIKit may run the choice after the menu is gone).
-                if !button.isMenuOpen { button.onMenuEnd?() }
-                // 3.8.2 (the owner: «1 server» showed a second or two late): not left to
-                // the menu's own closing alone — redrawn as soon as the menu is gone.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak button] in button?.onMenuEnd?() }
+                button.onMenuEnd?()
             }
             configure(button)
             button.onMenuEnd = { [weak button] in

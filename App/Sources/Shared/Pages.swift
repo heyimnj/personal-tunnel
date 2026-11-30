@@ -194,7 +194,8 @@ final class DiagnosticsViewController: UIViewController {
                 let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
                 // 3.8.1: as in the Minimal style (`DNSLeakReport.leaks`).
                 let leaks = report.leaks
-                self.dnsLeakResult = !leaks.isEmpty ? Lf("Возможна утечка: имена узнаёт %@ — не через VPN", DNSLeakReport.summary(leaks)) : Lf("Утечки нет: имена узнаёт %@ через VPN", summary)
+                let count = Format.plural(report.resolvers.count, L("сервер DNS"), L("сервера DNS"), L("серверов DNS"))
+                self.dnsLeakResult = !leaks.isEmpty ? Lf("Адреса сайтов узнаёт %@ (%@) — не через VPN: возможна утечка", count, DNSLeakReport.summary(leaks)) : Lf("Адреса сайтов узнаёт %@ (%@) через VPN — так и должно быть", count, summary)
             } catch {
                 self.dnsLeakResult = Lf("Не отвечает: %@", error.localizedDescription)
             }

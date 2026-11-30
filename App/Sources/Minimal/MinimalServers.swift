@@ -1187,7 +1187,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     private var rowModels: [String: RowModel] = [:]
-    private static let nameFont = Theme.font(17, .medium)
+    private static let nameFont = Theme.font(16, .medium)
 
     private func model(_ node: ServerNode, _ subscription: Subscription) -> RowModel {
         let key = LatencyService.key(subscription.id, node.id)

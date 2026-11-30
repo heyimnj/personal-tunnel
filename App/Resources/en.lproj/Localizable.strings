@@ -944,3 +944,5 @@
 "запросы адресов сайтов" = "looking up the sites' addresses";
 "пинг и проверки приложения" = "the app's pings and checks";
 "пока приложение было закрыто" = "while the app was closed";
+"Адреса сайтов узнаёт %@ (%@) — не через VPN: возможна утечка" = "Site addresses are looked up by %@ (%@), not through the VPN: a possible leak";
+"Адреса сайтов узнаёт %@ (%@) через VPN — так и должно быть" = "Site addresses are looked up by %@ (%@) through the VPN, as they should be";

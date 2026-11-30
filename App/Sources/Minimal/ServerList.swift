@@ -610,7 +610,7 @@ final class ServerRowView: SwipeRow {
     let flag = UILabel(font: .systemFont(ofSize: 22))
     /// 3.6.7 (the owner): a server whose country is unknown (was the globe); a dashed pin since 3.6.10.
     let globe = UIImageView(image: MinimalIcons.unplaced(26))
-    let name = UILabel(font: Theme.font(17, .medium))
+    let name = UILabel(font: Theme.font(16, .medium))
     let badges = BadgeRow()
     let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
     let ping = UILabel(font: Theme.font(13), color: .secondaryLabel)
@@ -689,16 +689,17 @@ final class ServerRowView: SwipeRow {
         let fit = pingButton.widthAnchor.constraint(equalToConstant: 0)
         fit.priority = .defaultLow
         fit.isActive = true
-        // Room for «1234 ms» (so the name does not change width with each figure), more for a longer word.
-        let reserve = ceil(("0000 ms" as NSString).size(withAttributes: [.font: ping.font as Any]).width) + 16
+        // 3.8.3 (the owner: names still cut short): the room is the figure itself (no
+        // reserve for «1234 ms»), 8 pt from the name.
         let pingSpace = UIView()
         pingSpace.isUserInteractionEnabled = false
-        let steady = pingSpace.widthAnchor.constraint(equalToConstant: reserve)
-        steady.priority = .defaultHigh
+        let snug = pingSpace.widthAnchor.constraint(equalTo: latency.widthAnchor, constant: 16)
+        snug.priority = .defaultHigh
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
         let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace])
+        row.setCustomSpacing(8, after: text)
         text.isUserInteractionEnabled = false
         leading.isUserInteractionEnabled = false
         sliding.addSubview(row)
@@ -708,7 +709,7 @@ final class ServerRowView: SwipeRow {
         // 3.8.1 crashed opening the servers: the figure and its room were tied before
         // they were in one view (no common ancestor). Tied once both are in the row.
         NSLayoutConstraint.activate([
-            steady, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16),
+            snug, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16),
             pingSpace.heightAnchor.constraint(equalTo: row.heightAnchor),
             pingButton.topAnchor.constraint(equalTo: row.topAnchor), pingButton.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             pingButton.trailingAnchor.constraint(equalTo: row.trailingAnchor),

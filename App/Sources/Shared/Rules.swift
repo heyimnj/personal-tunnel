@@ -176,13 +176,16 @@ final class RuleEditorViewController: FormViewController {
         func toggle(subscription id: Int64?, server key: RuleGroup.ServerKey?) {
             // 3.8.1 (the owner): the menu closes on a choice, as before 3.7.1; the value
             // beside «Применять» follows as it closes (`refresh`).
-            update(rebuildPage: false) { rule in
+            // 3.8.3 (the owner: no highlight on the chosen item): the tunnel's settings are
+            // applied after the menu has had its frame, not in the tap itself.
+            update(apply: false, rebuildPage: false) { rule in
                 var (ids, keys) = rule.scope.picked ?? ([], [])
                 if let id { if let at = ids.firstIndex(of: id) { ids.remove(at: at) } else { ids.append(id) } }
                 if let key { if let at = keys.firstIndex(of: key) { keys.remove(at: at) } else { keys.append(key) } }
                 rule.scope = .chosen(subscriptions: ids, servers: keys)
             }
             refresh()
+            DispatchQueue.main.async { App.shared.networkSettingsChanged() }
         }
         func server(_ node: ServerNode, in subscription: Subscription) -> UIAction {
             let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
