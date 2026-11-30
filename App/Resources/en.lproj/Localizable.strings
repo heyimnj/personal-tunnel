@@ -885,7 +885,6 @@
 "нет доменов" = "no domains";
 "Не удалось записать резервную копию." = "Could not write the backup.";
 "Вся подписка" = "The whole subscription";
-"Или отдельные серверы" = "Or single servers";
 "Не выбрано" = "Not chosen";
 "Ничего не выбрано" = "Nothing chosen";
 "Пока не выбрано, куда, правило не действует." = "Until «Where» is chosen, the rule does nothing.";

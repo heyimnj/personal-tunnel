@@ -3,11 +3,8 @@ import UIKit
 enum FormRow {
     case link(symbol: String?, title: String, action: () -> Void)
     /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
-    case item(title: String, detail: String, action: () -> Void)
-    /// 3.7 beta 7 (the owner): a value chosen in a floating menu that opens from the
-    /// button (Liquid Glass on iOS 26). `menu` gets `refresh`: called by an item that
-    /// keeps the menu open, it redraws the open menu and the value.
-    case menu(title: String, value: () -> String, menu: (@escaping () -> Void) -> UIMenu)
+    /// 3.7: `delete` — a swipe from the right removes it.
+    case item(title: String, detail: String, delete: (() -> Void)? = nil, action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -125,6 +122,20 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
     /// tap on the setting (not on its switch or its menu) shows it.
     private var infos: [IndexPath: String] = [:]
+    /// The row last tapped (3.7: a popover opens from it).
+    private(set) weak var tappedCell: UITableViewCell?
+
+    /// 3.7 (the owner): a row with `delete` is removed by a swipe from the right.
+    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard case let .item(_, _, delete?, _) = sections[indexPath.section].rows[indexPath.row].bare else { return nil }
+        let action = UIContextualAction(style: .destructive, title: L("Удалить")) { _, _, done in
+            Haptics.tap()
+            done(true)
+            delete()
+        }
+        action.image = UIImage(systemName: "trash")
+        return UISwipeActionsConfiguration(actions: [action])
+    }
     private var colorSetter: ((UIColor) -> Void)?
     var largeTitle = false
 
@@ -264,7 +275,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if let own { content.image = FormViewController.icon(own) }
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
-        case let .item(title, detail, _):
+        case let .item(title, detail, _, _):
             content.text = title
             content.secondaryText = detail
             content.secondaryTextProperties.font = Theme.font(15)
@@ -305,37 +316,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 }
             })
             button.sizeToFit()
-            cell.accessoryView = button
-        case let .menu(title, value, build):
-            content.text = title
-            let button = UIButton(type: .system)
-            func configure(_ button: UIButton) {
-                var configuration = UIButton.Configuration.plain()
-                configuration.title = value()
-                configuration.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
-                configuration.imagePlacement = .trailing
-                configuration.imagePadding = 4
-                configuration.contentInsets = .zero
-                configuration.titleLineBreakMode = .byTruncatingTail
-                configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-                    var attributes = attributes
-                    attributes.font = Theme.font(17)
-                    return attributes
-                }
-                button.configuration = configuration
-                button.sizeToFit()
-                button.frame.size.width = min(button.frame.width, 220)
-            }
-            weak var weakButton = button
-            func refresh() {
-                guard let button = weakButton else { return }
-                configure(button)
-                button.contextMenuInteraction?.updateVisibleMenu { _ in build(refresh) }
-            }
-            configure(button)
-            button.showsMenuAsPrimaryAction = true
-            // Built afresh each time it opens: the marks show what is chosen now.
-            button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
             cell.accessoryView = button
         case let .slider(title, get, set):
             let label = UILabel(title, font: Theme.font(15))
@@ -460,9 +440,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             InfoBubble.show(info, under: cell, in: view.window ?? view)
             return
         }
+        // 3.7: the row a page can anchor a popover to.
+        tappedCell = tableView.cellForRow(at: indexPath)
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
-        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action):
+        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, _, action):
             Haptics.tap()
             action()
         case let .check(_, _, action):
