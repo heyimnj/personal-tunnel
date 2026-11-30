@@ -889,3 +889,12 @@
 "Ничего не выбрано" = "Nothing chosen";
 "Пока не выбрано, куда, правило не действует." = "Until «Where» is chosen, the rule does nothing.";
 "Правило действует, только когда VPN подключён к выбранной подписке или серверу. С «Автовыбором» правило для серверов действует, если выбранный сервер есть в подключённой подписке." = "The rule works only while the VPN is connected to a chosen subscription or server. With «Auto select», a rule for servers works when a chosen server is in the connected subscription.";
+"Автопереключение сервера" = "Automatic server switching";
+"Пока выбранный сервер отвечает, VPN работает через него. Перестал отвечать — VPN сам переходит на самый быстрый работающий сервер той же подписки, без переподключения и в фоне тоже. Выбранный сервер проверяется раз в минуту. С «Автовыбором» не нужно: там сервер выбирается всегда сам." = "While the chosen server answers, the VPN works through it. When it stops answering, the VPN moves by itself to the fastest working server of the same subscription, without reconnecting and in the background too. The chosen server is checked once a minute. Not needed with «Auto select»: there the server is always chosen by itself.";
+"Куда уходит трафик" = "Where the traffic goes";
+"Пока нет данных о сайтах" = "No data about sites yet";
+"Надёжность за сутки" = "Reliability over a day";
+"Каждая проверка пинга за последние 24 часа. Столбик — час: высота — доля ответов, красный — были отказы." = "Every ping check of the last 24 hours. A bar is an hour: its height is the share of answers; red — mostly no answers.";
+"Отвечал" = "Answered";
+"Медианная задержка" = "Median delay";
+"%@ %% · %@ из %@" = "%@ %% · %@ of %@";

@@ -203,3 +203,74 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertNil(SettingsBackup.unpack(library), "a backup from before")
     }
 }
+
+final class AutoSwitchTests: XCTestCase {
+    private func subscription() throws -> Subscription {
+        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
+        return Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
+    }
+
+    /// The whole subscription runs; the failover group starts on the chosen server.
+    func testFailoverStartsOnTheChosenServer() throws {
+        let subscription = try subscription()
+        var options = TunnelOptions()
+        options.autoSwitch = true
+        let chosen = try XCTUnwrap(subscription.nodes.last?.id)
+        let running = ConfigBuilder.tunnelSubscription(subscription, selected: chosen, options: options)
+        XCTAssertEqual(running.nodes.count, subscription.nodes.count)
+        let config = try ConfigBuilder.build(subscription: running, selected: chosen, options: options)
+        let outbounds = config["outbounds"]?.arrayValue ?? []
+        let auto = try XCTUnwrap(outbounds.first { $0["tag"] == .string(ConfigBuilder.autoTag) })
+        XCTAssertEqual(auto["mode"], "failover")
+        XCTAssertEqual(auto["outbounds"]?.stringList.first, chosen)
+        XCTAssertEqual(auto["interrupt_exist_connections"], true)
+        XCTAssertNil(auto["tolerance"])
+        XCTAssertEqual(outbounds.first { $0["tag"] == .string(ConfigBuilder.selectorTag) }?["default"], .string(ConfigBuilder.autoTag))
+    }
+
+    /// Off: the chosen server alone, as before; with «Автовыбор» the old group.
+    func testOffAndAutoSelect() throws {
+        let subscription = try subscription()
+        let chosen = try XCTUnwrap(subscription.nodes.last?.id)
+        XCTAssertEqual(ConfigBuilder.tunnelSubscription(subscription, selected: chosen, options: TunnelOptions()).nodes.map(\.id), [chosen])
+        var options = TunnelOptions()
+        options.autoSwitch = true
+        options.autoSelect = true
+        let config = try ConfigBuilder.build(subscription: subscription, selected: chosen, options: options)
+        let auto = try XCTUnwrap((config["outbounds"]?.arrayValue ?? []).first { $0["tag"] == .string(ConfigBuilder.autoTag) })
+        XCTAssertNil(auto["mode"])
+    }
+}
+
+final class ReliabilityTests: XCTestCase {
+    func testSummary() throws {
+        var log = ReliabilityLog()
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        log.record("a", delay: 100, at: now.addingTimeInterval(-3600 * 2.5))
+        log.record("a", delay: nil, at: now.addingTimeInterval(-3600 * 2.4))
+        log.record("a", delay: 300, at: now.addingTimeInterval(-60))
+        log.record("a", delay: 200, at: now.addingTimeInterval(-30))
+        log.record("a", delay: 50, at: now.addingTimeInterval(-3600 * 30)) // older than a day
+        let summary = try XCTUnwrap(log.summary("a", now: now))
+        XCTAssertEqual(summary.total, 4)
+        XCTAssertEqual(summary.answered, 3)
+        XCTAssertEqual(summary.percent, 75)
+        XCTAssertEqual(summary.median, 200)
+        XCTAssertEqual(summary.hours.count, 24)
+        XCTAssertEqual(summary.hours[23], 1)
+        XCTAssertEqual(summary.hours[21], 0.5)
+        XCTAssertNil(summary.hours[0])
+        XCTAssertNil(log.summary("b", now: now))
+    }
+
+    func testLimitAndPrune() {
+        var log = ReliabilityLog()
+        let now = Date()
+        for index in 0 ..< ReliabilityLog.limit + 20 { log.record("a", delay: index, at: now.addingTimeInterval(Double(index))) }
+        XCTAssertEqual(log.servers["a"]?.count, ReliabilityLog.limit)
+        log.record("old", delay: 1, at: now.addingTimeInterval(-ReliabilityLog.window - 10))
+        log.prune(now: now)
+        XCTAssertNil(log.servers["old"])
+        XCTAssertNotNil(log.servers["a"])
+    }
+}

@@ -1218,6 +1218,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var timelineShownAt: Date?
     private let routeLegend = UIStackView(.vertical, spacing: 3, alignment: .fill, [])
     private let routesEmpty = UILabel(L("Данные соединений пока недоступны"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
+    /// PTLab 2.33 (the owner's note): «Куда уходит трафик» — the session's largest sites.
+    private let domainsList = UIStackView(.vertical, spacing: 9, alignment: .fill, [])
+    private var domainsShown: [String] = []
+    private static let domainsTop = 5
     private var timer: Timer?
     private var visible = false
 
@@ -1568,6 +1572,15 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // 3.5.26 (the owner): no note for the routes at all.
         for item in [small(L("Маршруты за сеанс")), routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
+        // PTLab 2.33: «Куда уходит трафик» — the session's five largest sites, a bar each.
+        let domainsCard = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
+        domainsCard.stack.alignment = .fill
+        domainsCard.stack.spacing = 10
+        for item in [small(L("Куда уходит трафик")), domainsList] as [UIView] { domainsCard.stack.addArrangedSubview(item) }
+        #if !LAB
+        domainsCard.isHidden = true
+        #endif
+
         // 3.6.16 (the owner): the core's memory moved to the log (`ServiceLogViewController`).
 
         let routesNote = Classic.padded(UILabel(L("Маршруты — куда ушёл трафик сеанса: через какой сервер или напрямую. «Без разбивки» — трафик, пока приложение было закрыто: ядро сохраняет только последние соединения."), font: Theme.font(.caption2), color: .secondaryLabel, lines: 0),
@@ -1585,7 +1598,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         _ = routesNote
         let content = UIStackView(.vertical, spacing: 8, alignment: .fill, [
             header, hero, tiles,
-            routes, connections,
+            routes, connections, domainsCard,
             links,
         ])
         // 4:2 — as tall as the square tiles. Only now: the views must already share
@@ -1593,7 +1606,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         routes.heightAnchor.constraint(equalTo: traffic.heightAnchor).isActive = true
         // 3.5.26 (the owner): the session line close to the cards; even gaps between them.
         content.setCustomSpacing(4, after: header)
-        for view in [hero, tiles, routes, connections] { content.setCustomSpacing(12, after: view) }
+        for view in [hero, tiles, routes, connections, domainsCard] { content.setCustomSpacing(12, after: view) }
         scroll.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -2174,7 +2187,53 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         return length + " · " + when
     }
 
+    /// PTLab 2.33: the largest sites, by their domain («rr5---sn….googlevideo.com» is
+    /// googlevideo.com), a bar each against the largest.
+    private func showDomains(_ domains: [String: Int64]) {
+        var bySite: [String: Int64] = [:]
+        for (host, bytes) in domains {
+            let labels = host.split(separator: ".")
+            bySite[labels.suffix(2).joined(separator: "."), default: 0] += bytes
+        }
+        let top = bySite.sorted { $0.value > $1.value }.prefix(Self.domainsTop)
+        let names = top.map(\.key)
+        if names != domainsShown || domainsList.arrangedSubviews.count != max(1, names.count) {
+            domainsShown = names
+            for view in domainsList.arrangedSubviews { view.removeFromSuperview() }
+            if names.isEmpty {
+                domainsList.addArrangedSubview(UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0))
+                return
+            }
+            for name in names {
+                let site = UILabel(name, font: Theme.font(.subheadline, .medium))
+                site.lineBreakMode = .byTruncatingMiddle
+                let bytes = UILabel(font: Theme.digits(13, .regular), color: .secondaryLabel)
+                bytes.setContentHuggingPriority(.required, for: .horizontal)
+                bytes.setContentCompressionResistancePriority(.required, for: .horizontal)
+                let bar = UIProgressView(progressViewStyle: .bar)
+                bar.progressTintColor = Theme.accent
+                bar.trackTintColor = UIColor.label.withAlphaComponent(0.08)
+                bar.layer.cornerRadius = 2
+                bar.clipsToBounds = true
+                bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
+                domainsList.addArrangedSubview(UIStackView(.vertical, spacing: 5, alignment: .fill, [
+                    UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [site, UIView(), bytes]), bar,
+                ]))
+            }
+        }
+        let largest = Double(top.first?.value ?? 1)
+        for (row, entry) in zip(domainsList.arrangedSubviews, top) {
+            guard let column = row as? UIStackView, let line = column.arrangedSubviews.first as? UIStackView,
+                  let bytes = line.arrangedSubviews.last as? UILabel, let bar = column.arrangedSubviews.last as? UIProgressView else { continue }
+            bytes.text = Format.bytes(entry.value)
+            bar.setProgress(Float(Double(entry.value) / max(largest, 1)), animated: false)
+        }
+    }
+
     private func show(_ connections: CoreConnections) {
+        #if LAB
+        showDomains(connections.domains)
+        #endif
         // 3.6.8 (the owner): dashes, not zeros, while the VPN is off.
         let off = App.shared.core.status.value == nil
         let tcpText = off ? "—" : "\(connections.tcp)", udpText = off ? "—" : "\(connections.udp)"

@@ -368,6 +368,16 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "pt.autoSelect") }
     }
 
+    /// 3.8 beta 1: «Автопереключение сервера».
+    static var autoSwitch: Bool {
+        get { bool("pt.autoSwitch", false) }
+        set { defaults.set(newValue, forKey: "pt.autoSwitch") }
+    }
+
+    static var autoSwitchNote: String {
+        L("Пока выбранный сервер отвечает, VPN работает через него. Перестал отвечать — VPN сам переходит на самый быстрый работающий сервер той же подписки, без переподключения и в фоне тоже. Выбранный сервер проверяется раз в минуту. С «Автовыбором» не нужно: там сервер выбирается всегда сам.")
+    }
+
     /// «Подробный журнал»: the core logs every level (one line per packet at TRACE).
     static var verboseLog: Bool {
         get { bool("pt.verboseLog", false) }
@@ -385,6 +395,7 @@ enum Prefs {
         options.bypassPrivate = localNetwork
         options.blockQUIC = blockQUIC
         options.autoSelect = autoSelect
+        options.autoSwitch = autoSwitch
         options.directResolvers = DirectResolvers.addresses(directResolvers)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment

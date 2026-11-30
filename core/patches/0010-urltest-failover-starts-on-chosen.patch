@@ -1,0 +1,72 @@
+diff --git a/protocol/group/urltest.go b/protocol/group/urltest.go
+index 94ef450..91ab40d 100644
+--- a/protocol/group/urltest.go
++++ b/protocol/group/urltest.go
+@@ -453,9 +453,30 @@ func (g *URLTestGroup) PostStart() {
+ 	// lx: SPEC 019 v2 — seed the pool so round_robin can route from the first connection,
+ 	// before the first health-check completes (history-warm nodes first, else config order).
+ 	g.seedPool()
++	g.holdFirstLx() // lx: failover starts on the first node (Personal Tunnel)
+ 	go g.CheckOutbounds(g.ctx, false)
+ }
+ 
++// lx:begin failover starts on the first node (Personal Tunnel)
++// holdFirstLx: the app lists the server the owner chose first. Failover holds it
++// from the start, so the first check probes only it: the group moves to the
++// fastest live node only when the chosen one fails, not because another answered
++// sooner.
++func (g *URLTestGroup) holdFirstLx() {
++	if !g.failover || len(g.outbounds) == 0 {
++		return
++	}
++	first := g.outbounds[0]
++	if common.Contains(first.Network(), N.NetworkTCP) {
++		g.setSelectedTCPLx(first)
++	}
++	if common.Contains(first.Network(), N.NetworkUDP) {
++		g.setSelectedUDPLx(first)
++	}
++}
++
++// lx:end
++
+ func (g *URLTestGroup) Touch() {
+ 	g.access.Lock()
+ 	defer g.access.Unlock()
+diff --git a/protocol/group/urltest_failover_first_lx_test.go b/protocol/group/urltest_failover_first_lx_test.go
+new file mode 100644
+index 0000000..5c1fe4d
+--- /dev/null
++++ b/protocol/group/urltest_failover_first_lx_test.go
+@@ -0,0 +1,31 @@
++// lx:begin failover starts on the first node (Personal Tunnel)
++
++package group
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	N "github.com/sagernet/sing/common/network"
++)
++
++// The chosen (first) node is held while it answers, though another is faster;
++// when it fails, the group moves to the fastest live node.
++func TestFailover_startsOnFirst(t *testing.T) {
++	chosen := newFailoverNode("chosen", 60*time.Millisecond)
++	fast := newFailoverNode("fast", 0)
++	g := newFailoverTestGroup(t, chosen, fast)
++	g.holdFirstLx()
++	if _, err := g.urlTest(context.Background(), false); err != nil {
++		t.Fatal(err)
++	}
++	assertSelected(t, g, N.NetworkTCP, chosen)
++	assertSelected(t, g, N.NetworkUDP, chosen)
++	assertDials(t, fast, 0)
++
++	chosen.setErr(errors.New("down"))
++	tick(t, g)
++	assertSelected(t, g, N.NetworkTCP, fast)
++}

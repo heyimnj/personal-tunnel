@@ -29,6 +29,9 @@ struct CoreConnections: Equatable {
     static let dns = "\u{1}dns"
     /// The open connections themselves, filled only while a screen lists them.
     var open: [CoreConnection] = []
+    /// PTLab 2.33: bytes per site over the session («Куда уходит трафик»); filled by
+    /// PTLab's pretend core only, until the owner chooses.
+    var domains: [String: Int64] = [:]
 }
 
 /// One open connection, as the list of TCP or UDP connections shows it.

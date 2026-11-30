@@ -34,6 +34,11 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     public var logLevel = "warn"
     /// Start on the `auto` group (lowest delay) instead of the chosen server.
     public var autoSelect = false
+    /// 3.8 beta 1 (the owner): «Автопереключение сервера» — the chosen server is kept
+    /// while it answers; when it stops, the tunnel moves to the fastest live server of
+    /// its subscription by itself (the core's `urltest` in `failover` mode, the chosen
+    /// one first — core/patches/0010). In the extension, so also in the background.
+    public var autoSwitch = false
     /// Addresses of servers whose traffic leaves the tunnel (3.1.2). 3.3 (PT-06):
     /// the app no longer fills it — every app's traffic to those addresses went
     /// around the VPN (a CDN address took whole sites with it). The app's own
@@ -139,6 +144,8 @@ public enum ConfigBuilder {
     /// servers opened over five TLS connections a minute, all day in the
     /// background while any traffic went through it). Providers' groups too.
     public static let groupInterval: TimeInterval = 600
+    /// 3.8 beta 1: how often the held server is checked with automatic switching.
+    public static let failoverInterval: TimeInterval = 60
     static let groupIdleTimeout: TimeInterval = 1800
 
     /// A sing-box duration («3m», «1m30s», «180s», «1h»), in seconds; nil if not one.
@@ -314,15 +321,31 @@ public enum ConfigBuilder {
         let chosen = selected.flatMap { id in selectable.contains(id) ? id : nil } ?? selectable[0]
         // 3.1.6: the `auto` group only with automatic selection: otherwise it tested
         // every server in the background for nothing.
-        let hasAuto = options.autoSelect && leaves.count > 1
+        // 3.8 beta 1: automatic switching — the same group in `failover` mode, starting on
+        // the chosen server (a server, not one of 1.x's groups).
+        let failover = options.autoSwitch && !options.autoSelect && leaves.count > 1 && leaves.contains(chosen)
+        let hasAuto = (options.autoSelect || failover) && leaves.count > 1
         var groups: [JSONValue] = [[
             "type": "selector",
             "tag": .string(selectorTag),
             "outbounds": JSONValue((hasAuto ? [autoTag] : []) + selectable),
-            "default": .string(options.autoSelect && hasAuto ? autoTag : chosen),
+            "default": .string(hasAuto ? autoTag : chosen),
             "interrupt_exist_connections": true,
         ]]
-        if hasAuto {
+        if failover {
+            groups.append([
+                "type": "urltest",
+                "tag": .string(autoTag),
+                "mode": "failover",
+                "outbounds": JSONValue([chosen] + leaves.filter { $0 != chosen }),
+                "url": .string(probeURL),
+                // Only the held server is probed each time: once a minute is cheap.
+                "interval": duration(failoverInterval),
+                "idle_timeout": duration(groupIdleTimeout),
+                // Connections hung on the dead server are dropped, so apps reconnect.
+                "interrupt_exist_connections": true,
+            ])
+        } else if hasAuto {
             groups.append([
                 "type": "urltest",
                 "tag": .string(autoTag),
@@ -509,7 +532,8 @@ public enum ConfigBuilder {
     /// `auto` group tested them all in the background). The app tests servers
     /// with its own core.
     public static func tunnelSubscription(_ subscription: Subscription, selected: String?, options: TunnelOptions) -> Subscription {
-        guard !options.autoSelect, subscription.nodes.count > 1 else { return subscription }
+        // 3.8 beta 1: automatic switching needs the subscription's other servers too.
+        guard !options.autoSelect, !options.autoSwitch, subscription.nodes.count > 1 else { return subscription }
         let chosen = selected.flatMap { id in subscription.nodes.contains { $0.id == id } ? id : nil } ?? subscription.nodes[0].id
         let byID = Dictionary(subscription.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A 1.x group refers to other servers by their tags: those come along.

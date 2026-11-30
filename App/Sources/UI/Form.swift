@@ -3,6 +3,8 @@ import UIKit
 enum FormRow {
     case link(symbol: String?, title: String, action: () -> Void)
     /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
+    /// PTLab 2.33: a view of its own (a chart), full width, `height` tall.
+    case custom(height: CGFloat, make: () -> UIView)
     /// 3.7: `delete` — a swipe from the right removes it.
     case item(title: String, detail: String, delete: (() -> Void)? = nil, action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
@@ -317,6 +319,18 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             })
             button.sizeToFit()
             cell.accessoryView = button
+        case let .custom(height, make):
+            let view = make()
+            cell.contentView.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 12),
+                view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -12),
+                view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 20),
+                view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -20),
+                view.heightAnchor.constraint(equalToConstant: height),
+            ])
+            return cell
         case let .slider(title, get, set):
             let label = UILabel(title, font: Theme.font(15))
             let slider = UISlider()

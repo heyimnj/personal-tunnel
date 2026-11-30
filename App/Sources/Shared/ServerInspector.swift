@@ -73,7 +73,7 @@ final class ServerInspectorViewController: FormViewController {
             FormSection(name, facts + [
                 .button(title: L("Проверить пинг этого узла"), destructive: false) { App.shared.ping(node: node, in: subscription) },
             ]),
-        ] + failure + [
+        ] + reliability() + failure + [
             FormSection(L("Ссылка"), footer: link == nil ? L("У этого сервера нет исходной ссылки: он добавлен из файла или из подписки в формате JSON. Копируется его JSON для импорта.") : nil, [
                 // 3.5.20: a server without a link copies its JSON (it imports again).
                 copyRow,
@@ -81,6 +81,23 @@ final class ServerInspectorViewController: FormViewController {
             ]),
             FormSection("JSON", footer: L("Пароли, UUID и ключи заменены на ***."), jsonRows),
         ]
+    }
+
+    /// PTLab 2.33 (the owner's note): «Надёжность за сутки» — answered share, median
+    /// delay, an hour by hour bar. In PTLab only, until the owner chooses.
+    private func reliability() -> [FormSection] {
+        #if LAB
+        let key = LatencyService.key(subscriptionID, tag)
+        ReliabilityStore.seedIfEmpty(key)
+        guard let summary = ReliabilityStore.log.summary(key) else { return [] }
+        return [FormSection(L("Надёжность за сутки"), footer: L("Каждая проверка пинга за последние 24 часа. Столбик — час: высота — доля ответов, красный — были отказы."), [
+            .value(title: L("Отвечал"), detail: { Lf("%@ %% · %@ из %@", "\(summary.percent)", "\(summary.answered)", "\(summary.total)") }),
+            .value(title: L("Медианная задержка"), detail: { summary.median.map { "\($0) ms" } ?? "—" }),
+            .custom(height: 44) { ReliabilityBars(hours: summary.hours) },
+        ])]
+        #else
+        return []
+        #endif
     }
 
     private func copy(_ text: String?, done: String) {
@@ -150,4 +167,36 @@ final class ServerInspectorViewController: FormViewController {
               let cgImage = CIContext().createCGImage(output, from: output.extent) else { return nil }
         return UIImage(cgImage: cgImage)
     }
+}
+
+/// 24 thin bars, the oldest hour on the left: height — the share of answers;
+/// green when all answered, orange with some failures, red under half; a dot without pings.
+final class ReliabilityBars: UIView {
+    init(hours: [Double?]) {
+        super.init(frame: .zero)
+        let stack = UIStackView(.horizontal, spacing: 3, alignment: .bottom, [])
+        stack.distribution = .fillEqually
+        for share in hours {
+            let holder = UIView()
+            let bar = UIView()
+            bar.layer.cornerRadius = 2
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            holder.addSubview(bar)
+            let fraction = CGFloat(share ?? 0.06)
+            bar.backgroundColor = share == nil ? UIColor.label.withAlphaComponent(0.12)
+                : (share! >= 0.999 ? .systemGreen : (share! >= 0.5 ? .systemOrange : .systemRed))
+            NSLayoutConstraint.activate([
+                bar.leadingAnchor.constraint(equalTo: holder.leadingAnchor), bar.trailingAnchor.constraint(equalTo: holder.trailingAnchor),
+                bar.bottomAnchor.constraint(equalTo: holder.bottomAnchor),
+                bar.heightAnchor.constraint(equalTo: holder.heightAnchor, multiplier: max(0.06, fraction)),
+            ])
+            holder.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            stack.addArrangedSubview(holder)
+        }
+        addSubview(stack)
+        stack.pin(to: self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 }

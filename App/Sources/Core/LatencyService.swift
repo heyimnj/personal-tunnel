@@ -709,6 +709,10 @@ final class LatencyService {
                     for (tag, result) in batch {
                         let key = subscription.map { LatencyService.key($0, tag) } ?? tag
                         self.results[key] = LatencyEntry(result: result, date: Date())
+                        #if LAB
+                        // PTLab 2.33: the day's history for «Надёжность за сутки».
+                        if case let .delay(value) = result { ReliabilityStore.record(key, delay: value) } else { ReliabilityStore.record(key, delay: nil) }
+                        #endif
                         switch result {
                         case .delay:
                             self.answered += 1

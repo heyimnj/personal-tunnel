@@ -24,6 +24,14 @@ final class CoreClient {
     private var totals: (up: Int64, down: Int64) = (0, 0)
     private var totalsBase: (up: Int64, down: Int64) = (0, 0)
     private var routes: [String: Int64] = [:]
+    /// PTLab 2.33: the session's bytes per site, for «Куда уходит трафик».
+    private var domains: [String: Int64] = [:]
+    private var domainsBase: [String: Int64] = [:]
+    /// Pretend shares of the traffic, by site.
+    private static let domainShares: [(String, Double)] = [
+        ("googlevideo.com", 0.42), ("cdninstagram.com", 0.16), ("telegram.org", 0.11), ("apple.com", 0.07),
+        ("yandex.ru", 0.06), ("tiktokcdn.com", 0.05), ("github.com", 0.03), ("wikipedia.org", 0.02),
+    ]
     private var routesBase: [String: Int64] = [:]
     private var down: Double = 40_000
     private var up: Double = 8_000
@@ -49,6 +57,8 @@ final class CoreClient {
         totalsBase = (0, 0)
         routes = [:]
         routesBase = [:]
+        domains = [:]
+        domainsBase = [:]
         // 3.6.21: a long pretend session (`LabSettings.longSession`) goes on from
         // what its timeline counted.
         timeline = LabSettings.longSession ? (AppGroup.defaults.data(forKey: SharedKey.trafficTimeline).flatMap(TrafficTimeline.init(encoded:)) ?? TrafficTimeline()) : TrafficTimeline()
@@ -89,6 +99,7 @@ final class CoreClient {
     func resetStatistics() {
         totalsBase = totals
         routesBase = routes
+        domainsBase = domains
         if var current = status.value {
             current.uplinkTotal = 0
             current.downlinkTotal = 0
@@ -132,6 +143,9 @@ final class CoreClient {
         routes[server, default: 0] += (d + u) * 9 / 10
         routes[CoreConnections.direct, default: 0] += (d + u) / 14
         routes[CoreConnections.dns, default: 0] += (d + u) / 40
+        for (site, share) in Self.domainShares {
+            domains[site, default: 0] += Int64(Double(d + u) * share * Double.random(in: 0.5 ... 1.5))
+        }
         var value = CoreStatus(uplink: u, downlink: d, uplinkTotal: totals.up - totalsBase.up, downlinkTotal: totals.down - totalsBase.down,
                                memory: Int64.random(in: 27_000_000 ... 34_000_000), goroutines: Int32.random(in: 44 ... 58))
         value.uplink = max(0, value.uplink)
@@ -195,6 +209,10 @@ final class CoreClient {
         for (route, bytes) in routes {
             let shown = bytes - routesBase[route, default: 0]
             if shown > 0 { value.routes[route] = shown }
+        }
+        for (site, bytes) in domains {
+            let shown = bytes - domainsBase[site, default: 0]
+            if shown > 0 { value.domains[site] = shown }
         }
         if listsConnections { value.open = open }
         connections.set(value)

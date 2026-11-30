@@ -609,6 +609,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// at the end of a test the fill runs to the end, stays a moment and fades.
     /// 3.6.25: in the app too.
     static let barHoldsAtEnd = true
+    /// PTLab 2.33: the end of the fill slides away to the right (in PTLab only, until the owner chooses).
+    #if LAB
+    static let barSlidesAway = true
+    #else
+    static let barSlidesAway = false
+    #endif
     private var barFinish: DispatchWorkItem?
 
     /// The test is over: complete — the fill runs to the end, stays 0.425 s, fades;
@@ -624,7 +630,16 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let work = DispatchWorkItem { [weak self] in
             // PTLab 2.30 (the owner: the trims of 2.23–2.29 were meant for the hold, not
             // the fade): the fade back at 0.45 s; 3.6.25 (the owner: smoother, slower): 0.6 s.
-            UIView.animate(withDuration: 0.6, delay: 0, options: [.curveEaseInOut], animations: { self?.barFill.alpha = 0 }, completion: { _ in
+            UIView.animate(withDuration: Self.barSlidesAway ? 0.45 : 0.6, delay: 0, options: [Self.barSlidesAway ? .curveEaseIn : .curveEaseInOut], animations: {
+                guard let self else { return }
+                if Self.barSlidesAway, let box = self.barFill.superview {
+                    // PTLab 2.33 (the owner's note): the fill leaves to the right edge
+                    // instead of fading where it stands.
+                    self.barFill.frame = CGRect(x: box.bounds.width, y: 0, width: 0, height: box.bounds.height)
+                } else {
+                    self.barFill.alpha = 0
+                }
+            }, completion: { _ in
                 guard let self, self.barFinish?.isCancelled == false else { return }
                 self.barFinish = nil
                 self.barShare = nil
