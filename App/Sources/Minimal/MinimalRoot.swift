@@ -23,6 +23,83 @@ enum MinimalIcons {
         }.withRenderingMode(.alwaysTemplate)
     }()
 
+    /// PTLab 2.51: the Home glyph in parts, to move them apart — the dot, the near
+    /// waves, the far waves (the same drawing as `homeTab`).
+    static func homePart(_ part: Int) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { context in
+            let c = context.cgContext
+            c.setStrokeColor(UIColor.black.cgColor)
+            c.setFillColor(UIColor.black.cgColor)
+            c.setLineWidth(2.3)
+            c.setLineCap(.round)
+            let centre = CGPoint(x: 15, y: 15)
+            if part == 0 {
+                c.fillEllipse(in: CGRect(x: 15 - 2.9, y: 15 - 2.9, width: 5.8, height: 5.8))
+                return
+            }
+            let radius: CGFloat = part == 1 ? 7.6 : 12.7
+            for side in [CGFloat.pi, 0] {
+                c.addArc(center: centre, radius: radius, startAngle: side - .pi / 4, endAngle: side + .pi / 4, clockwise: false)
+                c.strokePath()
+            }
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
+    /// PTLab 2.51: the Settings glyph in parts — the crossed wrenches (with the clear
+    /// ring round the gear) and the gear (the same drawing as `settings`).
+    static func settingsPart(gear: Bool) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { context in
+            let c = context.cgContext
+            c.setFillColor(UIColor.black.cgColor)
+            let center = CGPoint(x: 15, y: 15)
+            if !gear {
+                let diagonal = 1 / CGFloat(2).squareRoot()
+                let ends: [(CGFloat, CGFloat, CGFloat, CGFloat, Bool)] = [
+                    (-1, -1, 11.3, 3.4, true), (1, -1, 11.3, 3.4, true),
+                    (-1, 1, 11.45, 3.25, false), (1, 1, 11.45, 3.25, false),
+                ]
+                for (dx, dy, distance, radius, _) in ends {
+                    let point = CGPoint(x: center.x + dx * diagonal * distance, y: center.y + dy * diagonal * distance)
+                    c.fillEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
+                }
+                c.setBlendMode(.clear)
+                for (dx, dy, distance, radius, open) in ends {
+                    let point = CGPoint(x: center.x + dx * diagonal * distance, y: center.y + dy * diagonal * distance)
+                    if open {
+                        c.saveGState()
+                        c.translateBy(x: point.x, y: point.y)
+                        c.rotate(by: atan2(dy, dx))
+                        c.fill(CGRect(x: radius - 2.9, y: -1.0, width: 4.9, height: 2.0))
+                        c.restoreGState()
+                    } else {
+                        c.fillEllipse(in: CGRect(x: point.x - 1.35, y: point.y - 1.35, width: 2.7, height: 2.7))
+                    }
+                }
+                c.fillEllipse(in: CGRect(x: center.x - 8.2, y: center.y - 8.2, width: 16.4, height: 16.4))
+                return
+            }
+            let teeth = 10, inner: CGFloat = 5.6, outer: CGFloat = 7.3
+            let pitch = 2 * CGFloat.pi / CGFloat(teeth)
+            let path = UIBezierPath()
+            for index in 0 ..< teeth {
+                let angle = CGFloat(index) * pitch - .pi / 2
+                for (fraction, radius) in [(-0.31, inner), (-0.21, outer), (0.21, outer), (0.31, inner)] as [(CGFloat, CGFloat)] {
+                    let point = CGPoint(x: center.x + radius * cos(angle + fraction * pitch), y: center.y + radius * sin(angle + fraction * pitch))
+                    if path.isEmpty { path.move(to: point) } else { path.addLine(to: point) }
+                }
+            }
+            path.close()
+            path.append(UIBezierPath(arcCenter: center, radius: 2.2, startAngle: 0, endAngle: 2 * .pi, clockwise: false))
+            path.usesEvenOddFillRule = true
+            path.lineWidth = 0.6
+            path.lineJoinStyle = .round
+            UIColor.black.setFill()
+            UIColor.black.setStroke()
+            path.fill()
+            path.stroke()
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
     /// 3.6.7 (the owner): a server whose country is not known. 3.6.10 (the owner: the
     /// orbit looked unfinished, like an eye): a map pin drawn dashed, with its dot —
     /// «the place is not known».
@@ -250,6 +327,13 @@ final class FlatTabBar: UIView {
     var onSelect: ((Int) -> Void)?
     private var buttons: [UIButton] = []
     private var selected = 0
+    #if LAB
+    /// PTLab 2.51 (the owner: «make the interface alive»): the glyphs in parts over the
+    /// buttons — Home's waves leave and new ones come from the dot; the gear turns and
+    /// the wrenches shake.
+    private var icons: [[UIImageView]] = []
+    private static let blank = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in }
+    #endif
 
     init() {
         super.init(frame: .zero)
@@ -259,10 +343,25 @@ final class FlatTabBar: UIView {
                 // A slide that changed the tab is not also a tap (a second tap on a tab
                 // takes its page back to the top).
                 guard let self, !self.slideMoved else { return }
+                #if LAB
+                self.play(index)
+                #endif
                 self.onSelect?(index)
             }, for: .touchUpInside)
             addSubview(button)
             buttons.append(button)
+            #if LAB
+            let parts: [UIImage] = index == 0 ? [MinimalIcons.homePart(0), MinimalIcons.homePart(1), MinimalIcons.homePart(2)]
+                : [MinimalIcons.settingsPart(gear: false), MinimalIcons.settingsPart(gear: true)]
+            let views = parts.map { image -> UIImageView in
+                let view = UIImageView(image: image)
+                view.isUserInteractionEnabled = false
+                view.contentMode = .scaleAspectFit
+                addSubview(view)
+                return view
+            }
+            icons.append(views)
+            #endif
         }
         // 3.10 (the owner): hold a tab and slide — the bar is two halves, the half under
         // the finger is the tab shown; each page stays where it was.
@@ -295,6 +394,10 @@ final class FlatTabBar: UIView {
             let item = items.indices.contains(index) ? items[index] : nil
             var configuration = UIButton.Configuration.plain()
             configuration.image = item?.image?.withRenderingMode(.alwaysTemplate)
+            #if LAB
+            // The room of the glyph; the parts are drawn over it.
+            configuration.image = Self.blank
+            #endif
             configuration.imagePlacement = .top
             configuration.imagePadding = 3
             configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
@@ -312,14 +415,73 @@ final class FlatTabBar: UIView {
             }
             button.accessibilityLabel = item?.accessibilityLabel
             button.accessibilityTraits = chosen ? [.button, .selected] : .button
+            #if LAB
+            if icons.indices.contains(index) {
+                for view in icons[index] { view.tintColor = configuration.baseForegroundColor }
+            }
+            #endif
+        }
+        #if LAB
+        setNeedsLayout()
+        #endif
+    }
+
+    #if LAB
+    private func play(_ index: Int) {
+        guard icons.indices.contains(index), !UIAccessibility.isReduceMotionEnabled else { return }
+        let parts = icons[index]
+        if index == 0, parts.count == 3 {
+            // The dot gives a beat; each wave leaves outwards and a new one grows from
+            // the dot — the near one first, then the far one.
+            parts[0].layer.add(Self.keyframes("transform.scale", [1, 0.72, 1.12, 1], 0.42), forKey: "beat")
+            for (offset, wave) in parts[1...].enumerated() {
+                let delay = Double(offset) * 0.07
+                let leave = CAAnimationGroup()
+                leave.animations = [Self.keyframes("transform.scale", [1, 1.55], 0.3), Self.keyframes("opacity", [1, 0], 0.3)]
+                leave.duration = 0.3
+                leave.beginTime = CACurrentMediaTime() + delay
+                wave.layer.add(leave, forKey: "leave")
+                let come = CAAnimationGroup()
+                come.animations = [Self.keyframes("transform.scale", [0.25, 1.08, 1], 0.42), Self.keyframes("opacity", [0, 1, 1], 0.42)]
+                come.duration = 0.42
+                // Starts as the old one is nearly gone (and takes over from it).
+                come.beginTime = CACurrentMediaTime() + delay + 0.22
+                wave.layer.add(come, forKey: "come")
+            }
+        } else if parts.count == 2 {
+            // The gear turns half a turn and settles; the wrenches shake.
+            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+            turn.fromValue = 0
+            turn.toValue = CGFloat.pi
+            turn.duration = 0.7
+            turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+            parts[1].layer.add(turn, forKey: "turn")
+            let degree = CGFloat.pi / 180
+            parts[0].layer.add(Self.keyframes("transform.rotation.z", [0, -7 * degree, 7 * degree, -5 * degree, 5 * degree, -2 * degree, 0], 0.45), forKey: "shake")
         }
     }
+
+    private static func keyframes(_ path: String, _ values: [CGFloat], _ duration: CFTimeInterval) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: path)
+        animation.values = values
+        animation.duration = duration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        return animation
+    }
+    #endif
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = bounds.width / CGFloat(max(1, buttons.count))
         for (index, button) in buttons.enumerated() {
             button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
+            #if LAB
+            button.layoutIfNeeded()
+            if icons.indices.contains(index), let image = button.imageView {
+                let frame = image.convert(image.bounds, to: self)
+                for view in icons[index] { view.bounds = CGRect(origin: .zero, size: frame.size); view.center = CGPoint(x: frame.midX, y: frame.midY) }
+            }
+            #endif
         }
     }
 }
