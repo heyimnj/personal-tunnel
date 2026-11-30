@@ -23,9 +23,27 @@ struct DisclosureSpring {
 
     var isSettled: Bool { abs(value - target) < 0.0005 && abs(velocity) < 0.002 }
 
+    /// 3.10.2 (the owner's videos: the end of a closing dragged — half a second of the
+    /// filter strip standing, then gone): a closing runs on a clock, not the spring —
+    /// 0.34 s, fast at first and slowing to a stop, with no long tail.
+    var closeTime: CGFloat?
+    var closeFrom: CGFloat = 1
+    static let closeDuration: CGFloat = 0.34
+
     /// The system's own feel: opening is the "snappy" spring (a hint of bounce as the
     /// container lands), closing the "smooth" one (no bounce) and a little quicker.
     mutating func step(_ dt: CGFloat) {
+        if target == 0, let time = closeTime {
+            let t = time + min(dt, 1.0 / 30)
+            let p = min(1, t / Self.closeDuration)
+            let eased = 1 - pow(1 - p, 3)
+            let next = closeFrom * (1 - eased)
+            velocity = dt > 0 ? (next - value) / dt : 0
+            value = next
+            closeTime = p >= 1 ? nil : t
+            if p >= 1 { value = 0; velocity = 0 }
+            return
+        }
         let opening = target > 0.5
         let response: CGFloat = opening ? 0.42 : 0.36
         let ratio: CGFloat = opening ? 0.86 : 1
@@ -728,7 +746,6 @@ final class ServerRowView: SwipeRow {
         pingWidth?.constant = selected != nil ? 60 : 96
     }
 
-    #if LAB
     /// PTLab 2.44 (the owner: the lifted picture lay over the row — two names, two sets of
     /// edges; and it only stretched): a card of its own, everything in full — the whole
     /// name, every badge, the ping — as tall as that takes. `HoldMenuView` lifts it.
@@ -789,7 +806,6 @@ final class ServerRowView: SwipeRow {
         }
         return (view, height)
     }
-    #endif
 
     /// PTLab 2.40: a name cut short takes two lines while the server is held (its
     /// badges step aside for it); back to one line after.
@@ -1453,6 +1469,8 @@ final class ServerListView: UIScrollView {
             let distance = max(1, min(shown, extent))
             if shown > distance { spring.velocity = 0 }
             spring.value = 1
+            spring.closeTime = 0
+            spring.closeFrom = 1
             travel[id] = distance
             let top = surface.frame.minY - adjustedContentInset.top
             anchors[id] = contentOffset.y > top ? (contentOffset.y, distance) : nil
@@ -1579,12 +1597,7 @@ final class ServerListView: UIScrollView {
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
             spring.step(dt)
             if spring.target == 0, spring.value < 0 { spring = DisclosureSpring(0) }
-            // 3.10.1 (the owner: closing one subscription with others open, the very end
-            // dragged): a closing spring crept its last few points over a dozen frames;
-            // within 2.5 pt of shut, slow, it is shut.
-            if spring.target == 0, let distance = travel[id], spring.value * distance < 2.5, abs(spring.velocity) * distance < 160 {
-                spring = DisclosureSpring(0)
-            }
+
             springs[id] = spring
             if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
         }

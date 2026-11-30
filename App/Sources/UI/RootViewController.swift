@@ -48,6 +48,9 @@ final class RootViewController: UIViewController {
         overrideUserInterfaceStyle = Theme.userInterfaceStyle
         view.backgroundColor = Theme.background
         view.tintColor = Theme.accent
+        // 3.10.2 (the owner: the colour panel and «Загрузки» stayed red after the accent
+        // changed): the window's tint too — what iOS presents over the app takes it there.
+        view.window?.tintColor = Theme.accent
         // A new style or language builds the interface again.
         // 3.5.18: an imported font too — labels take their font when made, and
         // the navigation bars' titles take it from here.
@@ -82,6 +85,7 @@ final class RootViewController: UIViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         view.window?.overrideUserInterfaceStyle = Theme.userInterfaceStyle
+        view.window?.tintColor = Theme.accent
     }
 
     override var childForStatusBarStyle: UIViewController? { current }

@@ -424,8 +424,9 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
             }
         }
         hideDots = work
-        // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s;
+        // 3.10.2: 0.6 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     private func settled() {
@@ -723,6 +724,13 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
                 for sub in view.subviews where !pages.contains(where: { $0 === sub }) {
                     if String(describing: type(of: sub)).contains("Dimming") {
                         sub.backgroundColor = .clear
+                        #if LAB
+                        // PTLab 2.47 (the log: its opacity is what dims — 1 at the start, iOS
+                        // takes it to 0 over the move; never hidden: it once took the leaving
+                        // page with it): at 0 from the start, iOS's own fade taken off.
+                        sub.layer.removeAllAnimations()
+                        sub.alpha = 0
+                        #endif
                         for fill in sub.subviews where type(of: fill) == UIView.self && fill.subviews.isEmpty && !pages.contains(where: { $0 === fill }) {
                             fill.alpha = 0
                         }

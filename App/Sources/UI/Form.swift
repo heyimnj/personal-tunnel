@@ -566,6 +566,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             picker.selectedColor = get()
             picker.supportsAlpha = false
             picker.delegate = self
+            picker.view.tintColor = Theme.accent
             present(picker, animated: true)
         default: break
         }
@@ -684,6 +685,8 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
         initial = color.hexString
         picker.supportsAlpha = false
         picker.delegate = self
+        // 3.10.2: its marks and selection in the accent, not the built-in red.
+        picker.view.tintColor = Theme.accent
         modalPresentationStyle = .pageSheet
     }
 

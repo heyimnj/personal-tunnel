@@ -274,8 +274,12 @@ class ColorsViewController: FormViewController {
         config.cornerStyle = .capsule
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.save() })
         button.accessibilityLabel = L("Сохранить")
-        button.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
-        return UIBarButtonItem(customView: button)
+        // 3.10.2 (the owner: the ✓ was never filled to its edge): iOS 26 set it on a glass
+        // circle of its own, a ring around it; that is off, and the ✓ is the circle.
+        button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+        let item = UIBarButtonItem(customView: button)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        return item
     }()
 
     init() {
@@ -456,8 +460,12 @@ final class BackgroundViewController: FormViewController {
             self?.rebuild()
         })
         button.accessibilityLabel = L("Сохранить")
-        button.frame = CGRect(x: 0, y: 0, width: 36, height: 36)
-        return UIBarButtonItem(customView: button)
+        // 3.10.2 (the owner: the ✓ was never filled to its edge): iOS 26 set it on a glass
+        // circle of its own, a ring around it; that is off, and the ✓ is the circle.
+        button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+        let item = UIBarButtonItem(customView: button)
+        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
+        return item
     }()
 
     /// 3.6.21 (the owner): which theme's background is being chosen; it opens on

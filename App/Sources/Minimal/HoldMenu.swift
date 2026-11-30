@@ -156,14 +156,11 @@ final class HoldMenuView: UIView {
         var row = CGRect(origin: point, size: .zero)
         if let source {
             row = source.view.convert(source.rect, to: menu)
-            #if LAB
+            // 3.10.2 (PTLab 2.45–2.46, the owner: «great, into the release»).
             if !source.lift.isNull, let server = sequence(first: source.view, next: { $0.superview }).compactMap({ $0 as? ServerRowView }).first,
                let end = menu.liftServer(server, from: source.view) {
                 row = end
             } else if !source.lift.isNull { menu.lift(source.view, source.lift) }
-            #else
-            if !source.lift.isNull { menu.lift(source.view, source.lift) }
-            #endif
         }
         if menu.dims { menu.keep(keep) }
         menu.place(at: point, row: row)
@@ -203,7 +200,6 @@ final class HoldMenuView: UIView {
         stretch.addSubview(items)
     }
 
-    #if LAB
     /// The held server's row while its own card is up (hidden under it, shown again after).
     private weak var hiddenRow: UIView?
 
@@ -249,7 +245,6 @@ final class HoldMenuView: UIView {
 
     /// Where the lifted card came from (it settles back there as the menu closes).
     private var liftedFrom: CGRect?
-    #endif
 
     /// The pressed row stays bright above the dim, where it is.
     private func lift(_ view: UIView, _ rect: CGRect) {
@@ -368,18 +363,14 @@ final class HoldMenuView: UIView {
             self.backdrop.alpha = 0
             self.lifted?.alpha = 0
             self.lifted?.transform = .identity
-            #if LAB
             if let from = self.liftedFrom { self.lifted?.frame = from }
-            #endif
             guard !reduce else { return }
             self.items.alpha = 0
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)
             self.stretch.transform = CGAffineTransform(scaleX: 1, y: 0.12)
         }
-        #if LAB
         // The row is back under the card as it settles and fades onto it.
         hiddenRow?.alpha = 1
-        #endif
         shrink.addCompletion { [weak self] _ in
             self?.removeFromSuperview()
             if let action { DispatchQueue.main.async(execute: action) }
