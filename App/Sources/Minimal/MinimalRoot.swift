@@ -456,8 +456,19 @@ final class FlatTabBar: UIView {
             turn.duration = 0.7
             turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
             parts[1].layer.add(turn, forKey: "turn")
+            // PTLab 2.53 (the owner: the shake looked like the whole glyph trembling): the
+            // wrenches swell a little and swing back against the gear, then settle where
+            // they were with a soft overshoot.
             let degree = CGFloat.pi / 180
-            parts[0].layer.add(Self.keyframes("transform.rotation.z", [0, -7 * degree, 7 * degree, -5 * degree, 5 * degree, -2 * degree, 0], 0.45), forKey: "shake")
+            let swing = CAAnimationGroup()
+            let turnBack = Self.keyframes("transform.rotation.z", [0, -32 * degree, 7 * degree, -2 * degree, 0], 0.7)
+            turnBack.keyTimes = [0, 0.38, 0.68, 0.86, 1]
+            let swell = Self.keyframes("transform.scale", [1, 1.12, 0.97, 1.01, 1], 0.7)
+            swell.keyTimes = [0, 0.38, 0.68, 0.86, 1]
+            for part in [turnBack, swell] { part.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4) }
+            swing.animations = [turnBack, swell]
+            swing.duration = 0.7
+            parts[0].layer.add(swing, forKey: "swing")
         }
     }
 
