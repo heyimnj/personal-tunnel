@@ -198,8 +198,14 @@ final class HoldMenuView: UIView {
 
     /// The pressed row stays bright above the dim, where it is.
     private func lift(_ view: UIView, _ rect: CGRect) {
+        #if LAB
+        // PTLab 2.40: the picture as the row is now (a held server's whole name).
+        let fresh = true
+        #else
+        let fresh = false
+        #endif
         guard rect.width > 1, rect.height > 1,
-              let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+              let picture = view.resizableSnapshotView(from: rect, afterScreenUpdates: fresh, withCapInsets: .zero) else { return }
         picture.frame = view.convert(rect, to: self)
         picture.isUserInteractionEnabled = false
         // 3.5.27 (the owner): a held subscription (a part of the sheet, not a card of
@@ -216,6 +222,36 @@ final class HoldMenuView: UIView {
             glow.isUserInteractionEnabled = false
             picture.addSubview(glow)
         }
+        #if LAB
+        // PTLab 2.40 (the owner: «it grows a little and rises above the others, with a
+        // tap you feel»): a held server — a card of its own, not a subscription — grows
+        // 4 % with a soft shadow under it.
+        if view is TapControl {
+            let holder = UIView(frame: picture.frame)
+            holder.isUserInteractionEnabled = false
+            picture.frame = holder.bounds
+            holder.addSubview(picture)
+            holder.layer.shadowColor = UIColor.black.cgColor
+            holder.layer.shadowOffset = CGSize(width: 0, height: 6)
+            holder.layer.shadowRadius = 14
+            holder.layer.shadowOpacity = 0
+            holder.layer.shadowPath = UIBezierPath(roundedRect: holder.bounds, cornerRadius: view.layer.cornerRadius > 0 ? view.layer.cornerRadius : 14).cgPath
+            insertSubview(holder, aboveSubview: backdrop)
+            lifted = holder
+            Haptics.soft(0.8)
+            let dark = traitCollection.userInterfaceStyle == .dark
+            let rise = UIViewPropertyAnimator(duration: 0.38, timingParameters: UISpringTimingParameters(dampingRatio: 0.72, initialVelocity: .zero))
+            rise.addAnimations { holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04) }
+            let shade = CABasicAnimation(keyPath: "shadowOpacity")
+            shade.fromValue = 0
+            shade.toValue = dark ? 0.45 : 0.16
+            shade.duration = 0.25
+            holder.layer.shadowOpacity = dark ? 0.45 : 0.16
+            holder.layer.add(shade, forKey: "rise")
+            run(rise)
+            return
+        }
+        #endif
         insertSubview(picture, aboveSubview: backdrop)
         lifted = picture
     }
@@ -312,6 +348,7 @@ final class HoldMenuView: UIView {
             self.card.alpha = 0
             self.backdrop.alpha = 0
             self.lifted?.alpha = 0
+            self.lifted?.transform = .identity
             guard !reduce else { return }
             self.items.alpha = 0
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)

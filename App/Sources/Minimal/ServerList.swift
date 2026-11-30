@@ -728,6 +728,23 @@ final class ServerRowView: SwipeRow {
         pingWidth?.constant = selected != nil ? 60 : 96
     }
 
+    /// PTLab 2.40: a name cut short takes two lines while the server is held (its
+    /// badges step aside for it); back to one line after.
+    func showWholeName(_ whole: Bool) {
+        if whole {
+            name.layoutIfNeeded()
+            let needed = name.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: name.bounds.height)).width
+            guard needed > name.bounds.width + 0.5 else { return }
+            name.numberOfLines = 2
+            badges.isHidden = true
+        } else {
+            guard name.numberOfLines != 1 else { return }
+            name.numberOfLines = 1
+            badges.isHidden = false
+        }
+        layoutIfNeeded()
+    }
+
     func setHeld(_ held: Bool) {
         UIView.animate(withDuration: 0.18) {
             self.card.backgroundColor = held ? UIColor.label.withAlphaComponent(0.09) : (self.plain ? .clear : .secondarySystemGroupedBackground)
@@ -1778,7 +1795,16 @@ final class ServerListView: UIScrollView {
                 onHold?(section.id, nil, point, (view: surface as UIView, rect: place, lift: lift)) {}
             } else if let row = rows.values.first(where: { $0.superview === surface && $0.frame.contains(local) }) {
                 row.setHeld(true)
-                onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in row?.setHeld(false) }
+                #if LAB
+                // PTLab 2.40 (the owner): the held server shows its whole name, in two lines.
+                row.showWholeName(true)
+                #endif
+                onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in
+                    row?.setHeld(false)
+                    #if LAB
+                    row?.showWholeName(false)
+                    #endif
+                }
             }
             return
         }

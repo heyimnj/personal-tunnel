@@ -247,8 +247,10 @@ final class ControlGlassView: UIView {
         // PTLab 2.39 (the owner: the look the two buttons take in the app switcher — the
         // background's own colour, a little lighter, a thin even edge, no shine or shadow).
         if Self.flat {
-            effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
-            effectView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.03) : UIColor.white.withAlphaComponent(0.14) }
+            // 2.40 (the owner: «just grey»): no blur — a material greys what is under it.
+            // A thin veil of white: the background's own colour, a little lighter.
+            effectView.effect = nil
+            effectView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.white.withAlphaComponent(0.22) }
             effectView.alpha = CGFloat(Prefs.opacity(Prefs.glassOpacityKey) * Prefs.opacity(opacityKey))
             updateRimColors()
             return
@@ -283,7 +285,8 @@ final class ControlGlassView: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         if Self.flat {
             // An even hairline all round, as in the app switcher.
-            let edge = dark ? UIColor.white.withAlphaComponent(0.16) : UIColor(red: 0.42, green: 0.52, blue: 0.62, alpha: 0.45)
+            // See-through too, so it takes the background's hue (a deeper shade of it).
+            let edge = dark ? UIColor.white.withAlphaComponent(0.16) : UIColor.black.withAlphaComponent(0.16)
             rim.colors = [edge, edge].map(\.cgColor)
             rim.locations = [0, 1]
             rimShape.lineWidth = 1
