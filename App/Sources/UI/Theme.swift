@@ -442,7 +442,9 @@ class TapControl: UIControl {
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
-        touchStart = touch.location(in: self)
+        // On the screen, not on the control: a page that moves with the finger carries
+        // the card with it, and on the card the finger seems to stand still.
+        touchStart = touch.location(in: nil)
         touchTravel = 0
         drift = .zero
         if ripple, !UIAccessibility.isReduceMotionEnabled { spread(from: touch.location(in: self)) }
@@ -454,7 +456,7 @@ class TapControl: UIControl {
     /// it ran off over the edge, unseen, and was gone.
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let going = super.continueTracking(touch, with: event)
-        let here = touch.location(in: self)
+        let here = touch.location(in: nil)
         touchTravel = max(touchTravel, hypot(here.x - touchStart.x, here.y - touchStart.y))
         if ripple, let shade, !UIAccessibility.isReduceMotionEnabled {
             let point = touch.location(in: self)
