@@ -35,8 +35,20 @@ struct DisclosureSpring {
     mutating func step(_ dt: CGFloat) {
         if target == 0, let time = closeTime {
             let t = time + min(dt, 1.0 / 30)
+            #if LAB
+            // PTLab 2.48 (the owner: «too blunt — can the spring come back?»): the spring's
+            // own shape (critically damped, from rest: it eases in, then out), stretched so
+            // that it ends exactly at 0.42 s instead of creeping on.
+            let duration: CGFloat = 0.42
+            let p = min(1, t / duration)
+            let omegaT: CGFloat = 6 * p
+            let spring = (1 + omegaT) * exp(-omegaT)
+            let end: CGFloat = 7 * exp(-6)
+            let eased = 1 - (spring - end) / (1 - end)
+            #else
             let p = min(1, t / Self.closeDuration)
             let eased = 1 - pow(1 - p, 3)
+            #endif
             let next = closeFrom * (1 - eased)
             velocity = dt > 0 ? (next - value) / dt : 0
             value = next

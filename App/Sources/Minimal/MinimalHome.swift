@@ -425,8 +425,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         hideDots = work
         // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s;
-        // 3.10.2: 0.6 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        // 3.10.2: 0.6 s; 3.10.3: 0.5 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     private func settled() {
@@ -730,6 +730,14 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
                         // page with it): at 0 from the start, iOS's own fade taken off.
                         sub.layer.removeAllAnimations()
                         sub.alpha = 0
+                        // 2.48 (the log: iOS set it back to 1 after this, and added its fade
+                        // later in the move): again on the next frames, its fade taken off.
+                        for delay in [0.0, 0.016, 0.033, 0.05] {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak sub] in
+                                sub?.layer.removeAllAnimations()
+                                sub?.alpha = 0
+                            }
+                        }
                         #endif
                         for fill in sub.subviews where type(of: fill) == UIView.self && fill.subviews.isEmpty && !pages.contains(where: { $0 === fill }) {
                             fill.alpha = 0
@@ -750,12 +758,15 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
                     return String(format: "w%.2f a%.2f", white, alpha)
                 } ?? "-"
                 let role = pages.contains { $0 === view } ? " [page]" : ""
-                lines.append(String(repeating: "  ", count: 3 - depth) + "\(type(of: view)) alpha \(String(format: "%.2f", view.alpha)) fill \(fill) hidden \(view.isHidden)" + role)
+                let shown = view.layer.presentation()?.opacity ?? view.layer.opacity
+                let filters = (view.layer.filters?.count ?? 0) + (view.layer.compositingFilter == nil ? 0 : 1)
+                let animations = view.layer.animationKeys()?.joined(separator: ",") ?? ""
+                lines.append(String(repeating: "  ", count: 3 - depth) + "\(type(of: view)) alpha \(String(format: "%.2f", view.alpha)) on screen \(String(format: "%.2f", shown)) fill \(fill) filters \(filters) layers \(view.layer.sublayers?.count ?? 0) anim [\(animations)]" + role)
                 guard depth > 0 else { return }
                 for sub in view.subviews where !pages.contains(where: { $0 === sub }) { describe(sub, depth - 1, &lines) }
                 for sub in view.subviews where pages.contains(where: { $0 === sub }) { lines.append(String(repeating: "  ", count: 4 - depth) + "\(type(of: sub)) [page]") }
             }
-            for delay in [0.0, 0.15] {
+            for delay in [0.0, 0.1, 0.25, 0.4] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     var lines: [String] = []
                     describe(container.superview ?? container, 3, &lines)
