@@ -698,6 +698,18 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         // takes the arrow away itself, as in Settings — only once analytics is shown
         // (`didShow`). Going in, it shows at once.
         if !isRoot { navigationController.setNavigationBarHidden(false, animated: animated) }
+        // 3.8.1 (the owner: analytics came in dimmed for its first second, and brightened
+        // with a jump): the bar now fades with the move back, still there (not hidden
+        // in the middle of it — that left the arrow behind), and goes when it ends.
+        if isRoot, !navigationController.isNavigationBarHidden, let coordinator = navigationController.transitionCoordinator {
+            let bar = navigationController.navigationBar
+            coordinator.animate(alongsideTransition: { _ in bar.alpha = 0 }, completion: { [weak navigationController] context in
+                if !context.isCancelled, navigationController?.topViewController === viewController {
+                    navigationController?.setNavigationBarHidden(true, animated: false)
+                }
+                bar.alpha = 1
+            })
+        }
         for control in dotControls { control.isHidden = !isRoot }
     }
 

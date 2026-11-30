@@ -282,4 +282,20 @@ final class WarpAndLeakTests: XCTestCase {
         XCTAssertEqual(DNSLeakReport.parse(Data(#"[{"ip":"DNS may be leaking.","type":"conclusion"}]"#.utf8))?.leaking, true)
         XCTAssertNil(DNSLeakReport.parse(Data("x".utf8)))
     }
+
+    /// 3.8.1: a public resolver anywhere, or any in the VPN's country, is not a leak; the provider's DNS at home is.
+    func testDNSLeakVerdict() throws {
+        func report(_ resolvers: [(String, String)]) throws -> DNSLeakReport {
+            var items = [#"{"ip":"203.0.113.5","country_name":"USA","org":"Hosting Inc","type":"ip"}"#]
+            items += resolvers.map { #"{"ip":"198.51.100.1","country_name":"\#($0.1)","org":"\#($0.0)","type":"dns"}"# }
+            items.append(#"{"ip":"DNS may be leaking.","type":"conclusion"}"#)
+            return try XCTUnwrap(DNSLeakReport.parse(Data("[\(items.joined(separator: ","))]".utf8)))
+        }
+        XCTAssertTrue(try report([("CloudFlare Inc", "USA"), ("Cloudflare, Inc.", "Netherlands")]).leaks.isEmpty)
+        XCTAssertTrue(try report([("Some ISP", "USA")]).leaks.isEmpty)
+        XCTAssertTrue(try report([("Hosting Inc", "Germany")]).leaks.isEmpty)
+        let leaking = try report([("CloudFlare Inc", "USA"), ("Rostelecom", "Russia")])
+        XCTAssertEqual(leaking.leaks.map(\.network), ["Rostelecom"])
+        XCTAssertEqual(DNSLeakReport.summary(leaking.leaks), "Rostelecom (Russia)")
+    }
 }

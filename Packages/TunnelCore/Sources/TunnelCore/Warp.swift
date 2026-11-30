@@ -121,10 +121,32 @@ public struct DNSLeakReport: Equatable, Sendable {
         return report
     }
 
+    /// Big public resolvers: the tunnel's own DNS goes to one of them through the
+    /// VPN, and they answer from the point nearest the VPN's server — not a leak.
+    static let publicResolvers = ["cloudflare", "google", "quad9", "opendns", "cisco", "adguard", "nextdns", "yandex", "comss", "controld"]
+
+    /// 3.8.1 (the owner: «2 resolvers… possible leak: CloudFlare (USA)» with the kill
+    /// switch on): bash.ws calls any resolver not of the VPN's own network a leak. A
+    /// resolver leaks only when it is neither a big public one nor in a country the
+    /// VPN's address is in — the provider's DNS, say.
+    public var leaks: [Entry] {
+        let countries = Set(addresses.map(\.country).filter { !$0.isEmpty })
+        return resolvers.filter { entry in
+            let network = entry.network.lowercased()
+            if Self.publicResolvers.contains(where: { network.contains($0) }) { return false }
+            if addresses.contains(where: { !$0.network.isEmpty && $0.network == entry.network }) { return false }
+            return entry.country.isEmpty || !countries.contains(entry.country)
+        }
+    }
+
     /// The resolvers' networks and countries, each once: «Google LLC (USA)».
     public var resolverSummary: String {
+        Self.summary(resolvers)
+    }
+
+    public static func summary(_ entries: [Entry]) -> String {
         var seen: [String] = []
-        for entry in resolvers {
+        for entry in entries {
             let text = entry.country.isEmpty ? entry.network : "\(entry.network) (\(entry.country))"
             if !seen.contains(text) { seen.append(text) }
         }

@@ -32,13 +32,39 @@ enum WarpService {
     /// Registers a device with Cloudflare and adds the WARP entry.
     static func create() async throws {
         let key = Curve25519.KeyAgreement.PrivateKey()
-        var request = URLRequest(url: Warp.registrationURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        for (name, value) in Warp.headers { request.setValue(value, forHTTPHeaderField: name) }
-        request.httpBody = Warp.registrationBody(publicKey: key.publicKey.rawRepresentation.base64EncodedString())
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
-        let (data, response) = try await URLSession(configuration: configuration).data(for: request)
+        let body = Warp.registrationBody(publicKey: key.publicKey.rawRepresentation.base64EncodedString())
+        // 3.8.1 (the owner: «bad URL» from 3.8): a second try the plainest way (the
+        // shared session, only the content type) if the first fails before an answer;
+        // what failed goes to the service log.
+        var reply: (Data, URLResponse)?
+        var failure: Error?
+        for plain in [false, true] where reply == nil {
+            var request = URLRequest(url: Warp.registrationURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            request.httpMethod = "POST"
+            if plain {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            } else {
+                for (name, value) in Warp.headers { request.setValue(value, forHTTPHeaderField: name) }
+            }
+            request.httpBody = body
+            do {
+                if plain {
+                    reply = try await URLSession.shared.data(for: request)
+                } else {
+                    let configuration = URLSessionConfiguration.ephemeral
+                    configuration.urlCache = nil
+                    reply = try await URLSession(configuration: configuration).data(for: request)
+                }
+            } catch {
+                failure = error
+                let code = (error as NSError).code
+                await MainActor.run { App.shared.core.note(Lf("WARP: запрос регистрации не прошёл (%@, код %@)", plain ? "2" : "1", "\(code)"), level: 3) }
+            }
+        }
+        guard let (data, response) = reply else {
+            let code = (failure as NSError?)?.code ?? 0
+            throw ImportError(Lf("Не удалось связаться с Cloudflare (код %@). Подробности — в журнале службы.", "\(code)"))
+        }
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200 ..< 300).contains(code), let account = Warp.account(from: data, privateKey: key.rawRepresentation.base64EncodedString()) else {
             throw ImportError(Lf("Cloudflare не выдал WARP (HTTP %@). Возможно, его API недоступен из этой сети.", "\(code)"))

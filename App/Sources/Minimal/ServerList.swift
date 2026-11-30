@@ -673,20 +673,44 @@ final class ServerRowView: SwipeRow {
         pingButton.addSubview(latency)
         // 3.5.19 (the owner: a tap meant for the ping chose the server): the button
         // reaches the card's right edge and is wider; the figure stays where it was.
-        latency.pin(to: pingButton, insets: UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 16))
+        // 3.8.1 (the owner: names cut short by the ping's wide tap room): the button keeps
+        // its room, but over the row — the name and badges go under its empty part, up
+        // to the figure itself (`pingSpace`: what the figure takes).
+        latency.translatesAutoresizingMaskIntoConstraints = false
+        ping.setContentHuggingPriority(.required, for: .horizontal)
+        ping.setContentCompressionResistancePriority(.required, for: .horizontal)
+        NSLayoutConstraint.activate([
+            latency.trailingAnchor.constraint(equalTo: pingButton.trailingAnchor, constant: -16),
+            latency.topAnchor.constraint(equalTo: pingButton.topAnchor), latency.bottomAnchor.constraint(equalTo: pingButton.bottomAnchor),
+            latency.leadingAnchor.constraint(greaterThanOrEqualTo: pingButton.leadingAnchor, constant: 8),
+        ])
         pingWidth = pingButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 96)
         pingWidth?.isActive = true
-        pingButton.setContentHuggingPriority(.required, for: .horizontal)
-        pingButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let fit = pingButton.widthAnchor.constraint(equalToConstant: 0)
+        fit.priority = .defaultLow
+        fit.isActive = true
+        // Room for «1234 ms» (so the name does not change width with each figure), more for a longer word.
+        let reserve = ceil(("0000 ms" as NSString).size(withAttributes: [.font: ping.font as Any]).width) + 16
+        let pingSpace = UIView()
+        pingSpace.isUserInteractionEnabled = false
+        let steady = pingSpace.widthAnchor.constraint(equalToConstant: reserve)
+        steady.priority = .defaultHigh
+        NSLayoutConstraint.activate([steady, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16)])
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingButton])
+        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace])
         text.isUserInteractionEnabled = false
         leading.isUserInteractionEnabled = false
         sliding.addSubview(row)
         row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0))
-        NSLayoutConstraint.activate([pingButton.heightAnchor.constraint(equalTo: row.heightAnchor)])
+        pingButton.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(pingButton)
+        NSLayoutConstraint.activate([
+            pingSpace.heightAnchor.constraint(equalTo: row.heightAnchor),
+            pingButton.topAnchor.constraint(equalTo: row.topAnchor), pingButton.bottomAnchor.constraint(equalTo: row.bottomAnchor),
+            pingButton.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+        ])
     }
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
@@ -1184,6 +1208,12 @@ final class ServerListView: UIScrollView {
     private var travel: [Int64: CGFloat] = [:]
     /// A closing subscription whose head was scrolled away brings the list back to it.
     private var anchors: [Int64: (offset: CGFloat, from: CGFloat)] = [:]
+    /// 3.8.1 (the owner's video: a subscription opened down the screen, its head at the
+    /// top, folded with two jerks): the list has to come back as the subscription
+    /// closes (nothing below it). It stood while the servers past the screen folded,
+    /// then was pulled along at full speed and stopped short. Now it moves from where it
+    /// is to where it will rest with the closing itself, from the first frame.
+    private var pulls: [Int64: (start: CGFloat, end: CGFloat)] = [:]
     private var surfaces: [Int64: SurfaceView] = [:]
     private var rows: [String: ServerRowView] = [:]
     private var pool: [ServerRowView] = []
@@ -1343,7 +1373,19 @@ final class ServerListView: UIScrollView {
             travel[id] = distance
             let top = surface.frame.minY - adjustedContentInset.top
             anchors[id] = contentOffset.y > top ? (contentOffset.y, distance) : nil
+            // Where the list will rest once it is closed: as long as it is then, no shorter
+            // than a screen with the search tucked away.
+            let floor = leading > 0 ? bounds.height - adjustedContentInset.top - adjustedContentInset.bottom + leading : 0
+            let after = max(floor, contentSize.height - shown)
+            let end = max(-adjustedContentInset.top, after + adjustedContentInset.bottom - bounds.height)
+            if contentOffset.y > end + 0.5, !isDragging {
+                pulls[id] = (contentOffset.y, end)
+                anchors[id] = nil
+            } else {
+                pulls[id] = nil
+            }
         }
+        if open { pulls[id] = nil }
         spring.target = open ? 1 : 0
         springs[id] = spring
         layoutList()
@@ -1393,6 +1435,8 @@ final class ServerListView: UIScrollView {
     /// the list's own scrolling also begins a drag; it used to end a closing at once.)
     @objc private func dragged(_ pan: UIPanGestureRecognizer) {
         guard pan.state == .began, link != nil else { return }
+        // The finger takes the list: it is no longer brought back by a closing.
+        pulls = [:]
         // At the top a downward drag closes the sheet: nothing may move the list under it.
         if contentOffset.y <= -adjustedContentInset.top + 1, pan.velocity(in: self).y > 0 {
             finishAll()
@@ -1407,6 +1451,7 @@ final class ServerListView: UIScrollView {
             travel[id] = nil
             anchors[id] = nil
         }
+        pulls = [:]
         link?.invalidate()
         link = nil
         layoutList()
@@ -1452,7 +1497,7 @@ final class ServerListView: UIScrollView {
             spring.step(dt)
             if spring.target == 0, spring.value < 0 { spring = DisclosureSpring(0) }
             springs[id] = spring
-            if spring.isSettled { travel[id] = nil; anchors[id] = nil } else { moving = true }
+            if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
         }
         layoutList()
         if !moving {
@@ -1554,6 +1599,12 @@ final class ServerListView: UIScrollView {
         if contentSize != size { contentSize = size }
         // A closing subscription near the end pulls the list back with it.
         let maxOffset = max(-adjustedContentInset.top, contentSize.height + adjustedContentInset.bottom - bounds.height)
+        if !isDragging, !isDecelerating {
+            for (id, pull) in pulls {
+                let value = max(0, min(1, springs[id]?.value ?? 0))
+                contentOffset.y = pull.end + (pull.start - pull.end) * value
+            }
+        }
         if contentOffset.y > maxOffset, !isDragging { contentOffset.y = maxOffset }
         if !isDragging, !isDecelerating {
             for (id, anchor) in anchors {

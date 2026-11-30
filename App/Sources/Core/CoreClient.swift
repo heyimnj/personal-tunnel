@@ -152,6 +152,9 @@ final class CoreClient {
     private var sitesCarried: [String: SiteTraffic] = [:]
     private var sitesBase: [String: Int64] = [:]
     private var siteOf: [String: String] = [:]
+    /// 3.8.1 (the owner: a bare address among the sites): the name seen for an address
+    /// (a connection that came with both), to put a nameless connection under it.
+    private var nameOf: [String: String] = [:]
 
     static func setUp(paths: SharedPaths) {
         let options = LibboxSetupOptions()
@@ -204,6 +207,7 @@ final class CoreClient {
         sitesCarried = [:]
         sitesBase = [:]
         siteOf = [:]
+        nameOf = [:]
     }
 
     /// What the session's earlier core instances counted, as the extension stored it.
@@ -245,8 +249,18 @@ final class CoreClient {
 
     /// The site a connection counts under: the domain the core sniffed or resolved,
     /// else the address without its port.
-    private static func site(of item: LibboxConnection) -> String {
-        if !item.domain.isEmpty { return item.domain.lowercased() }
+    private func site(of item: LibboxConnection) -> String {
+        let address = Self.address(of: item)
+        if !item.domain.isEmpty {
+            let name = item.domain.lowercased()
+            if !address.isEmpty, address != name, nameOf.count < 4000 { nameOf[address] = name }
+            return name
+        }
+        return nameOf[address] ?? address
+    }
+
+    /// The destination without its port.
+    private static func address(of item: LibboxConnection) -> String {
         var host = item.destination
         if host.hasPrefix("["), let end = host.firstIndex(of: "]") {
             host = String(host[host.index(after: host.startIndex) ..< end])
@@ -505,7 +519,12 @@ final class CoreClient {
         }
         for (site, traffic) in allSites {
             let shown = traffic.bytes - sitesBase[site, default: 0]
-            if shown > 0 { result.domains[site] = SiteTraffic(bytes: shown, route: traffic.route) }
+            guard shown > 0 else { continue }
+            // An address counted before its name was seen goes under the name now.
+            let name = nameOf[site] ?? site
+            var entry = result.domains[name, default: SiteTraffic(bytes: 0, route: traffic.route)]
+            entry.bytes += shown
+            result.domains[name] = entry
         }
         return result
     }
@@ -573,7 +592,7 @@ final class CoreClient {
                 let total = item.uplinkTotal + item.downlinkTotal
                 let delta = total - counted[id, default: 0]
                 // 3.8: sites — the device's own connections, not the tunnel's DNS or the app's tests.
-                let site = route == CoreConnections.dns || route == CoreConnections.probes ? nil : Self.site(of: item)
+                let site = route == CoreConnections.dns || route == CoreConnections.probes ? nil : self.site(of: item)
                 if delta > 0 {
                     counted[id] = total
                     sessionRoutes[route, default: 0] += delta

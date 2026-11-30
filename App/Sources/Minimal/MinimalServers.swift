@@ -637,7 +637,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                     self.barSliding = true
                     // PTLab 2.33 (the owner's note): the fill leaves to the right edge
                     // instead of fading where it stands.
-                    self.barFill.frame = CGRect(x: box.bounds.width, y: 0, width: 0, height: box.bounds.height)
+                    // 3.8.1 (the owner): a test stopped before its end — the same slide the
+                    // other way, to the left edge.
+                    self.barFill.frame = CGRect(x: complete ? box.bounds.width : 0, y: 0, width: 0, height: box.bounds.height)
                 } else {
                     self.barFill.alpha = 0
                 }

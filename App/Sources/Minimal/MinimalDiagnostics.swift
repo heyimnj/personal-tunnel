@@ -400,12 +400,16 @@ final class ModernDiagnosticsViewController: UIViewController {
             do {
                 let report = try await LeakTest.dns()
                 vpn = report.addresses.first
-                let figure = Format.plural(report.resolvers.count, L("резолвер"), L("резолвера"), L("резолверов"))
+                // 3.8.1 (the owner: «2 resolvers» meant nothing, and a leak was shown for
+                // Cloudflare — the tunnel's own DNS): the DNS servers that looked the names
+                // up; a leak only for one that is not public and not in the VPN's country.
+                let figure = Format.plural(report.resolvers.count, L("сервер DNS"), L("сервера DNS"), L("серверов DNS"))
                 let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
-                if report.leaking == true {
-                    self.dnsLeak = .warning(figure: figure, caption: Lf("Возможна утечка: %@", summary))
+                let leaks = report.leaks
+                if !leaks.isEmpty {
+                    self.dnsLeak = .warning(figure: figure, caption: Lf("Возможна утечка: имена узнаёт %@ — не через VPN", DNSLeakReport.summary(leaks)))
                 } else {
-                    self.dnsLeak = .passed(figure: figure, caption: Lf("Утечки нет: %@", summary))
+                    self.dnsLeak = .passed(figure: figure, caption: Lf("Утечки нет: имена узнаёт %@ через VPN", summary))
                 }
             } catch {
                 self.dnsLeak = .failed(error.localizedDescription)

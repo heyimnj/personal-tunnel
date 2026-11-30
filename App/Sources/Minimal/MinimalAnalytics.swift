@@ -2697,6 +2697,8 @@ final class SitesTrafficViewController: UITableViewController {
     /// «rr5---sn….googlevideo.com» → googlevideo.com, «news.bbc.co.uk» → bbc.co.uk;
     /// an address stays whole.
     static func site(_ host: String) -> String {
+        // 3.8.1 (the owner: a bare 17.253.39.134): all of 17.0.0.0/8 is Apple's (push and iCloud often go by address).
+        if host.hasPrefix("17."), host.allSatisfy({ $0.isNumber || $0 == "." }) { return "apple.com" }
         if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return host }
         let labels = host.split(separator: ".")
         guard labels.count > 2 else { return host }

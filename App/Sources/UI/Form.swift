@@ -381,22 +381,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 // button is the menu's anchor — its value changing width moved the open
                 // menu. It is left as it is while the menu is open, and redrawn as it closes.
                 button.needsRedraw = true
-                // 3.7.1 (the owner: a subscription folded shut after every server, «^»
-                // did nothing): the open menu keeps its place; only its marks and
-                // counts follow the choice. Before, the whole menu was put in place of
-                // the open subscription.
-                // 3.8 beta 5 (the owner: in beta 3 the open menu jumped as it was rebuilt
-                // from new items; in 3.7.1 marks changed in place showed only after it
-                // closed): the open level is handed back with its own items — the tapped
-                // one's mark already flipped — so it redraws the mark and nothing moves.
-                // 3.8 (the owner: the twitch was still there): a new copy of the level
-                // reloaded it. Now the open level is handed back itself, only the marks
-                // of its own items set to what is chosen now — UIKit redraws them in place.
-                let fresh = FormViewController.states(of: build(refresh).children)
-                button.contextMenuInteraction?.updateVisibleMenu { visible in
-                    FormViewController.apply(fresh, to: visible.children)
-                    return visible
-                }
+                // 3.8.1 (the owner: «as it was — tap, and the menu goes»): the menu closes
+                // on a choice; its value is redrawn as it closes — or now, if it has
+                // closed already (UIKit may run the choice after the menu is gone).
+                if !button.isMenuOpen { button.onMenuEnd?() }
             }
             configure(button)
             button.onMenuEnd = { [weak button] in
@@ -790,38 +778,29 @@ final class FormSwipeRow: SwipeRow {
     required init?(coder _: NSCoder) { fatalError() }
 }
 
-extension FormViewController {
-    /// Marks of a menu's actions by identifier, nested levels included.
-    static func states(of elements: [UIMenuElement]) -> [UIAction.Identifier: UIMenuElement.State] {
-        var result: [UIAction.Identifier: UIMenuElement.State] = [:]
-        for element in elements {
-            if let action = element as? UIAction { result[action.identifier] = action.state }
-            if let menu = element as? UIMenu { result.merge(states(of: menu.children)) { $1 } }
-        }
-        return result
-    }
-
-    /// Sets the marks in place (only where they differ).
-    static func apply(_ states: [UIAction.Identifier: UIMenuElement.State], to elements: [UIMenuElement]) {
-        for element in elements {
-            if let action = element as? UIAction, let state = states[action.identifier], action.state != state { action.state = state }
-            if let menu = element as? UIMenu { apply(states, to: menu.children) }
-        }
-    }
-}
-
 /// 3.8 beta 6: a menu button that says when its menu closes (to redraw its value
 /// then, not while the menu hangs from it).
 final class MenuButton: UIButton {
     var onMenuEnd: (() -> Void)?
     var needsRedraw = false
+    private(set) var isMenuOpen = false
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willDisplayMenuFor: configuration, animator: animator)
+        isMenuOpen = true
+    }
 
     override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
                                          animator: (any UIContextMenuInteractionAnimating)?) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
         if let animator {
-            animator.addCompletion { [weak self] in self?.onMenuEnd?() }
+            animator.addCompletion { [weak self] in
+                self?.isMenuOpen = false
+                self?.onMenuEnd?()
+            }
         } else {
+            isMenuOpen = false
             onMenuEnd?()
         }
     }

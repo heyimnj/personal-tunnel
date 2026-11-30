@@ -933,3 +933,10 @@
 "IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него" = "IPv6 %@ (%@) is not where the VPN is: it may go past it";
 "IPv6 до сайтов не доходит — утекать нечему" = "IPv6 does not reach sites — nothing to leak";
 "Сервис проверки не ответил." = "The check service did not answer.";
+"WARP: запрос регистрации не прошёл (%@, код %@)" = "WARP: the registration request failed (%@, code %@)";
+"Не удалось связаться с Cloudflare (код %@). Подробности — в журнале службы." = "Could not reach Cloudflare (code %@). Details are in the service log.";
+"сервер DNS" = "DNS server";
+"сервера DNS" = "DNS servers";
+"серверов DNS" = "DNS servers";
+"Возможна утечка: имена узнаёт %@ — не через VPN" = "Possible leak: names are looked up by %@, not through the VPN";
+"Утечки нет: имена узнаёт %@ через VPN" = "No leak: names are looked up by %@ through the VPN";

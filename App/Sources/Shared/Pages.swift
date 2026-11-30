@@ -192,7 +192,9 @@ final class DiagnosticsViewController: UIViewController {
                 let report = try await LeakTest.dns()
                 vpnCountry = report.addresses.first?.country ?? ""
                 let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
-                self.dnsLeakResult = report.leaking == true ? Lf("Возможна утечка: %@", summary) : Lf("Утечки нет: %@", summary)
+                // 3.8.1: as in the Minimal style (`DNSLeakReport.leaks`).
+                let leaks = report.leaks
+                self.dnsLeakResult = !leaks.isEmpty ? Lf("Возможна утечка: имена узнаёт %@ — не через VPN", DNSLeakReport.summary(leaks)) : Lf("Утечки нет: имена узнаёт %@ через VPN", summary)
             } catch {
                 self.dnsLeakResult = Lf("Не отвечает: %@", error.localizedDescription)
             }
