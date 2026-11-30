@@ -1,6 +1,6 @@
 // PTLab: своя версия, номер сборки только растёт.
-MARKETING_VERSION = 2.53
-CURRENT_PROJECT_VERSION = 66
+MARKETING_VERSION = 2.54
+CURRENT_PROJECT_VERSION = 67
 
 // Для Info.plist (как у приложения): имя, схема, группа (строгая, своя — см. AppGroupStrict).
 PT_DISPLAY_NAME = PTLab

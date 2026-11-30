@@ -126,7 +126,6 @@ final class HoldMenuView: UIView {
     private var dims = true
     /// Pictures of views that stay bright above the dim (the servers sheet's bottom
     /// bar, 3.6.15), with the lifted row.
-    private var kept: [UIView] = []
 
     /// The menu's surface: the cards' colour, a step lighter in dark mode so it
     /// stands off the cards it covers.
@@ -270,45 +269,24 @@ final class HoldMenuView: UIView {
         lifted = picture
     }
 
+    /// 3.10.5 (the owner: a ping under the menu still froze — pictures of the bar,
+    /// even taken every frame, did not move): no pictures at all; the dim has holes in
+    /// the shape of what stays bright, and the real bar shows through them, live.
     private func keep(_ views: [UIView]) {
+        let path = UIBezierPath(rect: bounds)
+        var any = false
         for view in views where view.window != nil && !view.isHidden && view.alpha > 0.01 {
-            guard let picture = view.snapshotView(afterScreenUpdates: false) else { continue }
-            picture.frame = view.convert(view.bounds, to: self)
-            picture.isUserInteractionEnabled = false
-            insertSubview(picture, belowSubview: card)
-            kept.append(picture)
-            keptSources.append(view)
+            let frame = view.convert(view.bounds, to: self)
+            let radius = view.layer.cornerRadius > 0 ? view.layer.cornerRadius : min(frame.width, frame.height) / 2
+            path.append(UIBezierPath(roundedRect: frame, cornerRadius: radius))
+            any = true
         }
-        // 3.10.4 (the owner: a ping running under the menu lost its fill's ending): the
-        // pictures are taken again every frame while the menu is up, so what moves in
-        // the bar (the ping's fill and its slide away) is seen moving.
-        guard !keptSources.isEmpty else { return }
-        let link = CADisplayLink(target: KeepTicker(self), selector: #selector(KeepTicker.tick))
-        link.add(to: .main, forMode: .common)
-        keepLink = link
-    }
-
-    private var keptSources: [UIView] = []
-    private var keepLink: CADisplayLink?
-
-    fileprivate func refreshKept() {
-        guard !leaving else { return }
-        for (index, source) in keptSources.enumerated() where index < kept.count {
-            guard source.window != nil, let picture = source.snapshotView(afterScreenUpdates: false) else { continue }
-            let old = kept[index]
-            picture.frame = old.frame
-            picture.alpha = old.alpha
-            picture.isUserInteractionEnabled = false
-            insertSubview(picture, aboveSubview: old)
-            old.removeFromSuperview()
-            kept[index] = picture
-        }
-    }
-
-    override func removeFromSuperview() {
-        keepLink?.invalidate()
-        keepLink = nil
-        super.removeFromSuperview()
+        guard any else { return }
+        let mask = CAShapeLayer()
+        mask.frame = bounds
+        mask.path = path.cgPath
+        mask.fillRule = .evenOdd
+        backdrop.layer.mask = mask
     }
 
     /// A thin inset rule before the destructive action, as in system menus.
@@ -408,15 +386,5 @@ final class HoldMenuView: UIView {
         }
         animators = [shrink]
         shrink.startAnimation()
-    }
-}
-
-/// Keeps the display link from holding the menu.
-private final class KeepTicker: NSObject {
-    weak var menu: HoldMenuView?
-    init(_ menu: HoldMenuView) { self.menu = menu }
-    @objc func tick(_ link: CADisplayLink) {
-        guard let menu else { link.invalidate(); return }
-        menu.refreshKept()
     }
 }
