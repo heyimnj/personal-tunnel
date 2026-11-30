@@ -712,6 +712,28 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         // 3.8.5: 3.8.4 hid iOS's dimming view going back to analytics — in iOS 26 it also
         // holds the page leaving (the log vanished at the first touch of a swipe). Undone.
+        #if LAB
+        // PTLab 2.43 (the owner: «let us try, in PTLab»): the dimming view is left in
+        // place (it holds the page leaving) — only its dark fill is made clear: its own
+        // background and empty plain views in it (a colour, nothing else).
+        if isRoot, let coordinator = navigationController.transitionCoordinator {
+            let container = coordinator.containerView
+            let pages = [coordinator.view(forKey: .from), coordinator.view(forKey: .to)].compactMap { $0 }
+            func clearDimming(in view: UIView, depth: Int) {
+                for sub in view.subviews where !pages.contains(where: { $0 === sub }) {
+                    if String(describing: type(of: sub)).contains("Dimming") {
+                        sub.backgroundColor = .clear
+                        for fill in sub.subviews where type(of: fill) == UIView.self && fill.subviews.isEmpty && !pages.contains(where: { $0 === fill }) {
+                            fill.alpha = 0
+                        }
+                    }
+                    if depth > 0 { clearDimming(in: sub, depth: depth - 1) }
+                }
+            }
+            clearDimming(in: container, depth: 2)
+            coordinator.animate(alongsideTransition: { _ in clearDimming(in: container, depth: 2) }, completion: nil)
+        }
+        #endif
         for control in dotControls { control.isHidden = !isRoot }
     }
 

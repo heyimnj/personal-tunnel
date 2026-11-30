@@ -220,11 +220,7 @@ final class NetworkSettingsViewController: FormViewController {
                 .toggle(title: L("Локальная сеть"), get: { Prefs.localNetwork }, set: { Prefs.localNetwork = $0; changed() }),
                 .note(L("Принтеры, AirPlay, роутер и другие устройства домашней сети доступны мимо VPN. После изменения переподключите VPN.")),
             ]),
-            FormSection(L("DNS вне туннеля"), [
-                .picker(title: L("Резолверы"), options: DirectResolvers.presets.map { preset -> (value: String, title: String) in (preset.id, Prefs.resolverTitle(preset.id)) },
-                        get: { Prefs.directResolvers }, set: { Prefs.directResolvers = $0; changed() }),
-                .note(L("Адреса серверов находятся вне туннеля, по DNS over HTTPS через выбранные резолверы, а если сеть его не пропускает — обычным DNS через них же. Российские сайты при обходе — через Яндекс.")),
-            ]),
+            // 3.9 (the owner): «DNS вне туннеля» moved to «DNS».
         ]
     }
 

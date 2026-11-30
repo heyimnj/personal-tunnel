@@ -958,3 +958,4 @@
 "Свой DNS" = "Own DNS";
 "IPv4- или IPv6-адрес сервера DNS." = "The DNS server's IPv4 or IPv6 address.";
 "Это не адрес: нужен IPv4 (например, 1.1.1.1) или IPv6." = "Not an address: an IPv4 (for example 1.1.1.1) or IPv6 one is needed.";
+"Через этот сервер узнаются адреса сайтов, когда VPN включён: запрос идёт через сервер VPN, ваш провайдер его не видит. Российские сайты при обходе по-прежнему узнаются через Яндекс. Изменение применяется сразу." = "This server looks up the sites' addresses while the VPN is on: the request goes through the VPN server, your provider does not see it. Russian sites in the bypass are still looked up through Yandex. A change applies at once.";

@@ -25,9 +25,20 @@ final class DNSViewController: FormViewController {
         let note = current == TunnelDNS.customID
             ? L("Ваш сервер: сначала обычный DNS по TCP, затем DNS over HTTPS по адресу, если сервер его поддерживает.")
             : Self.choices.first { $0.id == current }?.note
+        // 3.9 (the owner): «DNS вне туннеля» is here too, under the tunnel's own.
+        let outside: [FormRow] = DirectResolvers.presets.map { preset in
+            .check(title: Prefs.resolverTitle(preset.id), selected: { Prefs.directResolvers == preset.id }, action: { [weak self] in
+                guard Prefs.directResolvers != preset.id else { return }
+                Prefs.directResolvers = preset.id
+                Haptics.tap()
+                App.shared.networkSettingsChanged()
+                self?.rebuild()
+            })
+        }
         return [
             FormSection(L("DNS через VPN"), footer: note, rows),
-            FormSection(footer: L("Через этот сервер узнаются адреса сайтов, когда VPN включён: запрос идёт через сервер VPN, ваш провайдер его не видит. Российские сайты при обходе по-прежнему узнаются через Яндекс, адреса серверов VPN — в «DNS вне туннеля». Изменение применяется сразу."), []),
+            FormSection(footer: L("Через этот сервер узнаются адреса сайтов, когда VPN включён: запрос идёт через сервер VPN, ваш провайдер его не видит. Российские сайты при обходе по-прежнему узнаются через Яндекс. Изменение применяется сразу."), []),
+            FormSection(L("DNS вне туннеля"), footer: L("Адреса серверов находятся вне туннеля, по DNS over HTTPS через выбранные резолверы, а если сеть его не пропускает — обычным DNS через них же. Российские сайты при обходе — через Яндекс."), outside),
         ]
     }
 
