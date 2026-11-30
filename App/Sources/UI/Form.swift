@@ -356,7 +356,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             cell.accessoryView = button
         case let .menu(title, value, build):
             content.text = title
-            let button = UIButton(type: .system)
+            let button = MenuButton(type: .system)
             func configure(_ button: UIButton) {
                 var configuration = UIButton.Configuration.plain()
                 configuration.title = value()
@@ -377,7 +377,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             weak var weakButton = button
             func refresh() {
                 guard let button = weakButton else { return }
-                configure(button)
+                // 3.8 beta 6 (the owner: an item still twitched on every tick): the
+                // button is the menu's anchor — its value changing width moved the open
+                // menu. It is left as it is while the menu is open, and redrawn as it closes.
+                button.needsRedraw = true
                 // 3.7.1 (the owner: a subscription folded shut after every server, «^»
                 // did nothing): the open menu keeps its place; only its marks and
                 // counts follow the choice. Before, the whole menu was put in place of
@@ -389,6 +392,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 button.contextMenuInteraction?.updateVisibleMenu { visible in visible.replacingChildren(visible.children) }
             }
             configure(button)
+            button.onMenuEnd = { [weak button] in
+                guard let button, button.needsRedraw else { return }
+                button.needsRedraw = false
+                configure(button)
+            }
             button.showsMenuAsPrimaryAction = true
             // Built afresh each time it opens: the marks show what is chosen now.
             button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
@@ -773,4 +781,21 @@ final class FormSwipeRow: SwipeRow {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// 3.8 beta 6: a menu button that says when its menu closes (to redraw its value
+/// then, not while the menu hangs from it).
+final class MenuButton: UIButton {
+    var onMenuEnd: (() -> Void)?
+    var needsRedraw = false
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
+                                         animator: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+        if let animator {
+            animator.addCompletion { [weak self] in self?.onMenuEnd?() }
+        } else {
+            onMenuEnd?()
+        }
+    }
 }
