@@ -327,13 +327,11 @@ final class FlatTabBar: UIView {
     var onSelect: ((Int) -> Void)?
     private var buttons: [UIButton] = []
     private var selected = 0
-    #if LAB
-    /// PTLab 2.51 (the owner: «make the interface alive»): the glyphs in parts over the
+    /// PTLab 2.51–2.55, 3.10.6 (the owner: «make the interface alive»): the glyphs in parts over the
     /// buttons — Home's waves leave and new ones come from the dot; the gear turns and
     /// the wrenches shake.
     private var icons: [[UIImageView]] = []
     private static let blank = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in }
-    #endif
 
     init() {
         super.init(frame: .zero)
@@ -345,14 +343,11 @@ final class FlatTabBar: UIView {
                 guard let self, !self.slideMoved else { return }
                 self.onSelect?(index)
             }, for: .touchUpInside)
-            #if LAB
             // PTLab 2.53 (the owner): the glyph comes alive as the finger lands on it
             // (a hold too), not when it lifts; a slide across the bar does not play it.
             button.addAction(UIAction { [weak self] _ in self?.play(index) }, for: .touchDown)
-            #endif
             addSubview(button)
             buttons.append(button)
-            #if LAB
             let parts: [UIImage] = index == 0 ? [MinimalIcons.homePart(0), MinimalIcons.homePart(1), MinimalIcons.homePart(2)]
                 : [MinimalIcons.settingsPart(gear: false), MinimalIcons.settingsPart(gear: true)]
             let views = parts.map { image -> UIImageView in
@@ -363,7 +358,6 @@ final class FlatTabBar: UIView {
                 return view
             }
             icons.append(views)
-            #endif
         }
         // 3.10 (the owner): hold a tab and slide — the bar is two halves, the half under
         // the finger is the tab shown; each page stays where it was.
@@ -396,10 +390,8 @@ final class FlatTabBar: UIView {
             let item = items.indices.contains(index) ? items[index] : nil
             var configuration = UIButton.Configuration.plain()
             configuration.image = item?.image?.withRenderingMode(.alwaysTemplate)
-            #if LAB
             // The room of the glyph; the parts are drawn over it.
             configuration.image = Self.blank
-            #endif
             configuration.imagePlacement = .top
             configuration.imagePadding = 3
             configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 22, weight: .medium)
@@ -417,18 +409,13 @@ final class FlatTabBar: UIView {
             }
             button.accessibilityLabel = item?.accessibilityLabel
             button.accessibilityTraits = chosen ? [.button, .selected] : .button
-            #if LAB
             if icons.indices.contains(index) {
                 for view in icons[index] { view.tintColor = configuration.baseForegroundColor }
             }
-            #endif
         }
-        #if LAB
         setNeedsLayout()
-        #endif
     }
 
-    #if LAB
     private func play(_ index: Int) {
         guard icons.indices.contains(index), !UIAccessibility.isReduceMotionEnabled else { return }
         let parts = icons[index]
@@ -490,20 +477,17 @@ final class FlatTabBar: UIView {
         animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
         return animation
     }
-    #endif
 
     override func layoutSubviews() {
         super.layoutSubviews()
         let width = bounds.width / CGFloat(max(1, buttons.count))
         for (index, button) in buttons.enumerated() {
             button.frame = CGRect(x: width * CGFloat(index), y: 0, width: width, height: bounds.height)
-            #if LAB
             button.layoutIfNeeded()
             if icons.indices.contains(index), let image = button.imageView {
                 let frame = image.convert(image.bounds, to: self)
                 for view in icons[index] { view.bounds = CGRect(origin: .zero, size: frame.size); view.center = CGPoint(x: frame.midX, y: frame.midY) }
             }
-            #endif
         }
     }
 }
