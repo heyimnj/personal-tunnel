@@ -710,6 +710,22 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
                 bar.alpha = 1
             })
         }
+        // 3.8.4 (the owner's video: analytics still came in dimmed, brightening with a jump
+        // about 0.3 s after the move back looked done): the dimming iOS lays over the page
+        // underneath is taken away only when the move is fully over. Back to analytics it
+        // is not drawn at all.
+        if isRoot, let coordinator = navigationController.transitionCoordinator {
+            let container = coordinator.containerView
+            let pages = Set([coordinator.view(forKey: .from), coordinator.view(forKey: .to)].compactMap { $0 }.map(ObjectIdentifier.init))
+            func hideDimming(in view: UIView, depth: Int) {
+                for sub in view.subviews where !pages.contains(ObjectIdentifier(sub)) {
+                    if String(describing: type(of: sub)).contains("Dimming") { sub.isHidden = true }
+                    if depth > 0 { hideDimming(in: sub, depth: depth - 1) }
+                }
+            }
+            hideDimming(in: container, depth: 2)
+            coordinator.animate(alongsideTransition: { _ in hideDimming(in: container, depth: 2) }, completion: nil)
+        }
         for control in dotControls { control.isHidden = !isRoot }
     }
 
