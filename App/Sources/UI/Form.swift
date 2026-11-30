@@ -389,7 +389,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 // from new items; in 3.7.1 marks changed in place showed only after it
                 // closed): the open level is handed back with its own items — the tapped
                 // one's mark already flipped — so it redraws the mark and nothing moves.
-                button.contextMenuInteraction?.updateVisibleMenu { visible in visible.replacingChildren(visible.children) }
+                // 3.8 (the owner: the twitch was still there): a new copy of the level
+                // reloaded it. Now the open level is handed back itself, only the marks
+                // of its own items set to what is chosen now — UIKit redraws them in place.
+                let fresh = FormViewController.states(of: build(refresh).children)
+                button.contextMenuInteraction?.updateVisibleMenu { visible in
+                    FormViewController.apply(fresh, to: visible.children)
+                    return visible
+                }
             }
             configure(button)
             button.onMenuEnd = { [weak button] in
@@ -781,6 +788,26 @@ final class FormSwipeRow: SwipeRow {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+}
+
+extension FormViewController {
+    /// Marks of a menu's actions by identifier, nested levels included.
+    static func states(of elements: [UIMenuElement]) -> [UIAction.Identifier: UIMenuElement.State] {
+        var result: [UIAction.Identifier: UIMenuElement.State] = [:]
+        for element in elements {
+            if let action = element as? UIAction { result[action.identifier] = action.state }
+            if let menu = element as? UIMenu { result.merge(states(of: menu.children)) { $1 } }
+        }
+        return result
+    }
+
+    /// Sets the marks in place (only where they differ).
+    static func apply(_ states: [UIAction.Identifier: UIMenuElement.State], to elements: [UIMenuElement]) {
+        for element in elements {
+            if let action = element as? UIAction, let state = states[action.identifier], action.state != state { action.state = state }
+            if let menu = element as? UIMenu { apply(states, to: menu.children) }
+        }
+    }
 }
 
 /// 3.8 beta 6: a menu button that says when its menu closes (to redraw its value

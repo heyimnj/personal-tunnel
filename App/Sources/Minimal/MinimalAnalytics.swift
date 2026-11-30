@@ -1568,22 +1568,16 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // 3.5.26 (the owner): no note for the routes at all.
         // PTLab 2.36 (the owner): an arrow, as on the connections card — the card opens «Куда уходит трафик».
         var routesHead: UIView = small(L("Маршруты за сеанс"))
-        #if LAB
         let routesChevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
         routesChevron.tintColor = .tertiaryLabel
         routesHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [small(L("Маршруты за сеанс")), UIView(), routesChevron])
-        #endif
         for item in [routesHead, routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
         // PTLab 2.35 (the owner): «Куда уходит трафик» opens from the routes card, as the
         // open connections open from theirs: every site of the session and its route.
-        #if LAB
         let routesView: UIView = pressable(routes, label: L("Куда уходит трафик")) { [weak self] in
             self?.present(SitesTrafficViewController.wrapped(), animated: true)
         }
-        #else
-        let routesView: UIView = routes
-        #endif
 
         // 3.6.16 (the owner): the core's memory moved to the log (`ServiceLogViewController`).
 
@@ -2700,11 +2694,22 @@ final class SitesTrafficViewController: UITableViewController {
         route == CoreConnections.direct ? .systemGray : palette[index % palette.count]
     }
 
-    /// «rr5---sn….googlevideo.com» counts as googlevideo.com.
+    /// «rr5---sn….googlevideo.com» → googlevideo.com, «news.bbc.co.uk» → bbc.co.uk;
+    /// an address stays whole.
+    static func site(_ host: String) -> String {
+        if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return host }
+        let labels = host.split(separator: ".")
+        guard labels.count > 2 else { return host }
+        let second = labels[labels.count - 2]
+        let keep = second.count <= 3 && ["co", "com", "net", "org", "gov", "edu", "ac", "msk", "spb"].contains(String(second)) ? 3 : 2
+        return labels.suffix(keep).joined(separator: ".")
+    }
+
+    /// Per site, the busiest first.
     private func show(_ connections: CoreConnections) {
         var bySite: [String: SiteTraffic] = [:]
         for (host, traffic) in connections.domains {
-            let site = host.split(separator: ".").suffix(2).joined(separator: ".")
+            let site = Self.site(host)
             var entry = bySite[site, default: SiteTraffic(bytes: 0, route: traffic.route)]
             entry.bytes += traffic.bytes
             bySite[site] = entry

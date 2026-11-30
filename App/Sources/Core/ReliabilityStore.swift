@@ -1,9 +1,9 @@
 import Foundation
 import TunnelCore
 
-/// PTLab 2.33 (the owner's note): every ping result, kept a day per server, for
-/// «Надёжность за сутки» on the server's page. In PTLab only until the owner chooses
-/// (`pt.lab.*`: not in the backup).
+/// 3.8 (PTLab 2.33, the owner's note): every ping result, kept a day per server, for
+/// «Надёжность за сутки» on the server's page. Its key `pt.lab.*` keeps it out of
+/// the backup (a day's history, nothing to restore).
 enum ReliabilityStore {
     private static let key = "pt.lab.reliability"
     private static var cached: ReliabilityLog?

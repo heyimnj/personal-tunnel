@@ -610,11 +610,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// on its way home dragged its last stretch with the finger in a frame — a jolt):
     /// a swipe the way the page already goes leaves the spring to finish (a little
     /// faster for it); only a swipe back the other way catches the page, where it shows.
-    #if LAB
+    /// 3.8: in the app too.
     static let keepsWayHome = true
-    #else
-    static let keepsWayHome = false
-    #endif
 
     /// The page is springing home and this swipe goes home too.
     private func swipeFollowsWayHome(_ pan: UIPanGestureRecognizer) -> Bool {

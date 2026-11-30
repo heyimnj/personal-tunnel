@@ -32,6 +32,8 @@ final class MinimalSettingsViewController: FormViewController {
             ]),
             FormSection([
                 .link(symbol: "folder", title: L("Управление подписками")) { [weak self] in self?.push(SubscriptionsViewController()) },
+                // 3.8 (the owner): under «Управление подписками», in one group.
+                .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
             ]),
             // 3.7 beta 4 (the owner): «Подключение» and «Правила» together; «Резервные
             // копии», «Журнал службы», «Конфиденциальность» and «О приложении» together.
@@ -44,7 +46,6 @@ final class MinimalSettingsViewController: FormViewController {
                 .link(symbol: "arrow.triangle.branch", title: L("Правила")) { [weak self] in self?.push(RulesViewController()) },
             ]),
             FormSection(footer: AboutViewController.version, [
-                .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
                 .link(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
                 .link(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
                 .link(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },

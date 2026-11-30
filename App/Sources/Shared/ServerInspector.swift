@@ -86,18 +86,16 @@ final class ServerInspectorViewController: FormViewController {
     /// PTLab 2.33 (the owner's note): «Надёжность за сутки» — answered share, median
     /// delay, an hour by hour bar. In PTLab only, until the owner chooses.
     private func reliability() -> [FormSection] {
-        #if LAB
         let key = LatencyService.key(subscriptionID, tag)
+        #if LAB
         ReliabilityStore.seedIfEmpty(key)
+        #endif
         guard let summary = ReliabilityStore.log.summary(key) else { return [] }
         return [FormSection(L("Надёжность за сутки"), footer: L("Каждая проверка пинга за последние 24 часа. Столбик — час: высота — доля ответов, красный — были отказы."), [
             .value(title: L("Отвечал"), detail: { Lf("%@ %% · %@ из %@", "\(summary.percent)", "\(summary.answered)", "\(summary.total)") }),
             .value(title: L("Медианная задержка"), detail: { summary.median.map { "\($0) ms" } ?? "—" }),
             .custom(height: 44) { ReliabilityBars(hours: summary.hours) },
         ])]
-        #else
-        return []
-        #endif
     }
 
     private func copy(_ text: String?, done: String) {

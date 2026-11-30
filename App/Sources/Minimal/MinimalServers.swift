@@ -610,11 +610,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// 3.6.25: in the app too.
     static let barHoldsAtEnd = true
     /// PTLab 2.33: the end of the fill slides away to the right (in PTLab only, until the owner chooses).
-    #if LAB
+    /// 3.8: in the app too.
     static let barSlidesAway = true
-    #else
-    static let barSlidesAway = false
-    #endif
     private var barFinish: DispatchWorkItem?
     /// 3.8 beta 5 (the owner: ping, then fold a subscription — the fill vanished instead of
     /// sliding away): while it slides, a layout of the sheet leaves it be (it put the fill

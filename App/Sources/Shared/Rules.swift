@@ -172,8 +172,7 @@ final class RuleEditorViewController: FormViewController {
         let library = App.shared.library
         func toggle(subscription id: Int64?, server key: RuleGroup.ServerKey?) {
             // 3.8 beta 5 (the owner: a tick must appear at once and the menu stay open):
-            // the menu stays; the tapped item's own mark is flipped (below), the page's
-            // value follows (`refresh`), nothing in the open menu is rebuilt.
+            // the menu stays; the open menu's marks are set in place (`refresh`), nothing in it is rebuilt.
             update(rebuildPage: false) { rule in
                 var (ids, keys) = rule.scope.picked ?? ([], [])
                 if let id { if let at = ids.firstIndex(of: id) { ids.remove(at: at) } else { ids.append(id) } }
@@ -182,14 +181,11 @@ final class RuleEditorViewController: FormViewController {
             }
             refresh()
         }
-        /// The tapped item's mark, flipped where it shows.
-        func flip(_ action: UIAction) { action.state = action.state == .on ? .off : .on }
         func server(_ node: ServerNode, in subscription: Subscription) -> UIAction {
             let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
             // 3.7.1: identifiers — the open menu's marks are matched by them (`FormViewController.sync`).
             return UIAction(title: App.shared.store.label(of: node, in: subscription).text, identifier: UIAction.Identifier("pt.scope.server.\(subscription.id).\(node.id)"),
-                            attributes: .keepsMenuPresented, state: keys.contains(key) ? .on : .off) { action in
-                flip(action)
+                            attributes: .keepsMenuPresented, state: keys.contains(key) ? .on : .off) { _ in
                 toggle(subscription: nil, server: key)
             }
         }
@@ -199,8 +195,7 @@ final class RuleEditorViewController: FormViewController {
         let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
             let chosen = keys.filter { $0.subscription == subscription.id }.count
             let whole = UIAction(title: L("Вся подписка"), identifier: UIAction.Identifier("pt.scope.whole.\(subscription.id)"),
-                                 attributes: .keepsMenuPresented, state: ids.contains(subscription.id) ? .on : .off) { action in
-                flip(action)
+                                 attributes: .keepsMenuPresented, state: ids.contains(subscription.id) ? .on : .off) { _ in
                 toggle(subscription: subscription.id, server: nil)
             }
             let servers = UIMenu(title: L("Или отдельные серверы"), identifier: UIMenu.Identifier("pt.scope.servers.\(subscription.id)"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
