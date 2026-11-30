@@ -252,8 +252,22 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     public enum Scope: Codable, Equatable, Hashable, Sendable {
         case all
+        /// 3.7 beta 6 (kept: rules saved then read them).
         case subscriptions([Int64])
         case servers([ServerKey])
+        /// 3.7 beta 7 (the owner): whole subscriptions and single servers together, as
+        /// the menu picks them. Nothing chosen: the rule does nothing.
+        case chosen(subscriptions: [Int64], servers: [ServerKey])
+
+        /// Every scope but `all` as `chosen`.
+        public var picked: (subscriptions: [Int64], servers: [ServerKey])? {
+            switch self {
+            case .all: return nil
+            case let .subscriptions(ids): return (ids, [])
+            case let .servers(keys): return ([], keys)
+            case let .chosen(ids, keys): return (ids, keys)
+            }
+        }
     }
 
     public var id: String
@@ -276,14 +290,11 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// any of them is in the subscription (`servers`: its servers' ids).
     public func applies(subscription: Int64, selected: String?, servers: [String]) -> Bool {
         guard target != nil, !entries.isEmpty else { return false }
-        switch scope {
-        case .all: return true
-        case let .subscriptions(ids): return ids.contains(subscription)
-        case let .servers(keys):
-            let mine = keys.filter { $0.subscription == subscription }.map(\.server)
-            if let selected { return mine.contains(selected) }
-            return mine.contains { servers.contains($0) }
-        }
+        guard let (ids, keys) = scope.picked else { return true }
+        if ids.contains(subscription) { return true }
+        let mine = keys.filter { $0.subscription == subscription }.map(\.server)
+        if let selected { return mine.contains(selected) }
+        return mine.contains { servers.contains($0) }
     }
 
     /// The entries of the rules for that tunnel, in the owner's order.

@@ -155,6 +155,14 @@ final class RuleGroupTests: XCTestCase {
         // Automatic selection: the server is in the subscription.
         XCTAssertTrue(server.applies(subscription: 2, selected: nil, servers: ["US", "DE"]))
         XCTAssertFalse(server.applies(subscription: 2, selected: nil, servers: ["DE"]))
+        // 3.7 beta 7: subscriptions and servers together.
+        let both = RuleGroup(name: "b", entries: ["c.ru"], target: .direct, scope: .chosen(subscriptions: [3], servers: [.init(subscription: 2, server: "US")]))
+        XCTAssertTrue(both.applies(subscription: 3, selected: "any", servers: ["any"]))
+        XCTAssertTrue(both.applies(subscription: 2, selected: "US", servers: ["US"]))
+        XCTAssertFalse(both.applies(subscription: 2, selected: "DE", servers: ["US", "DE"]))
+        XCTAssertFalse(RuleGroup(name: "none", entries: ["c.ru"], target: .direct, scope: .chosen(subscriptions: [], servers: [])).applies(subscription: 1, selected: nil, servers: []))
+        let data = try! JSONEncoder().encode(both)
+        XCTAssertEqual(try! JSONDecoder().decode(RuleGroup.self, from: data), both)
     }
 
     func testFlattenAndMigration() {

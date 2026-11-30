@@ -51,11 +51,7 @@ final class RulesViewController: FormViewController {
     /// «доменов: 3 · выбранные подписки».
     static func summary(_ rule: RuleGroup) -> String {
         var parts = [rule.entries.isEmpty ? L("нет доменов") : Lf("доменов: %@", "\(rule.entries.count)")]
-        switch rule.scope {
-        case .all: break
-        case .subscriptions: parts.append(L("выбранные подписки"))
-        case .servers: parts.append(L("выбранные серверы"))
-        }
+        if rule.scope.picked != nil { parts.append(RuleEditorViewController.scopeTitle(rule.scope)) }
         return parts.joined(separator: " · ")
     }
 
@@ -98,18 +94,23 @@ final class RuleEditorViewController: FormViewController {
     }
 
     /// Writes the rule; `apply`: the core reloads (not for the name).
-    private func update(apply: Bool = true, _ change: (inout RuleGroup) -> Void) {
+    /// `rebuildPage`: false while a menu stays open (it redraws itself; the page is
+    /// rebuilt when it closes).
+    private func update(apply: Bool = true, rebuildPage: Bool = true, _ change: (inout RuleGroup) -> Void) {
         var rules = Prefs.ruleGroups
         guard let index = rules.firstIndex(where: { $0.id == ruleID }) else { return }
         change(&rules[index])
         Prefs.ruleGroups = rules
         if apply { App.shared.networkSettingsChanged() }
-        rebuild()
+        if rebuildPage { rebuild() }
     }
 
     override func build() -> [FormSection] {
         guard let rule else { return [] }
-        let subscriptions = App.shared.library.subscriptions
+        // 3.7 beta 7 (the owner): where and for which connections — floating menus that
+        // open from the value, not lists on the page.
+        var targets: [(value: String, title: String)] = [(RoutingRule.Target.proxy.rawValue, L("Через VPN")), (RoutingRule.Target.direct.rawValue, L("Напрямую"))]
+        if rule.target == nil { targets.insert(("", L("Не выбрано")), at: 0) }
         var sections: [FormSection] = [
             FormSection([
                 .field(title: L("Название"), placeholder: L("Яндекс Карты"), get: { [weak self] in self?.rule?.name ?? "" }, set: { [weak self] name in
@@ -122,51 +123,82 @@ final class RuleEditorViewController: FormViewController {
                     Prefs.ruleGroups = rules
                 }, keyboard: .default),
             ]),
-            FormSection(L("Куда"), footer: rule.target == nil ? L("Пока не выбрано, правило не действует.") : nil, [
-                .check(title: L("Через VPN"), selected: { [weak self] in self?.rule?.target == .proxy }, action: { [weak self] in self?.update { $0.target = .proxy } }),
-                .check(title: L("Напрямую"), selected: { [weak self] in self?.rule?.target == .direct }, action: { [weak self] in self?.update { $0.target = .direct } }),
+            FormSection(footer: rule.target == nil ? L("Пока не выбрано, куда, правило не действует.") : Self.scopeNote(rule.scope), [
+                .picker(title: L("Куда"), options: targets, get: { [weak self] in self?.rule?.target?.rawValue ?? "" }, set: { [weak self] value in
+                    guard let target = RoutingRule.Target(rawValue: value) else { return }
+                    self?.update { $0.target = target }
+                }),
+                .menu(title: L("Применять"), value: { [weak self] in self.map { Self.scopeTitle($0.rule?.scope ?? .all) } ?? "" },
+                      menu: { [weak self] refresh in self?.scopeMenu(refresh) ?? UIMenu() }),
             ]),
         ]
         var domains: [FormRow] = rule.entries.map { entry in .button(title: entry, destructive: false) { [weak self] in self?.confirmRemove(entry) } }
         domains.append(.button(title: L("Добавить домены"), destructive: false) { [weak self] in self?.askEntries() })
         sections.append(FormSection(L("Домены"), footer: L("Домен включает поддомены: ozon.ru — это и www.ozon.ru. Можно указать IP-адрес или подсеть (10.0.0.0/8). Несколько — через пробел или запятую. Нажмите на домен, чтобы убрать его."), domains))
-
-        var scope: [FormRow] = [
-            .check(title: L("Ко всем подключениям"), selected: { [weak self] in self?.rule?.scope == .all }, action: { [weak self] in self?.update { $0.scope = .all } }),
-            .check(title: L("К выбранным подпискам"), selected: { [weak self] in if case .subscriptions? = self?.rule?.scope { return true } else { return false } },
-                   action: { [weak self] in self?.update { if case .subscriptions = $0.scope {} else { $0.scope = .subscriptions([]) } } }),
-            .check(title: L("К выбранным серверам"), selected: { [weak self] in if case .servers? = self?.rule?.scope { return true } else { return false } },
-                   action: { [weak self] in self?.update { if case .servers = $0.scope {} else { $0.scope = .servers([]) } } }),
-        ]
-        var scopeNote = L("Правило действует, только когда VPN подключён к выбранному. С «Автовыбором» правило для серверов действует, если выбранный сервер есть в подключённой подписке.")
-        switch rule.scope {
-        case .all:
-            scopeNote = L("Правило действует при любом подключении.")
-        case let .subscriptions(ids):
-            sections.append(FormSection(L("Применять"), footer: nil, scope))
-            scope = subscriptions.map { subscription in
-                .check(title: subscription.name, selected: { ids.contains(subscription.id) }, action: { [weak self] in
-                    self?.update { rule in
-                        guard case var .subscriptions(list) = rule.scope else { return }
-                        if let at = list.firstIndex(of: subscription.id) { list.remove(at: at) } else { list.append(subscription.id) }
-                        rule.scope = .subscriptions(list)
-                    }
-                })
-            }
-            if scope.isEmpty { scope = [.value(title: L("Нет подписок"), detail: { "" })] }
-            sections.append(FormSection(L("Подписки"), footer: scopeNote, scope))
-        case let .servers(keys):
-            sections.append(FormSection(L("Применять"), footer: nil, scope))
-            sections.append(FormSection(footer: scopeNote, [
-                .item(title: L("Серверы"), detail: keys.isEmpty ? L("не выбраны") : Lf("выбрано: %@", "\(keys.count)")) { [weak self] in
-                    guard let self else { return }
-                    self.navigationController?.pushViewController(RuleServersViewController(self.ruleID), animated: true)
-                },
-            ]))
-        }
-        if case .all = rule.scope { sections.append(FormSection(L("Применять"), footer: scopeNote, scope)) }
         sections.append(FormSection([.button(title: L("Удалить правило"), destructive: true) { [weak self] in self?.confirmDelete() }]))
         return sections
+    }
+
+    /// «Ко всем подключениям», «2 подписки, 1 сервер», «Ничего не выбрано».
+    static func scopeTitle(_ scope: RuleGroup.Scope) -> String {
+        guard let (ids, keys) = scope.picked else { return L("Ко всем подключениям") }
+        var parts: [String] = []
+        if !ids.isEmpty { parts.append(Format.plural(ids.count, L("подписка"), L("подписки"), L("подписок"))) }
+        if !keys.isEmpty { parts.append(Format.plural(keys.count, L("сервер"), L("сервера"), L("серверов"))) }
+        return parts.isEmpty ? L("Ничего не выбрано") : parts.joined(separator: ", ")
+    }
+
+    static func scopeNote(_ scope: RuleGroup.Scope) -> String {
+        scope.picked == nil ? L("Правило действует при любом подключении.")
+            : L("Правило действует, только когда VPN подключён к выбранной подписке или серверу. С «Автовыбором» правило для серверов действует, если выбранный сервер есть в подключённой подписке.")
+    }
+
+    /// Subscriptions (those with servers; 1.x's empty ones are left out) each fold open:
+    /// the whole subscription, then its servers one by one. One-server entries (the
+    /// owner's own servers) are under «Серверы». Choices keep the menu open.
+    private func scopeMenu(_ refresh: @escaping () -> Void) -> UIMenu {
+        let picked = rule?.scope.picked
+        let ids = picked?.subscriptions ?? []
+        let keys = picked?.servers ?? []
+        let library = App.shared.library
+        func toggle(subscription id: Int64?, server key: RuleGroup.ServerKey?) {
+            update(rebuildPage: false) { rule in
+                var (ids, keys) = rule.scope.picked ?? ([], [])
+                if let id { if let at = ids.firstIndex(of: id) { ids.remove(at: at) } else { ids.append(id) } }
+                if let key { if let at = keys.firstIndex(of: key) { keys.remove(at: at) } else { keys.append(key) } }
+                rule.scope = .chosen(subscriptions: ids, servers: keys)
+            }
+            refresh()
+        }
+        func server(_ node: ServerNode, in subscription: Subscription) -> UIAction {
+            let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
+            return UIAction(title: App.shared.store.label(of: node, in: subscription).text, attributes: .keepsMenuPresented,
+                            state: keys.contains(key) ? .on : .off) { _ in toggle(subscription: nil, server: key) }
+        }
+        let all = UIAction(title: L("Ко всем подключениям"), image: UIImage(systemName: "globe"), state: picked == nil ? .on : .off) { [weak self] _ in
+            self?.update { $0.scope = .all }
+        }
+        let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
+            let chosen = keys.filter { $0.subscription == subscription.id }.count
+            let whole = UIAction(title: L("Вся подписка"), attributes: .keepsMenuPresented, state: ids.contains(subscription.id) ? .on : .off) { _ in
+                toggle(subscription: subscription.id, server: nil)
+            }
+            let servers = UIMenu(title: L("Или отдельные серверы"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
+            let mark = ids.contains(subscription.id) ? "checkmark.circle.fill" : (chosen > 0 ? "circle.lefthalf.filled" : "circle")
+            let menu = UIMenu(title: subscription.name, image: UIImage(systemName: mark), children: [whole, servers])
+            if chosen > 0 { menu.subtitle = Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) }
+            return menu
+        }
+        let own = library.subscriptions.filter { $0.isStandalone }
+        var children: [UIMenuElement] = [all]
+        if !groups.isEmpty { children.append(UIMenu(title: L("Подписки"), options: .displayInline, children: groups)) }
+        if !own.isEmpty {
+            let chosen = own.filter { subscription in subscription.nodes.contains { keys.contains(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id)) } }.count
+            let menu = UIMenu(title: L("Серверы"), image: UIImage(systemName: "server.rack"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
+            if chosen > 0 { menu.subtitle = Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) }
+            children.append(UIMenu(options: .displayInline, children: [menu]))
+        }
+        return UIMenu(children: children)
     }
 
     private func askEntries() {
@@ -215,42 +247,5 @@ final class RuleEditorViewController: FormViewController {
             self.navigationController?.popViewController(animated: true)
         })
         present(alert, animated: true)
-    }
-}
-
-/// The servers a rule is for, subscription by subscription.
-final class RuleServersViewController: FormViewController {
-    private let ruleID: String
-
-    init(_ id: String) {
-        ruleID = id
-        super.init(title: L("Серверы"))
-    }
-
-    private var keys: [RuleGroup.ServerKey] {
-        guard case let .servers(keys) = Prefs.ruleGroups.first(where: { $0.id == ruleID })?.scope else { return [] }
-        return keys
-    }
-
-    override func build() -> [FormSection] {
-        let library = App.shared.library
-        let sections = library.subscriptions.map { subscription in
-            FormSection(subscription.name, subscription.nodes.map { node in
-                let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
-                return FormRow.check(title: App.shared.store.label(of: node, in: subscription).text,
-                                     selected: { [weak self] in self?.keys.contains(key) ?? false },
-                                     action: { [weak self] in self?.toggle(key) })
-            })
-        }
-        return sections.isEmpty ? [FormSection([.value(title: L("Нет серверов"), detail: { "" })])] : sections
-    }
-
-    private func toggle(_ key: RuleGroup.ServerKey) {
-        var rules = Prefs.ruleGroups
-        guard let index = rules.firstIndex(where: { $0.id == ruleID }), case var .servers(list) = rules[index].scope else { return }
-        if let at = list.firstIndex(of: key) { list.remove(at: at) } else { list.append(key) }
-        rules[index].scope = .servers(list)
-        Prefs.ruleGroups = rules
-        App.shared.networkSettingsChanged()
     }
 }

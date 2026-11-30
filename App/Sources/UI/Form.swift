@@ -4,6 +4,10 @@ enum FormRow {
     case link(symbol: String?, title: String, action: () -> Void)
     /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
     case item(title: String, detail: String, action: () -> Void)
+    /// 3.7 beta 7 (the owner): a value chosen in a floating menu that opens from the
+    /// button (Liquid Glass on iOS 26). `menu` gets `refresh`: called by an item that
+    /// keeps the menu open, it redraws the open menu and the value.
+    case menu(title: String, value: () -> String, menu: (@escaping () -> Void) -> UIMenu)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -301,6 +305,37 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 }
             })
             button.sizeToFit()
+            cell.accessoryView = button
+        case let .menu(title, value, build):
+            content.text = title
+            let button = UIButton(type: .system)
+            func configure(_ button: UIButton) {
+                var configuration = UIButton.Configuration.plain()
+                configuration.title = value()
+                configuration.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                configuration.imagePlacement = .trailing
+                configuration.imagePadding = 4
+                configuration.contentInsets = .zero
+                configuration.titleLineBreakMode = .byTruncatingTail
+                configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                    var attributes = attributes
+                    attributes.font = Theme.font(17)
+                    return attributes
+                }
+                button.configuration = configuration
+                button.sizeToFit()
+                button.frame.size.width = min(button.frame.width, 220)
+            }
+            weak var weakButton = button
+            func refresh() {
+                guard let button = weakButton else { return }
+                configure(button)
+                button.contextMenuInteraction?.updateVisibleMenu { _ in build(refresh) }
+            }
+            configure(button)
+            button.showsMenuAsPrimaryAction = true
+            // Built afresh each time it opens: the marks show what is chosen now.
+            button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
             cell.accessoryView = button
         case let .slider(title, get, set):
             let label = UILabel(title, font: Theme.font(15))
