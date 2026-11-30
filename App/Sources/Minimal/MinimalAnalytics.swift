@@ -1218,10 +1218,6 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var timelineShownAt: Date?
     private let routeLegend = UIStackView(.vertical, spacing: 3, alignment: .fill, [])
     private let routesEmpty = UILabel(L("Данные соединений пока недоступны"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0)
-    /// PTLab 2.33 (the owner's note): «Куда уходит трафик» — the session's largest sites.
-    private let domainsList = UIStackView(.vertical, spacing: 9, alignment: .fill, [])
-    private var domainsShown: [String] = []
-    private static let domainsTop = 5
     private var timer: Timer?
     private var visible = false
 
@@ -1572,13 +1568,14 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // 3.5.26 (the owner): no note for the routes at all.
         for item in [small(L("Маршруты за сеанс")), routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
-        // PTLab 2.33: «Куда уходит трафик» — the session's five largest sites, a bar each.
-        let domainsCard = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 14, bottom: 14, right: 14))
-        domainsCard.stack.alignment = .fill
-        domainsCard.stack.spacing = 10
-        for item in [small(L("Куда уходит трафик")), domainsList] as [UIView] { domainsCard.stack.addArrangedSubview(item) }
-        #if !LAB
-        domainsCard.isHidden = true
+        // PTLab 2.35 (the owner): «Куда уходит трафик» opens from the routes card, as the
+        // open connections open from theirs: every site of the session and its route.
+        #if LAB
+        let routesView: UIView = pressable(routes, label: L("Куда уходит трафик")) { [weak self] in
+            self?.present(SitesTrafficViewController.wrapped(), animated: true)
+        }
+        #else
+        let routesView: UIView = routes
         #endif
 
         // 3.6.16 (the owner): the core's memory moved to the log (`ServiceLogViewController`).
@@ -1598,7 +1595,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         _ = routesNote
         let content = UIStackView(.vertical, spacing: 8, alignment: .fill, [
             header, hero, tiles,
-            routes, connections, domainsCard,
+            routesView, connections,
             links,
         ])
         // 4:2 — as tall as the square tiles. Only now: the views must already share
@@ -1606,7 +1603,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         routes.heightAnchor.constraint(equalTo: traffic.heightAnchor).isActive = true
         // 3.5.26 (the owner): the session line close to the cards; even gaps between them.
         content.setCustomSpacing(4, after: header)
-        for view in [hero, tiles, routes, connections, domainsCard] { content.setCustomSpacing(12, after: view) }
+        for view in [hero, tiles, routesView, connections] { content.setCustomSpacing(12, after: view) }
         scroll.addSubview(content)
         content.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -2187,53 +2184,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         return length + " · " + when
     }
 
-    /// PTLab 2.33: the largest sites, by their domain («rr5---sn….googlevideo.com» is
-    /// googlevideo.com), a bar each against the largest.
-    private func showDomains(_ domains: [String: Int64]) {
-        var bySite: [String: Int64] = [:]
-        for (host, bytes) in domains {
-            let labels = host.split(separator: ".")
-            bySite[labels.suffix(2).joined(separator: "."), default: 0] += bytes
-        }
-        let top = bySite.sorted { $0.value > $1.value }.prefix(Self.domainsTop)
-        let names = top.map(\.key)
-        if names != domainsShown || domainsList.arrangedSubviews.count != max(1, names.count) {
-            domainsShown = names
-            for view in domainsList.arrangedSubviews { view.removeFromSuperview() }
-            if names.isEmpty {
-                domainsList.addArrangedSubview(UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.footnote), color: .secondaryLabel, lines: 0))
-                return
-            }
-            for name in names {
-                let site = UILabel(name, font: Theme.font(.subheadline, .medium))
-                site.lineBreakMode = .byTruncatingMiddle
-                let bytes = UILabel(font: Theme.digits(13, .regular), color: .secondaryLabel)
-                bytes.setContentHuggingPriority(.required, for: .horizontal)
-                bytes.setContentCompressionResistancePriority(.required, for: .horizontal)
-                let bar = UIProgressView(progressViewStyle: .bar)
-                bar.progressTintColor = Theme.accent
-                bar.trackTintColor = UIColor.label.withAlphaComponent(0.08)
-                bar.layer.cornerRadius = 2
-                bar.clipsToBounds = true
-                bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
-                domainsList.addArrangedSubview(UIStackView(.vertical, spacing: 5, alignment: .fill, [
-                    UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [site, UIView(), bytes]), bar,
-                ]))
-            }
-        }
-        let largest = Double(top.first?.value ?? 1)
-        for (row, entry) in zip(domainsList.arrangedSubviews, top) {
-            guard let column = row as? UIStackView, let line = column.arrangedSubviews.first as? UIStackView,
-                  let bytes = line.arrangedSubviews.last as? UILabel, let bar = column.arrangedSubviews.last as? UIProgressView else { continue }
-            bytes.text = Format.bytes(entry.value)
-            bar.setProgress(Float(Double(entry.value) / max(largest, 1)), animated: false)
-        }
-    }
-
     private func show(_ connections: CoreConnections) {
-        #if LAB
-        showDomains(connections.domains)
-        #endif
         // 3.6.8 (the owner): dashes, not zeros, while the VPN is off.
         let off = App.shared.core.status.value == nil
         let tcpText = off ? "—" : "\(connections.tcp)", udpText = off ? "—" : "\(connections.udp)"
@@ -2692,4 +2643,138 @@ private final class BackdropTicker: NSObject {
     weak var owner: MinimalAnalyticsViewController?
     init(_ owner: MinimalAnalyticsViewController) { self.owner = owner }
     @objc func tick() { owner?.alignBackdrops() }
+}
+
+/// PTLab 2.35 (the owner): «Куда уходит трафик» — every site of the session, the
+/// largest first: its bytes, a bar against the largest, and on the right where it
+/// went (the server, or «Напрямую»). Opens from «Маршруты за сеанс».
+final class SitesTrafficViewController: UITableViewController {
+    private var items: [(site: String, traffic: SiteTraffic)] = []
+    private let empty = UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.body), color: .secondaryLabel, lines: 0)
+
+    static func wrapped() -> UIViewController {
+        let navigation = UINavigationController(rootViewController: SitesTrafficViewController())
+        navigation.modalPresentationStyle = .pageSheet
+        return navigation
+    }
+
+    init() {
+        super.init(style: .plain)
+        title = L("Куда уходит трафик")
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = Theme.background
+        navigationItem.largeTitleDisplayMode = .never
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        tableView.backgroundColor = .clear
+        tableView.separatorStyle = .none
+        tableView.allowsSelection = false
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 84
+        tableView.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 30, right: 0)
+        tableView.register(SiteTrafficCell.self, forCellReuseIdentifier: "site")
+        tableView.backgroundView = empty
+        empty.textAlignment = .center
+        show(App.shared.core.connections.value)
+        App.shared.core.connections.observe(self, fireNow: false) { [weak self] connections in self?.show(connections) }
+    }
+
+    /// «rr5---sn….googlevideo.com» counts as googlevideo.com.
+    private func show(_ connections: CoreConnections) {
+        var bySite: [String: SiteTraffic] = [:]
+        for (host, traffic) in connections.domains {
+            let site = host.split(separator: ".").suffix(2).joined(separator: ".")
+            var entry = bySite[site, default: SiteTraffic(bytes: 0, route: traffic.route)]
+            entry.bytes += traffic.bytes
+            bySite[site] = entry
+        }
+        let next = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60).map { (site: $0.key, traffic: $0.value) }
+        empty.isHidden = !next.isEmpty
+        let same = next.map(\.site) == items.map(\.site)
+        items = next
+        if same {
+            for cell in tableView.visibleCells {
+                guard let cell = cell as? SiteTrafficCell, let row = tableView.indexPath(for: cell)?.row, items.indices.contains(row) else { continue }
+                cell.show(items[row], largest: items.first?.traffic.bytes ?? 1)
+            }
+        } else {
+            tableView.reloadData()
+        }
+    }
+
+    override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { items.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "site", for: indexPath)
+        (cell as? SiteTrafficCell)?.show(items[indexPath.row], largest: items.first?.traffic.bytes ?? 1)
+        return cell
+    }
+
+    /// The route by its name: «Напрямую», DNS, or the server as the list shows it.
+    static func routeTitle(_ route: String) -> String {
+        switch route {
+        case CoreConnections.direct: return L("Напрямую")
+        case CoreConnections.dns: return "DNS"
+        case CoreConnections.probes: return L("Проверки серверов")
+        default:
+            let library = App.shared.library
+            if let subscription = library.activeSubscription, let node = subscription.node(route) {
+                return App.shared.store.label(of: node, in: subscription).text
+            }
+            return route
+        }
+    }
+}
+
+/// One site: its name and route on the first line, the bytes and a bar below.
+private final class SiteTrafficCell: UITableViewCell {
+    private let site = UILabel(font: Theme.font(.callout, .medium))
+    private let route = UILabel(font: Theme.font(.caption1, .semibold))
+    private let routePill = UIView()
+    private let bytes = UILabel(font: Theme.digits(Theme.font(.caption1).pointSize, .regular), color: .secondaryLabel)
+    private let bar = UIProgressView(progressViewStyle: .bar)
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        backgroundColor = .clear
+        let card = AnalyticsCard(insets: UIEdgeInsets(top: 14, left: 16, bottom: 14, right: 16))
+        card.stack.spacing = 8
+        site.lineBreakMode = .byTruncatingMiddle
+        routePill.layer.cornerRadius = 9
+        routePill.layer.cornerCurve = .continuous
+        routePill.addSubview(route)
+        route.pin(to: routePill, insets: UIEdgeInsets(top: 2, left: 8, bottom: 2, right: 8))
+        routePill.setContentHuggingPriority(.required, for: .horizontal)
+        routePill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        route.setContentCompressionResistancePriority(.required, for: .horizontal)
+        bar.trackTintColor = UIColor.label.withAlphaComponent(0.08)
+        bar.layer.cornerRadius = 2
+        bar.clipsToBounds = true
+        bar.heightAnchor.constraint(equalToConstant: 4).isActive = true
+        card.stack.addArrangedSubview(UIStackView(.horizontal, spacing: 10, alignment: .center, [site, UIView(), routePill]))
+        card.stack.addArrangedSubview(bar)
+        card.stack.addArrangedSubview(bytes)
+        contentView.addSubview(card)
+        card.pin(to: contentView, insets: UIEdgeInsets(top: 6, left: 20, bottom: 6, right: 20))
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    func show(_ item: (site: String, traffic: SiteTraffic), largest: Int64) {
+        site.showText(item.site)
+        route.showText(SitesTrafficViewController.routeTitle(item.traffic.route))
+        let direct = item.traffic.route == CoreConnections.direct
+        let tint: UIColor = direct ? .secondaryLabel : Theme.accent
+        route.textColor = tint
+        routePill.backgroundColor = tint.withAlphaComponent(0.12)
+        bar.progressTintColor = direct ? .systemGray : Theme.accent
+        bar.setProgress(Float(Double(item.traffic.bytes) / Double(max(largest, 1))), animated: false)
+        bytes.showText(Format.bytes(item.traffic.bytes))
+    }
 }

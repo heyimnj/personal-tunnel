@@ -25,7 +25,7 @@ final class CoreClient {
     private var totalsBase: (up: Int64, down: Int64) = (0, 0)
     private var routes: [String: Int64] = [:]
     /// PTLab 2.33: the session's bytes per site, for «Куда уходит трафик».
-    private var domains: [String: Int64] = [:]
+    private var domains: [String: SiteTraffic] = [:]
     private var domainsBase: [String: Int64] = [:]
     /// Pretend shares of the traffic, by site.
     private static let domainShares: [(String, Double)] = [
@@ -99,7 +99,7 @@ final class CoreClient {
     func resetStatistics() {
         totalsBase = totals
         routesBase = routes
-        domainsBase = domains
+        domainsBase = domains.mapValues(\.bytes)
         if var current = status.value {
             current.uplinkTotal = 0
             current.downlinkTotal = 0
@@ -144,7 +144,10 @@ final class CoreClient {
         routes[CoreConnections.direct, default: 0] += (d + u) / 14
         routes[CoreConnections.dns, default: 0] += (d + u) / 40
         for (site, share) in Self.domainShares {
-            domains[site, default: 0] += Int64(Double(d + u) * share * Double.random(in: 0.5 ... 1.5))
+            // Russian sites go past the VPN, as the built-in bypass sends them.
+            let route = site.hasSuffix(".ru") ? CoreConnections.direct : server
+            domains[site, default: SiteTraffic(bytes: 0, route: route)].bytes += Int64(Double(d + u) * share * Double.random(in: 0.5 ... 1.5))
+            domains[site]?.route = route
         }
         var value = CoreStatus(uplink: u, downlink: d, uplinkTotal: totals.up - totalsBase.up, downlinkTotal: totals.down - totalsBase.down,
                                memory: Int64.random(in: 27_000_000 ... 34_000_000), goroutines: Int32.random(in: 44 ... 58))
@@ -210,9 +213,9 @@ final class CoreClient {
             let shown = bytes - routesBase[route, default: 0]
             if shown > 0 { value.routes[route] = shown }
         }
-        for (site, bytes) in domains {
-            let shown = bytes - domainsBase[site, default: 0]
-            if shown > 0 { value.domains[site] = shown }
+        for (site, traffic) in domains {
+            let shown = traffic.bytes - domainsBase[site, default: 0]
+            if shown > 0 { value.domains[site] = SiteTraffic(bytes: shown, route: traffic.route) }
         }
         if listsConnections { value.open = open }
         connections.set(value)

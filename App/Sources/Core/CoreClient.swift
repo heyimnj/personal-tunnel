@@ -29,9 +29,16 @@ struct CoreConnections: Equatable {
     static let dns = "\u{1}dns"
     /// The open connections themselves, filled only while a screen lists them.
     var open: [CoreConnection] = []
-    /// PTLab 2.33: bytes per site over the session («Куда уходит трафик»); filled by
-    /// PTLab's pretend core only, until the owner chooses.
-    var domains: [String: Int64] = [:]
+    /// PTLab 2.33: per site over the session («Куда уходит трафик»): its bytes and the
+    /// route they took; filled by PTLab's pretend core only, until the owner chooses.
+    var domains: [String: SiteTraffic] = [:]
+}
+
+/// PTLab 2.35: one site's traffic over the session and its route (a server's tag,
+/// `CoreConnections.direct`).
+struct SiteTraffic: Equatable {
+    var bytes: Int64
+    var route: String
 }
 
 /// One open connection, as the list of TCP or UDP connections shows it.
