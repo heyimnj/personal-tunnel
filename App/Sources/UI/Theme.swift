@@ -393,7 +393,17 @@ class TapControl: UIControl {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    @objc private func fire() { onTap?() }
+    /// 3.10.5 (the owner: TCP/UDP and the sites opened by themselves, swiping from the
+    /// analytics to Home): how far the finger went from where it landed. A swipe that a
+    /// page gave up (the second swipe home) left its touch to the card under it, and the
+    /// card took the lift for a tap. Past 12 pt it is a swipe, never a tap.
+    private var touchStart = CGPoint.zero
+    private var touchTravel: CGFloat = 0
+
+    @objc private func fire() {
+        guard touchTravel < 12 else { return }
+        onTap?()
+    }
 
     override var isHighlighted: Bool {
         didSet {
@@ -432,6 +442,8 @@ class TapControl: UIControl {
     }
 
     override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        touchStart = touch.location(in: self)
+        touchTravel = 0
         drift = .zero
         if ripple, !UIAccessibility.isReduceMotionEnabled { spread(from: touch.location(in: self)) }
         return super.beginTracking(touch, with: event)
@@ -442,6 +454,8 @@ class TapControl: UIControl {
     /// it ran off over the edge, unseen, and was gone.
     override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
         let going = super.continueTracking(touch, with: event)
+        let here = touch.location(in: self)
+        touchTravel = max(touchTravel, hypot(here.x - touchStart.x, here.y - touchStart.y))
         if ripple, let shade, !UIAccessibility.isReduceMotionEnabled {
             let point = touch.location(in: self)
             let previous = touch.previousLocation(in: self)
