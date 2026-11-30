@@ -238,7 +238,6 @@ final class HoldMenuView: UIView {
             holder.layer.shadowPath = UIBezierPath(roundedRect: holder.bounds, cornerRadius: view.layer.cornerRadius > 0 ? view.layer.cornerRadius : 14).cgPath
             insertSubview(holder, aboveSubview: backdrop)
             lifted = holder
-            Haptics.soft(0.8)
             let dark = traitCollection.userInterfaceStyle == .dark
             let rise = UIViewPropertyAnimator(duration: 0.38, timingParameters: UISpringTimingParameters(dampingRatio: 0.72, initialVelocity: .zero))
             rise.addAnimations { holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04) }

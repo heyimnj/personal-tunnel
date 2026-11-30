@@ -243,9 +243,9 @@ final class ControlGlassView: UIView {
             return
         }
         effectView.backgroundColor = .clear
-        #if LAB
         // PTLab 2.39 (the owner: the look the two buttons take in the app switcher — the
-        // background's own colour, a little lighter, a thin even edge, no shine or shadow).
+        // background's own colour, a little lighter, a thin even edge, no shine or shadow);
+        // 3.8.5 (the owner: «great, into the app»).
         if Self.flat {
             // 2.40 (the owner: «just grey»): no blur — a material greys what is under it.
             // A thin veil of white: the background's own colour, a little lighter.
@@ -255,7 +255,6 @@ final class ControlGlassView: UIView {
             updateRimColors()
             return
         }
-        #endif
         if #available(iOS 26.0, *) {
             let glass: UIGlassEffect
             switch Prefs.glassStyle {
@@ -275,11 +274,7 @@ final class ControlGlassView: UIView {
         updateRimColors()
     }
 
-    #if LAB
     static let flat = true
-    #else
-    static let flat = false
-    #endif
 
     private func updateRimColors() {
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -369,6 +364,9 @@ class TapControl: UIControl {
     }
     /// Corner radius the shade is clipped to; `nil` makes a capsule or circle.
     var rippleCornerRadius: CGFloat?
+    /// 3.8.5 (the owner: the connect button's spot took nearly all of it): the spot's
+    /// width as a share of the control's smaller side; nil — as before.
+    var rippleSpot: CGFloat?
     private var rippleClip: UIView?
     /// The shade of the current press, faded when the press ends.
     private var shade: CAGradientLayer?
@@ -494,7 +492,7 @@ class TapControl: UIControl {
         let ink = UIColor.label.resolvedColor(with: traitCollection)
 
         // The dimple: a soft darker centre.
-        let dimpleRadius = min(farthest, max(bounds.height, 44)) * 0.9
+        let dimpleRadius = rippleSpot.map { min(bounds.width, bounds.height) * $0 / 2 } ?? min(farthest, max(bounds.height, 44)) * 0.9
         let shade = CAGradientLayer()
         shade.type = .radial
         // 3.6.6 (the owner, «Волна» in PTLab): a little deeper than 0.07, so the press is seen.
@@ -535,7 +533,11 @@ class TapControl: UIControl {
     /// ago a fainter copy stays and melts away, so the moving finger leaves a wake.
     private func leaveGhost(of shade: CAGradientLayer, towards point: CGPoint) {
         let now = CACurrentMediaTime()
-        guard now - lastGhost > 0.035, hypot(point.x - lastGhostPoint.x, point.y - lastGhostPoint.y) > 3, let host = rippleClip else { return }
+        // 3.8.5 (the owner: moved slowly, the spot went dim and bright again and
+        // again): a wake only behind a finger that has really gone somewhere — a copy
+        // left almost on top of the spot made it darker, then lighter as it melted.
+        let gap = max(12, shade.bounds.width * 0.3)
+        guard now - lastGhost > 0.035, hypot(point.x - lastGhostPoint.x, point.y - lastGhostPoint.y) > gap, let host = rippleClip else { return }
         lastGhost = now
         lastGhostPoint = point
         let ghost = CAGradientLayer()

@@ -1776,6 +1776,7 @@ final class ServerListView: UIScrollView {
             let local = convert(point, to: surface)
             let head = section.standalone ? CGRect(x: 0, y: 0, width: surface.bounds.width, height: Self.headerHeight) : headRect(section.id)
             if section.standalone, let node = section.nodes.first, let row = rows[Self.key(section.id, node)] {
+                Haptics.holdServer()
                 row.setHeld(true)
                 onHold?(section.id, node, point, (view: surface as UIView, rect: head, lift: head)) { [weak row] in row?.setHeld(false) }
             } else if local.y < head.maxY {
@@ -1792,8 +1793,10 @@ final class ServerListView: UIScrollView {
                 if isOpen(section.id), !section.tags.isEmpty, surface.filters.frame.height > 1 {
                     place.size.height = max(Self.headerHeight, surface.filters.frame.minY)
                 }
+                Haptics.holdSubscription()
                 onHold?(section.id, nil, point, (view: surface as UIView, rect: place, lift: lift)) {}
             } else if let row = rows.values.first(where: { $0.superview === surface && $0.frame.contains(local) }) {
+                Haptics.holdServer()
                 row.setHeld(true)
                 #if LAB
                 // PTLab 2.40 (the owner): the held server shows its whole name, in two lines.

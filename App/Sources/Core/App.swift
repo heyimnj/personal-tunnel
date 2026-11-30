@@ -723,6 +723,10 @@ enum Haptics {
     /// the settings' `tap`, yet clearly felt (3.5.13's soft 0.3 was barely there).
     static func item() { if Prefs.hapticsEnabled { light.impactOccurred(intensity: 0.65) } }
     static func soft(_ intensity: CGFloat = 0.6) { if Prefs.hapticsEnabled { softGenerator.impactOccurred(intensity: intensity) } }
+    /// 3.8.5 (the owner): a held subscription — crisper; a held server — softer.
+    private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    static func holdSubscription() { if Prefs.hapticsEnabled { rigid.impactOccurred(intensity: 0.85) } }
+    static func holdServer() { if Prefs.hapticsEnabled { softGenerator.impactOccurred(intensity: 0.75) } }
     static func selection() { if Prefs.hapticsEnabled { picker.selectionChanged() } }
     static func result(_ ok: Bool) {
         guard Prefs.hapticsEnabled else { return }

@@ -784,6 +784,7 @@ final class MinimalConnectionView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         button.ripple = true
+        button.rippleSpot = 0.4
         button.addSubview(buttonGlass)
         for view in [power] as [UIView] {
             view.isUserInteractionEnabled = false
