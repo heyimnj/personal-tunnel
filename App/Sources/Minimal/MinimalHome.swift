@@ -117,21 +117,8 @@ final class HandoffScrollView: UIScrollView {
 
 /// Reports every change of its safe area, so Home can keep the pages pushed on
 /// analytics (diagnostics, the log) clear of the status bar.
-final class AnalyticsNavigationController: UINavigationController, UIGestureRecognizerDelegate {
+final class AnalyticsNavigationController: UINavigationController {
     var onSafeAreaChange: (() -> Void)?
-
-    /// 3.8 beta 6 (the owner: two quick swipes back from diagnostics left the log's back
-    /// button standing on analytics): a swipe back starts only once the last move has
-    /// ended, not in the middle of it.
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
-        if #available(iOS 26.0, *) { interactiveContentPopGestureRecognizer?.delegate = self }
-    }
-
-    func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1 && transitionCoordinator == nil
-    }
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
@@ -676,8 +663,9 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         for control in dotControls { control.isHidden = !isRoot }
     }
 
-    /// 3.8 beta 6: once a move has ended (or a swipe back was let go), the bar is as the
-    /// page shown wants it — a move cut short could leave it otherwise.
+    /// 3.8 beta 5 (the owner: two quick swipes back from diagnostics left the log's back
+    /// button standing on analytics): once a move has ended (or a swipe back was let go),
+    /// the bar is as the page shown wants it. Swipes are never held back (the owner).
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated _: Bool) {
         let isRoot = viewController === analytics
         if navigationController.isNavigationBarHidden != isRoot { navigationController.setNavigationBarHidden(isRoot, animated: false) }
