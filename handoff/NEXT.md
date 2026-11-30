@@ -90,6 +90,7 @@
   Копия: `SettingsBackup` (TunnelCore) — `settings` (base64 plist) рядом с полями библиотеки; без HWID, appLock,
   шрифта, probeExit, кэшей, pt.lab.*, verboseLog. Тесты: RuleGroupTests, SettingsBackupTests, testDirectFragment;
   образцы direct-fragment-* проверены закреплённым ядром локально. en: «Через VPN» = «Through».
+  Собрана (run 222, ядра из кэша) и отправлена 30.11, на устройстве не проверена.
 - **ПЛАН 3.7 beta 6 (владелец, 30.11):**
   1. Свои правила важнее блокировки рекламы (перед ad-правилами в route и DNS) — да.
   2. «Правила» по-новому: справа сверху «+» (кнопки «Добавить через VPN / напрямую» убрать) → имя правила → оно
