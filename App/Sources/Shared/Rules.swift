@@ -25,7 +25,8 @@ final class RulesViewController: FormViewController {
         let rules = Prefs.ruleGroups
         func rows(_ list: [RuleGroup]) -> [FormRow] {
             list.map { rule in
-                .item(title: rule.name, detail: Self.summary(rule), delete: { [weak self] in self?.delete(rule) }) { [weak self] in self?.open(rule) }
+                .swipe(title: rule.name, detail: Self.summary(rule),
+                       actions: [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.delete(rule) }]) { [weak self] in self?.open(rule) }
             }
         }
         let fresh = rules.filter { $0.target == nil }
@@ -74,11 +75,16 @@ final class RulesViewController: FormViewController {
         present(alert, animated: true)
     }
 
-    /// 3.7 (the owner): a swipe from the right deletes a rule without opening it.
+    /// 3.7 (the owner): a swipe from the right deletes a rule without opening it;
+    /// 3.7.1: the servers' swipe, the list fading to its new rows.
     private func delete(_ rule: RuleGroup) {
         Prefs.ruleGroups = Prefs.ruleGroups.filter { $0.id != rule.id }
         App.shared.networkSettingsChanged()
-        rebuild()
+        // After the card has slid home.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            UIView.transition(with: self.tableView, duration: 0.22, options: .transitionCrossDissolve) { self.rebuild() }
+        }
     }
 
     private func open(_ rule: RuleGroup) {
@@ -137,7 +143,8 @@ final class RuleEditorViewController: FormViewController {
                     guard let target = RoutingRule.Target(rawValue: value) else { return }
                     self?.update { $0.target = target }
                 }),
-                .item(title: L("Применять"), detail: Self.scopeTitle(rule.scope)) { [weak self] in self?.pickScope() },
+                .menu(title: L("Применять"), value: { [weak self] in self.map { Self.scopeTitle($0.rule?.scope ?? .all) } ?? "" },
+                      menu: { [weak self] refresh in self?.scopeMenu(refresh) ?? UIMenu() }),
             ]),
         ]
         var domains: [FormRow] = rule.entries.map { entry in .button(title: entry, destructive: false) { [weak self] in self?.confirmRemove(entry) } }
@@ -161,19 +168,54 @@ final class RuleEditorViewController: FormViewController {
             : L("Правило действует, только когда VPN подключён к выбранной подписке или серверу. С «Автовыбором» правило для серверов действует, если выбранный сервер есть в подключённой подписке.")
     }
 
-    /// 3.7: «Применять» in our own popover from the row.
-    private func pickScope() {
-        guard let rule else { return }
-        let picker = RuleScopePicker(scope: rule.scope, change: { [weak self] scope in
-            self?.update(rebuildPage: false) { $0.scope = scope }
-        }, done: { [weak self] in self?.rebuild() })
-        if let popover = picker.popoverPresentationController {
-            let anchor: UIView = tappedCell ?? view
-            popover.sourceView = anchor
-            popover.sourceRect = CGRect(x: anchor.bounds.maxX - 60, y: 0, width: 40, height: anchor.bounds.height)
-            popover.permittedArrowDirections = [.up, .down]
+    /// Subscriptions (those with servers; 1.x's empty ones are left out) each fold open:
+    /// the whole subscription, then its servers one by one. One-server entries (the
+    /// owner's own servers) are under «Серверы». Choices keep the menu open.
+    private func scopeMenu(_ refresh: @escaping () -> Void) -> UIMenu {
+        let picked = rule?.scope.picked
+        let ids = picked?.subscriptions ?? []
+        let keys = picked?.servers ?? []
+        let library = App.shared.library
+        func toggle(subscription id: Int64?, server key: RuleGroup.ServerKey?) {
+            update(rebuildPage: false) { rule in
+                var (ids, keys) = rule.scope.picked ?? ([], [])
+                if let id { if let at = ids.firstIndex(of: id) { ids.remove(at: at) } else { ids.append(id) } }
+                if let key { if let at = keys.firstIndex(of: key) { keys.remove(at: at) } else { keys.append(key) } }
+                rule.scope = .chosen(subscriptions: ids, servers: keys)
+            }
+            refresh()
         }
-        present(picker, animated: true)
+        func server(_ node: ServerNode, in subscription: Subscription) -> UIAction {
+            let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
+            // 3.7.1: identifiers — the open menu's marks are matched by them (`FormViewController.sync`).
+            return UIAction(title: App.shared.store.label(of: node, in: subscription).text, identifier: UIAction.Identifier("pt.scope.server.\(subscription.id).\(node.id)"),
+                            attributes: .keepsMenuPresented,
+                            state: keys.contains(key) ? .on : .off) { _ in toggle(subscription: nil, server: key) }
+        }
+        let all = UIAction(title: L("Ко всем подключениям"), image: UIImage(systemName: "globe"), state: picked == nil ? .on : .off) { [weak self] _ in
+            self?.update { $0.scope = .all }
+        }
+        let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
+            let chosen = keys.filter { $0.subscription == subscription.id }.count
+            let whole = UIAction(title: L("Вся подписка"), identifier: UIAction.Identifier("pt.scope.whole.\(subscription.id)"), attributes: .keepsMenuPresented, state: ids.contains(subscription.id) ? .on : .off) { _ in
+                toggle(subscription: subscription.id, server: nil)
+            }
+            let servers = UIMenu(title: L("Или отдельные серверы"), options: .displayInline, children: subscription.nodes.map { server($0, in: subscription) })
+            let mark = ids.contains(subscription.id) ? "checkmark.circle.fill" : (chosen > 0 ? "circle.lefthalf.filled" : "circle")
+            let menu = UIMenu(title: subscription.name, image: UIImage(systemName: mark), identifier: UIMenu.Identifier("pt.scope.subscription.\(subscription.id)"), children: [whole, servers])
+            menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
+            return menu
+        }
+        let own = library.subscriptions.filter { $0.isStandalone }
+        var children: [UIMenuElement] = [all]
+        if !groups.isEmpty { children.append(UIMenu(title: L("Подписки"), options: .displayInline, children: groups)) }
+        if !own.isEmpty {
+            let chosen = own.filter { subscription in subscription.nodes.contains { keys.contains(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id)) } }.count
+            let menu = UIMenu(title: L("Серверы"), image: UIImage(systemName: "server.rack"), identifier: UIMenu.Identifier("pt.scope.own"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
+            menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
+            children.append(UIMenu(options: .displayInline, children: [menu]))
+        }
+        return UIMenu(children: children)
     }
 
     private func askEntries() {
@@ -222,156 +264,5 @@ final class RuleEditorViewController: FormViewController {
             self.navigationController?.popViewController(animated: true)
         })
         present(alert, animated: true)
-    }
-}
-
-/// 3.7 (the owner, after 3.7 beta 7's system menu): «Применять» in a popover of our
-/// own, opening from the row (glass on iOS 26). A subscription folds open and shut
-/// only by its name; ticking the whole subscription or its servers keeps everything
-/// as it is, so several are picked in a row. A tap outside closes it.
-final class RuleScopePicker: UITableViewController, UIPopoverPresentationControllerDelegate {
-    private enum Row {
-        case all
-        case subscription(Subscription)
-        case whole(Subscription)
-        case server(Subscription, ServerNode)
-    }
-
-    private var scope: RuleGroup.Scope
-    private let change: (RuleGroup.Scope) -> Void
-    private let done: () -> Void
-    private var expanded: Set<Int64> = []
-    private var sectionsRows: [(title: String?, rows: [Row])] = []
-
-    init(scope: RuleGroup.Scope, change: @escaping (RuleGroup.Scope) -> Void, done: @escaping () -> Void) {
-        self.scope = scope
-        self.change = change
-        self.done = done
-        super.init(style: .insetGrouped)
-        // Subscriptions with chosen servers open folded out.
-        let keys = scope.picked?.servers ?? []
-        expanded = Set(keys.map(\.subscription))
-        modalPresentationStyle = .popover
-        popoverPresentationController?.delegate = self
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    func adaptivePresentationStyle(for _: UIPresentationController, traitCollection _: UITraitCollection) -> UIModalPresentationStyle { .none }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        tableView.backgroundColor = .clear
-        tableView.sectionHeaderTopPadding = 6
-        tableView.rowHeight = 46
-        reload(animated: false)
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        done()
-    }
-
-    private var ids: [Int64] { scope.picked?.subscriptions ?? [] }
-    private var keys: [RuleGroup.ServerKey] { scope.picked?.servers ?? [] }
-
-    private func reload(animated: Bool) {
-        let library = App.shared.library
-        // 1.x's empty subscriptions are left out; one-server entries are the owner's own servers.
-        let subscriptions = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }
-        let own = library.subscriptions.filter { $0.isStandalone }
-        var rows: [Row] = []
-        for subscription in subscriptions {
-            rows.append(.subscription(subscription))
-            if expanded.contains(subscription.id) {
-                rows.append(.whole(subscription))
-                rows += subscription.nodes.map { .server(subscription, $0) }
-            }
-        }
-        sectionsRows = [(nil, [.all])]
-        if !rows.isEmpty { sectionsRows.append((L("Подписки"), rows)) }
-        if !own.isEmpty { sectionsRows.append((L("Серверы"), own.flatMap { subscription in subscription.nodes.map { Row.server(subscription, $0) } })) }
-        if animated {
-            UIView.transition(with: tableView, duration: 0.18, options: .transitionCrossDissolve) { self.tableView.reloadData() }
-        } else {
-            tableView.reloadData()
-        }
-        tableView.layoutIfNeeded()
-        preferredContentSize = CGSize(width: 320, height: min(max(tableView.contentSize.height, 120), 470))
-    }
-
-    override func numberOfSections(in _: UITableView) -> Int { sectionsRows.count }
-    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sectionsRows[section].rows.count }
-    override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sectionsRows[section].title }
-
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.backgroundColor = UIColor.label.withAlphaComponent(0.05)
-        var content = cell.defaultContentConfiguration()
-        content.textProperties.font = Theme.font(16)
-        content.textProperties.numberOfLines = 1
-        let tick = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
-        tick.tintColor = Theme.accent
-        switch sectionsRows[indexPath.section].rows[indexPath.row] {
-        case .all:
-            content.text = L("Ко всем подключениям")
-            content.image = UIImage(systemName: "globe")
-            if scope.picked == nil { cell.accessoryView = tick }
-        case let .subscription(subscription):
-            content.text = subscription.name
-            content.textProperties.font = Theme.font(16, .semibold)
-            let chosen = keys.filter { $0.subscription == subscription.id }.count
-            if ids.contains(subscription.id) {
-                content.secondaryText = L("Вся подписка")
-            } else if chosen > 0 {
-                content.secondaryText = Format.plural(chosen, L("сервер"), L("сервера"), L("серверов"))
-            }
-            content.secondaryTextProperties.color = Theme.accent
-            content.secondaryTextProperties.font = Theme.font(12, .medium)
-            let chevron = UIImageView(image: UIImage(systemName: expanded.contains(subscription.id) ? "chevron.up" : "chevron.down",
-                                                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-            chevron.tintColor = .secondaryLabel
-            cell.accessoryView = chevron
-        case let .whole(subscription):
-            content.text = L("Вся подписка")
-            cell.indentationLevel = 1
-            if ids.contains(subscription.id) { cell.accessoryView = tick }
-        case let .server(subscription, node):
-            content.text = App.shared.store.label(of: node, in: subscription).text
-            if !subscription.isStandalone { cell.indentationLevel = 1 }
-            if keys.contains(RuleGroup.ServerKey(subscription: subscription.id, server: node.id)) { cell.accessoryView = tick }
-        }
-        cell.indentationWidth = 18
-        if cell.indentationLevel > 0 { content.directionalLayoutMargins.leading += 18 }
-        cell.contentConfiguration = content
-        return cell
-    }
-
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        tableView.deselectRow(at: indexPath, animated: false)
-        Haptics.tap()
-        var (ids, keys) = scope.picked ?? ([], [])
-        switch sectionsRows[indexPath.section].rows[indexPath.row] {
-        case .all:
-            scope = .all
-            change(scope)
-            dismiss(animated: true)
-            return
-        case let .subscription(subscription):
-            // Only folds open or shut.
-            if expanded.contains(subscription.id) { expanded.remove(subscription.id) } else { expanded.insert(subscription.id) }
-            reload(animated: true)
-            return
-        case let .whole(subscription):
-            if let at = ids.firstIndex(of: subscription.id) { ids.remove(at: at) } else { ids.append(subscription.id) }
-        case let .server(subscription, node):
-            let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
-            if let at = keys.firstIndex(of: key) { keys.remove(at: at) } else { keys.append(key) }
-        }
-        scope = .chosen(subscriptions: ids, servers: keys)
-        change(scope)
-        // Everything stays where it is: only the marks change.
-        tableView.reloadData()
     }
 }

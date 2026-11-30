@@ -239,16 +239,18 @@ final class NetworkSettingsViewController: FormViewController {
         // 3.5 beta 4 (the owner): «Маршрутизация и DNS» and «Пинг» are sections of
         // this page, not pages of their own.
         case .connection: return [
-            FormSection([
+            FormSection(([
                 .toggle(title: L("Автоподключение в неизвестных Wi-Fi"), get: { Prefs.autoConnect }, set: { Prefs.autoConnect = $0; App.shared.tunnel.applySettings() }),
                 .note(L("VPN включается сам при подключении к Wi-Fi не из «Моих сетей». В своих сетях и по сотовой связи сам не включается. Выключили VPN кнопкой в неизвестной сети — в ней он не включится сам, пока вы снова не включите его.")),
                 .link(symbol: nil, title: L("Мои сети")) { [weak self] in self?.navigationController?.pushViewController(TrustedNetworksViewController(), animated: true) },
+            ] as [FormRow]) + (Prefs.autoSwitchAvailable ? [
                 // 3.8 beta 1: automatic switching to another server of the subscription.
                 .toggle(title: L("Автопереключение сервера"), get: { Prefs.autoSwitch }, set: { Prefs.autoSwitch = $0; App.shared.networkSettingsChanged() }),
                 .note(Prefs.autoSwitchNote),
+            ] as [FormRow] : []) + ([
                 .toggle(title: L("Kill switch"), get: { Prefs.killSwitch }, set: { Prefs.killSwitch = $0; App.shared.tunnel.applySettings() }),
                 .note(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения.")),
-            ]),
+            ] as [FormRow])),
             // 3.7 beta 4: TLS fragmentation for any server.
             FormSection(L("Фрагментация TLS"), [
                 .picker(title: L("Фрагментация"), options: Prefs.tlsFragmentOptions, get: { Prefs.tlsFragment.rawValue },

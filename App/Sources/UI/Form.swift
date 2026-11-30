@@ -5,8 +5,14 @@ enum FormRow {
     /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
     /// PTLab 2.33: a view of its own (a chart), full width, `height` tall.
     case custom(height: CGFloat, make: () -> UIView)
-    /// 3.7: `delete` — a swipe from the right removes it.
-    case item(title: String, detail: String, delete: (() -> Void)? = nil, action: () -> Void)
+    case item(title: String, detail: String, action: () -> Void)
+    /// 3.7.1 (the owner): a value chosen in iOS's floating menu, from the button.
+    /// `menu` gets `refresh`: an item that keeps the menu open calls it, and the marks
+    /// of the open menu change in place (the menu itself stays as it is).
+    case menu(title: String, value: () -> String, menu: (@escaping () -> Void) -> UIMenu)
+    /// 3.7.1 (the owner: the system swipe was slow): a card of its own with the
+    /// servers' swipe (`SwipeRow`): from the right, its actions.
+    case swipe(title: String, detail: String, actions: [SwipeAction], action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -124,20 +130,40 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
     /// tap on the setting (not on its switch or its menu) shows it.
     private var infos: [IndexPath: String] = [:]
-    /// The row last tapped (3.7: a popover opens from it).
-    private(set) weak var tappedCell: UITableViewCell?
-
-    /// 3.7 (the owner): a row with `delete` is removed by a swipe from the right.
-    override func tableView(_ tableView: UITableView, trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
-        guard case let .item(_, _, delete?, _) = sections[indexPath.section].rows[indexPath.row].bare else { return nil }
-        let action = UIContextualAction(style: .destructive, title: L("Удалить")) { _, _, done in
-            Haptics.tap()
-            done(true)
-            delete()
+    /// 3.7.1: the marks and counts of `fresh` in the open menu `visible`, matched by
+    /// identifier; nothing else changes.
+    static func sync(_ visible: UIMenu, from fresh: UIMenu) {
+        var states: [String: UIMenuElement.State] = [:]
+        var subtitles: [String: String?] = [:]
+        var images: [String: UIImage?] = [:]
+        func collect(_ menu: UIMenu) {
+            for element in menu.children {
+                if let action = element as? UIAction {
+                    states[action.identifier.rawValue] = action.state
+                    images.updateValue(action.image, forKey: action.identifier.rawValue)
+                }
+                if let menu = element as? UIMenu {
+                    subtitles.updateValue(menu.subtitle, forKey: menu.identifier.rawValue)
+                    collect(menu)
+                }
+            }
         }
-        action.image = UIImage(systemName: "trash")
-        return UISwipeActionsConfiguration(actions: [action])
+        func apply(_ menu: UIMenu) {
+            for element in menu.children {
+                if let action = element as? UIAction, let state = states[action.identifier.rawValue] {
+                    if action.state != state { action.state = state }
+                    if let image = images[action.identifier.rawValue], action.image != image { action.image = image }
+                }
+                if let menu = element as? UIMenu {
+                    if let subtitle = subtitles[menu.identifier.rawValue], menu.subtitle != subtitle { menu.subtitle = subtitle }
+                    apply(menu)
+                }
+            }
+        }
+        collect(fresh)
+        apply(visible)
     }
+
     private var colorSetter: ((UIColor) -> Void)?
     var largeTitle = false
 
@@ -277,7 +303,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if let own { content.image = FormViewController.icon(own) }
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
-        case let .item(title, detail, _, _):
+        case let .item(title, detail, _):
             content.text = title
             content.secondaryText = detail
             content.secondaryTextProperties.font = Theme.font(15)
@@ -319,6 +345,53 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             })
             button.sizeToFit()
             cell.accessoryView = button
+        case let .menu(title, value, build):
+            content.text = title
+            let button = UIButton(type: .system)
+            func configure(_ button: UIButton) {
+                var configuration = UIButton.Configuration.plain()
+                configuration.title = value()
+                configuration.image = UIImage(systemName: "chevron.up.chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold))
+                configuration.imagePlacement = .trailing
+                configuration.imagePadding = 4
+                configuration.contentInsets = .zero
+                configuration.titleLineBreakMode = .byTruncatingTail
+                configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                    var attributes = attributes
+                    attributes.font = Theme.font(17)
+                    return attributes
+                }
+                button.configuration = configuration
+                button.sizeToFit()
+                button.frame.size.width = min(button.frame.width, 220)
+            }
+            weak var weakButton = button
+            func refresh() {
+                guard let button = weakButton else { return }
+                configure(button)
+                // 3.7.1 (the owner: a subscription folded shut after every server, «^»
+                // did nothing): the open menu keeps its place; only its marks and
+                // counts follow the choice. Before, the whole menu was put in place of
+                // the open subscription.
+                let fresh = build(refresh)
+                button.contextMenuInteraction?.updateVisibleMenu { visible in
+                    Self.sync(visible, from: fresh)
+                    return visible
+                }
+            }
+            configure(button)
+            button.showsMenuAsPrimaryAction = true
+            // Built afresh each time it opens: the marks show what is chosen now.
+            button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
+            cell.accessoryView = button
+        case let .swipe(title, detail, actions, action):
+            cell.backgroundColor = .clear
+            cell.separatorInset = UIEdgeInsets(top: 0, left: 10_000, bottom: 0, right: 0)
+            let row = FormSwipeRow(title: title, detail: detail, actions: actions, action: action)
+            cell.contentView.addSubview(row)
+            row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 3, left: 0, bottom: 3, right: 0))
+            row.heightAnchor.constraint(equalToConstant: FormSwipeRow.height).isActive = true
+            return cell
         case let .custom(height, make):
             let view = make()
             cell.contentView.addSubview(view)
@@ -454,11 +527,9 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             InfoBubble.show(info, under: cell, in: view.window ?? view)
             return
         }
-        // 3.7: the row a page can anchor a popover to.
-        tappedCell = tableView.cellForRow(at: indexPath)
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
-        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, _, action):
+        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action):
             Haptics.tap()
             action()
         case let .check(_, _, action):
@@ -642,4 +713,40 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
         if picker.selectedColor.hexString != initial { pick(picker.selectedColor) }
         dismiss(animated: true)
     }
+}
+
+/// 3.7.1 (the owner: the system swipe was slow and did not answer): a list row as
+/// its own card with the servers' swipe (`SwipeRow`, as on the home screen): a tap
+/// opens it, a swipe from the right shows its actions.
+final class FormSwipeRow: SwipeRow {
+    static let height: CGFloat = 54
+    private let card = TapControl()
+
+    init(title: String, detail: String, actions: [SwipeAction], action: @escaping () -> Void) {
+        super.init(frame: .zero)
+        contentHeight = Self.height
+        tileRadius = 14
+        tileColor = FormViewController.cellColor
+        card.backgroundColor = FormViewController.cellColor
+        card.layer.cornerRadius = 14
+        card.layer.cornerCurve = .continuous
+        card.pressScale = 0.98
+        card.onTap = { Haptics.tap(); action() }
+        front.addSubview(card)
+        host = card
+        let name = UILabel(title, font: Theme.font(17), color: Theme.text)
+        name.lineBreakMode = .byTruncatingTail
+        let value = UILabel(detail, font: Theme.font(15), color: .secondaryLabel)
+        value.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        chevron.tintColor = .tertiaryLabel
+        chevron.setContentHuggingPriority(.required, for: .horizontal)
+        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
+        sliding.addSubview(line)
+        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
+        self.actions = actions
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 }
