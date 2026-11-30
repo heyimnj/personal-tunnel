@@ -424,8 +424,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
             }
         }
         hideDots = work
-        // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
     }
 
     private func settled() {
@@ -732,6 +732,29 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
             }
             clearDimming(in: container, depth: 2)
             coordinator.animate(alongsideTransition: { _ in clearDimming(in: container, depth: 2) }, completion: nil)
+            #if LAB
+            // PTLab 2.46: the dimming still showed — what the move is made of goes to the
+            // log (kinds of views, their fill and opacity), at its start and a beat later.
+            func describe(_ view: UIView, _ depth: Int, _ lines: inout [String]) {
+                let fill = view.backgroundColor.map { color -> String in
+                    var white: CGFloat = 0, alpha: CGFloat = 0
+                    color.getWhite(&white, alpha: &alpha)
+                    return String(format: "w%.2f a%.2f", white, alpha)
+                } ?? "-"
+                let role = pages.contains { $0 === view } ? " [page]" : ""
+                lines.append(String(repeating: "  ", count: 3 - depth) + "\(type(of: view)) alpha \(String(format: "%.2f", view.alpha)) fill \(fill) hidden \(view.isHidden)" + role)
+                guard depth > 0 else { return }
+                for sub in view.subviews where !pages.contains(where: { $0 === sub }) { describe(sub, depth - 1, &lines) }
+                for sub in view.subviews where pages.contains(where: { $0 === sub }) { lines.append(String(repeating: "  ", count: 4 - depth) + "\(type(of: sub)) [page]") }
+            }
+            for delay in [0.0, 0.15] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    var lines: [String] = []
+                    describe(container.superview ?? container, 3, &lines)
+                    App.shared.core.note("Lab: back to analytics +\(delay) s\n" + lines.joined(separator: "\n"), level: 4)
+                }
+            }
+            #endif
         }
         for control in dotControls { control.isHidden = !isRoot }
     }

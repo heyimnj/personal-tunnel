@@ -18,6 +18,7 @@ enum LabData {
     /// no real server), so every screen has something to show. Own subscriptions
     /// can be added as in the app; connecting only pretends.
     static func seedIfEmpty(_ store: LibraryStore) {
+        seedLongNames(store)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
@@ -50,6 +51,40 @@ enum LabData {
                 library.subscriptions.append(Subscription(id: id, name: name, nodes: nodes, updatedAt: Date()))
                 if library.activeSubscriptionID == nil { library.activeSubscriptionID = id }
             }
+        }
+    }
+}
+
+extension LabData {
+    /// PTLab 2.46 (the owner: every name in the Lab was short): once, a subscription of
+    /// long names and many protocols — to see the held card and the rows with them.
+    static func seedLongNames(_ store: LibraryStore) {
+        let key = "lab.seededLongNames"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let uuid = "00000000-0000-4000-8000-0000000000a"
+        let pbk = "SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc"
+        func reality(_ n: Int, _ host: String, _ type: String, _ name: String) -> String {
+            let extra = type == "xhttp" ? "&path=%2Fx&mode=auto" : (type == "grpc" ? "&serviceName=lab" : "&flow=xtls-rprx-vision")
+            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? name
+            return "vless://\(uuid)\(n)@\(host).example.com:443?encryption=none&security=reality&sni=www.example.com&fp=chrome&pbk=\(pbk)&sid=ab12&type=\(type)\(extra)#\(encoded)"
+        }
+        func hysteria(_ host: String, _ name: String) -> String {
+            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? name
+            return "hysteria2://lab-password@\(host).example.com:443?sni=\(host).example.com&obfs=salamander&obfs-password=lab#\(encoded)"
+        }
+        let links = [
+            reality(1, "de1", "xhttp", "🇩🇪 ⚡️ ⭐️ LTE Авто — Германия, Франкфурт-на-Майне · резервный канал №3"),
+            reality(2, "nl1", "grpc", "🇳🇱 🎮 Нидерланды, Амстердам — игровой, низкая задержка, без ограничений скорости"),
+            reality(3, "us1", "tcp", "🇺🇸 ⚡️ ⭐️ США, Денвер · Premium · VLESS REALITY Vision для мобильных сетей"),
+            hysteria("fi1", "🇫🇮 Финляндия, Хельсинки — Hysteria2 с обфускацией Salamander для «белых списков»"),
+        ]
+        guard let result = try? ContentImporter.parse(links.joined(separator: "\n")) else { return }
+        let nodes = NodeAssembler.assemble(result.nodes)
+        guard !nodes.isEmpty else { return }
+        store.update { library in
+            let id = library.allocateID()
+            library.subscriptions.append(Subscription(id: id, name: "Лаборатория · Длинные имена и много протоколов", nodes: nodes, updatedAt: Date()))
         }
     }
 }

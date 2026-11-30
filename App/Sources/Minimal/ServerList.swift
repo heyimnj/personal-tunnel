@@ -772,6 +772,21 @@ final class ServerRowView: SwipeRow {
         view.addSubview(mark)
         figure.frame = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
         view.addSubview(figure)
+        // PTLab 2.46 (the owner: «the protocols jump out — keep it, left to right, a
+        // little slower»): each badge springs in after the one before it.
+        wrapped.layoutIfNeeded()
+        let parts = wrapped.subviews.filter { !$0.isHidden }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        var order: [CGFloat] = []
+        for part in parts where !order.contains(part.frame.minX + part.frame.minY * 1000) { order.append(part.frame.minX + part.frame.minY * 1000) }
+        for part in parts {
+            let index = order.firstIndex(of: part.frame.minX + part.frame.minY * 1000) ?? 0
+            part.alpha = 0
+            part.transform = CGAffineTransform(translationX: -10, y: 0).scaledBy(x: 0.6, y: 0.6)
+            UIView.animate(withDuration: 0.5, delay: 0.1 + Double(index) * 0.07, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.4, options: [.allowUserInteraction]) {
+                part.alpha = 1
+                part.transform = .identity
+            }
+        }
         return (view, height)
     }
     #endif
@@ -1564,6 +1579,12 @@ final class ServerListView: UIScrollView {
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
             spring.step(dt)
             if spring.target == 0, spring.value < 0 { spring = DisclosureSpring(0) }
+            // 3.10.1 (the owner: closing one subscription with others open, the very end
+            // dragged): a closing spring crept its last few points over a dozen frames;
+            // within 2.5 pt of shut, slow, it is shut.
+            if spring.target == 0, let distance = travel[id], spring.value * distance < 2.5, abs(spring.velocity) * distance < 160 {
+                spring = DisclosureSpring(0)
+            }
             springs[id] = spring
             if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
         }

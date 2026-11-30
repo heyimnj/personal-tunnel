@@ -331,7 +331,7 @@ class ColorsViewController: FormViewController {
             return Prefs.customBackground(dark: dark) ? (UIColor(hex: Prefs.backgroundColors(dark: dark).first) ?? standard(part, traits: traits)) : standard(part, traits: traits)
         case .text: return Theme.text
         case .panel: return Theme.panel
-        case .cards: return UIColor(hex: Prefs.cardHex) ?? standard(part, traits: traits)
+        case .cards: return UIColor(hex: Prefs.cardHex(dark: traits.userInterfaceStyle == .dark)) ?? standard(part, traits: traits)
         }
     }
 
@@ -381,6 +381,12 @@ class ColorsViewController: FormViewController {
     }
 
     private func showSave() {
+        // 3.10.1 (the owner: the ✓ kept the first accent for good): its colour is the
+        // accent as it would be saved — the one waiting, or the one stored now.
+        if let button = saveItem.customView as? UIButton, var config = button.configuration {
+            if case let .color(color)? = pending[.accent] { config.baseBackgroundColor = color } else { config.baseBackgroundColor = Theme.accent }
+            button.configuration = config
+        }
         var items = (navigationItem.rightBarButtonItems ?? []).filter { $0 !== saveItem }
         if !pending.isEmpty { items.insert(saveItem, at: 0) }
         navigationItem.setRightBarButtonItems(items, animated: true)
@@ -390,18 +396,20 @@ class ColorsViewController: FormViewController {
         Haptics.result(true)
         let changes = pending
         pending = [:]
+        // 3.10.1: for the theme this page is drawn in — the one the owner sees.
+        let dark = traitCollection.userInterfaceStyle == .dark
         for (part, change) in changes {
             let hex: String? = { if case let .color(color) = change { return color.hexString }; return nil }()
             switch part {
-            case .accent: Prefs.setAccentHex(hex)
+            case .accent: Prefs.setAccentHex(hex, dark: dark)
             case .background, .backgroundDark:
                 let dark = part == .backgroundDark
                 let hexes: [String] = { if case let .colors(list) = change { return list }; return hex.map { [$0] } ?? [] }()
                 if !hexes.isEmpty { Prefs.setBackgroundColors(hexes, dark: dark) }
                 Prefs.setCustomBackground(!hexes.isEmpty, dark: dark)
-            case .text: Prefs.textHex = hex
-            case .panel: Prefs.panelHex = hex
-            case .cards: Prefs.cardHex = hex
+            case .text: Prefs.setThemedHex(hex, "personal.textHex", dark: dark)
+            case .panel: Prefs.setThemedHex(hex, "personal.panelHex", dark: dark)
+            case .cards: Prefs.setThemedHex(hex, "personal.modern.cardHex", dark: dark)
             }
         }
         rebuild()
@@ -560,6 +568,11 @@ final class BackgroundViewController: FormViewController {
             preview.image = Wallpaper.image(hexes)
         }
         let waiting = !(owner?.pending.isEmpty ?? true)
+        // 3.10.1: the ✓ in the accent as it is now.
+        if let button = saveItem.customView as? UIButton, var config = button.configuration {
+            config.baseBackgroundColor = Theme.accent
+            button.configuration = config
+        }
         navigationItem.setRightBarButton(waiting ? saveItem : nil, animated: true)
     }
 }

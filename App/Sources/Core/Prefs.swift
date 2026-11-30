@@ -114,7 +114,10 @@ enum Prefs {
         switch theme {
         case "dark": return true
         case "light": return false
-        default: return UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        // 3.10.1: the app's window, not `UIScreen.main` (it could answer the wrong theme).
+        default:
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            return (window?.traitCollection ?? UITraitCollection.current).userInterfaceStyle == .dark
         }
     }
 
@@ -133,8 +136,8 @@ enum Prefs {
         themedHex(accentKey(style), dark: dark) ?? (style == .classic ? "3478F6" : "FA243C")
     }
 
-    static func setAccentHex(_ hex: String?, _ style: InterfaceStyle = Prefs.style) {
-        setThemedHex(hex, accentKey(style))
+    static func setAccentHex(_ hex: String?, _ style: InterfaceStyle = Prefs.style, dark: Bool = Prefs.editingDark) {
+        setThemedHex(hex, accentKey(style), dark: dark)
     }
 
     static var amoled: Bool {

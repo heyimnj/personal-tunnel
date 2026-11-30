@@ -173,7 +173,8 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
             bar.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             // 3.10 (the owner): 1 pt lower — without the system bar's edge it looked high.
             bar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -1),
-            bar.widthAnchor.constraint(equalToConstant: 220),
+            // 3.10.1 (the owner: the tabs a touch closer): 212 (was 220).
+            bar.widthAnchor.constraint(equalToConstant: 212),
             bar.heightAnchor.constraint(equalToConstant: FlatTabBar.height),
         ])
         flatBar = bar

@@ -150,10 +150,11 @@ final class ModernDiagnosticsViewController: UIViewController {
         probeRow(proxy, L("Сервер отвечает"))
         probeRow(dns, "DNS")
         probeRow(internet, L("Интернет"))
-        probeRow(download, L("Загрузка"))
-        probeRow(upload, L("Отдача"))
+        // 3.10.1 (the owner): the speed last in the list, as it runs last.
         probeRow(dnsLeak, L("Утечка DNS"))
         probeRow(ipv6Leak, "IPv6")
+        probeRow(download, L("Загрузка"))
+        probeRow(upload, L("Отдача"))
         let busy = checking || measuring || leakChecking
         var filled = UIButton.Configuration.filled()
         filled.baseBackgroundColor = Theme.accent
