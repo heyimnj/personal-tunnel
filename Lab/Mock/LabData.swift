@@ -20,6 +20,7 @@ enum LabData {
     static func seedIfEmpty(_ store: LibraryStore) {
         seedLongNames(store)
         seedBulk(store)
+        seedDescription(store)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
@@ -123,6 +124,23 @@ extension LabData {
                 let id = library.allocateID()
                 library.subscriptions.append(Subscription(id: id, name: name, nodes: nodes, updatedAt: Date()))
             }
+        }
+    }
+}
+
+extension LabData {
+    /// PTLab 2.50: a provider's description and pages on «Лаборатория · Европа», to see them.
+    static func seedDescription(_ store: LibraryStore) {
+        let key = "lab.seededDescription"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        store.update { library in
+            guard var subscription = library.subscriptions.first(where: { $0.name == "Лаборатория · Европа" }) else { return }
+            subscription.info.announcement = "Добро пожаловать в Лабораторию! Серверы в Европе обновляются каждый день. Если что-то не работает — сначала обновите подписку, потом напишите в поддержку: ответим в течение часа. С 1 декабря добавлены серверы в Польше и Швеции, а скорость в Германии выросла вдвое. Не передавайте ссылку на подписку третьим лицам — она привязана к вашему устройству."
+            subscription.info.supportURL = "https://example.com/support"
+            subscription.info.webPageURL = "https://example.com"
+            subscription.info.updateIntervalHours = 12
+            library.replace(subscription)
         }
     }
 }

@@ -425,8 +425,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         hideDots = work
         // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s;
-        // 3.10.2: 0.6 s; 3.10.3: 0.5 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        // 3.10.2: 0.6 s; 3.10.3: 0.3 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
 
     private func settled() {

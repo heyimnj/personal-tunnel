@@ -966,3 +966,15 @@
 "Утечка DNS" = "DNS leak";
 "Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же." = "A colour is chosen for the theme that is on now, light or dark. Until the other theme has one of its own, it takes this one.";
 "Отменить" = "Cancel";
+"Описание" = "Description";
+"Провайдер не прислал описания." = "The provider sent no description.";
+"Срок" = "Valid";
+"Устройства" = "Devices";
+"Обновлять каждые" = "Update every";
+"час" = "hour";
+"часа" = "hours";
+"часов" = "hours";
+"От провайдера" = "From the provider";
+"Поддержка" = "Support";
+"Сайт провайдера" = "Provider's website";
+"Скрыть клавиатуру" = "Hide keyboard";

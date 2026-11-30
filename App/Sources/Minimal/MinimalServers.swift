@@ -818,6 +818,17 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         search.placeholder = L("Поиск")
         search.font = Theme.font(.body)
         search.returnKeyType = .search
+        // 3.10.3 (the owner: only a swipe hid the keyboard, and a swipe easily closed the
+        // sheet): a bar over the keyboard with a button that hides it.
+        let accessory = UIToolbar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        let hide = UIBarButtonItem(image: UIImage(systemName: "keyboard.chevron.compact.down"), primaryAction: UIAction { [weak self] _ in
+            self?.search.resignFirstResponder()
+        })
+        hide.accessibilityLabel = L("Скрыть клавиатуру")
+        hide.tintColor = Theme.accent
+        accessory.items = [UIBarButtonItem(systemItem: .flexibleSpace), hide]
+        accessory.sizeToFit()
+        search.inputAccessoryView = accessory
         search.autocorrectionType = .no
         search.autocapitalizationType = .none
         search.clearButtonMode = .whileEditing
@@ -1301,7 +1312,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             }
             return ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
                                           tags: tags, selected: selected,
-                                          traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info))
+                                          traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info),
+                                          note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         searchFound = found
         // Subscriptions found by their servers open to show them; the user's own
@@ -1421,6 +1433,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping([subscription]) },
                 HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.editSubscription(id) },
+                // 3.10.3 (the owner): the provider's description in full, and what else it reports.
+                HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in
+                    self?.present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
+                },
             ]
             if subscription.isRemote {
                 // 3.5.21 (the owner): copy first, then update.

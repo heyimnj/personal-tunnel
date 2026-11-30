@@ -28,27 +28,21 @@ struct DisclosureSpring {
     /// 0.34 s, fast at first and slowing to a stop, with no long tail.
     var closeTime: CGFloat?
     var closeFrom: CGFloat = 1
-    static let closeDuration: CGFloat = 0.34
 
     /// The system's own feel: opening is the "snappy" spring (a hint of bounce as the
     /// container lands), closing the "smooth" one (no bounce) and a little quicker.
     mutating func step(_ dt: CGFloat) {
         if target == 0, let time = closeTime {
             let t = time + min(dt, 1.0 / 30)
-            #if LAB
-            // PTLab 2.48 (the owner: «too blunt — can the spring come back?»): the spring's
-            // own shape (critically damped, from rest: it eases in, then out), stretched so
-            // that it ends exactly at 0.42 s instead of creeping on.
+            // PTLab 2.48 (the owner: «too blunt — can the spring come back?»; 3.10.3: approved
+            // on ~700 servers): the spring's own shape (critically damped, from rest: it
+            // eases in, then out), stretched so that it ends exactly at 0.42 s, no tail.
             let duration: CGFloat = 0.42
             let p = min(1, t / duration)
             let omegaT: CGFloat = 6 * p
             let spring = (1 + omegaT) * exp(-omegaT)
             let end: CGFloat = 7 * exp(-6)
             let eased = 1 - (spring - end) / (1 - end)
-            #else
-            let p = min(1, t / Self.closeDuration)
-            let eased = 1 - pow(1 - p, 3)
-            #endif
             let next = closeFrom * (1 - eased)
             velocity = dt > 0 ? (next - value) / dt : 0
             value = next
@@ -1102,6 +1096,8 @@ final class SubscriptionInfoStrip: UIView {
 final class SurfaceView: UIView {
     let header = SubscriptionHeaderView()
     let info = SubscriptionInfoStrip()
+    /// 3.10.3: the provider's description (`ServerListView.Section.note`).
+    let note = UILabel("", font: ServerListView.noteFont, color: .secondaryLabel, lines: ServerListView.noteLines)
     let filters = FilterBar()
     private let swipeClip = UIView()
     private let swipeCard = UIView()
@@ -1156,6 +1152,10 @@ final class SurfaceView: UIView {
         // Over the head (it takes no touches): the open head's own card, while it
         // is swiped, lies under the provider's line, not over it.
         addSubview(info)
+        note.isUserInteractionEnabled = false
+        note.lineBreakMode = .byTruncatingTail
+        note.isHidden = true
+        addSubview(note)
         filters.isHidden = true
         info.isHidden = true
     }
@@ -1258,8 +1258,28 @@ final class ServerListView: UIScrollView {
         /// What the provider reports: traffic used of the limit, and until when.
         var traffic: String?
         var expiry: String?
+        /// 3.10.3 (the owner): the provider's own description, at most five lines here
+        /// (in full on the subscription's «Информация»).
+        var note: String?
 
         var hasInfo: Bool { !standalone && (traffic != nil || expiry != nil) }
+        var hasNote: Bool { !standalone && !(note ?? "").isEmpty }
+    }
+
+    static let noteFont = Theme.font(.footnote)
+    static let noteInset: CGFloat = 20
+    static let noteLines = 5
+    private var noteHeights: [Int64: (text: String, width: CGFloat, height: CGFloat)] = [:]
+
+    /// The description's height at this width (five lines at most), and 8 pt under it.
+    private func noteHeight(_ section: Section) -> CGFloat {
+        guard section.hasNote, let text = section.note else { return 0 }
+        let width = max(40, bounds.width - 2 * Self.margin - 2 * Self.noteInset)
+        if let cached = noteHeights[section.id], cached.text == text, cached.width == width { return cached.height }
+        let label = UILabel(text, font: Self.noteFont, color: .secondaryLabel, lines: Self.noteLines)
+        let height = ceil(label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height) + 8
+        noteHeights[section.id] = (text, width, height)
+        return height
     }
 
     static let filterHeight: CGFloat = 44
@@ -1273,7 +1293,7 @@ final class ServerListView: UIScrollView {
 
     /// Height of the strip under the open head: the provider's line, then the filters.
     private func stripHeight(_ section: Section) -> CGFloat {
-        (section.hasInfo ? Self.infoHeight - Self.infoRise : 0) + (section.tags.isEmpty ? 0 : Self.filterHeight)
+        (section.hasInfo ? Self.infoHeight - Self.infoRise : 0) + noteHeight(section) + (section.tags.isEmpty ? 0 : Self.filterHeight)
     }
 
     /// Where the open subscription's server rows begin, under the head, its line and its filters.
@@ -1681,6 +1701,17 @@ final class ServerListView: UIScrollView {
                 surface.info.lift = -4 * (1 - eased)
             }
             if section.hasInfo { stripTop += Self.infoHeight - Self.infoRise }
+            // The provider's description, uncovered by the edge like the rest.
+            let noteHeight = noteHeight(section)
+            let noteShown = shown - (stripTop - Self.headerHeight)
+            surface.note.isHidden = !(noteHeight > 0 && noteShown > 0.5)
+            if !surface.note.isHidden {
+                if surface.note.text != section.note { surface.note.text = section.note }
+                let noteFrame = CGRect(x: Self.noteInset, y: stripTop + 2, width: width - 2 * Self.noteInset, height: noteHeight - 8)
+                if surface.note.frame != noteFrame { surface.note.frame = noteFrame }
+                surface.note.alpha = max(0, min(1, noteShown / noteHeight))
+            }
+            stripTop += noteHeight
             let filtersShown = shown - (stripTop - Self.headerHeight)
             let hasFilters = !section.standalone && !section.tags.isEmpty && filtersShown > 0.5
             surface.filters.isHidden = !hasFilters
