@@ -277,7 +277,38 @@ final class HoldMenuView: UIView {
             picture.isUserInteractionEnabled = false
             insertSubview(picture, belowSubview: card)
             kept.append(picture)
+            keptSources.append(view)
         }
+        // 3.10.4 (the owner: a ping running under the menu lost its fill's ending): the
+        // pictures are taken again every frame while the menu is up, so what moves in
+        // the bar (the ping's fill and its slide away) is seen moving.
+        guard !keptSources.isEmpty else { return }
+        let link = CADisplayLink(target: KeepTicker(self), selector: #selector(KeepTicker.tick))
+        link.add(to: .main, forMode: .common)
+        keepLink = link
+    }
+
+    private var keptSources: [UIView] = []
+    private var keepLink: CADisplayLink?
+
+    fileprivate func refreshKept() {
+        guard !leaving else { return }
+        for (index, source) in keptSources.enumerated() where index < kept.count {
+            guard source.window != nil, let picture = source.snapshotView(afterScreenUpdates: false) else { continue }
+            let old = kept[index]
+            picture.frame = old.frame
+            picture.alpha = old.alpha
+            picture.isUserInteractionEnabled = false
+            insertSubview(picture, aboveSubview: old)
+            old.removeFromSuperview()
+            kept[index] = picture
+        }
+    }
+
+    override func removeFromSuperview() {
+        keepLink?.invalidate()
+        keepLink = nil
+        super.removeFromSuperview()
     }
 
     /// A thin inset rule before the destructive action, as in system menus.
@@ -377,5 +408,15 @@ final class HoldMenuView: UIView {
         }
         animators = [shrink]
         shrink.startAnimation()
+    }
+}
+
+/// Keeps the display link from holding the menu.
+private final class KeepTicker: NSObject {
+    weak var menu: HoldMenuView?
+    init(_ menu: HoldMenuView) { self.menu = menu }
+    @objc func tick(_ link: CADisplayLink) {
+        guard let menu else { link.invalidate(); return }
+        menu.refreshKept()
     }
 }

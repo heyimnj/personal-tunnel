@@ -1,9 +1,11 @@
 import AVFoundation
+import CoreImage
+import PhotosUI
 import UIKit
 
 /// «Отсканировать QR»: the camera until a QR code is read; its text goes to the
 /// same import as a pasted link.
-final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, PHPickerViewControllerDelegate {
     private let session = AVCaptureSession()
     private let onCode: (String) -> Void
     private var done = false
@@ -27,6 +29,10 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         super.viewDidLoad()
         view.backgroundColor = .black
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        // 3.10.4 (the owner): a QR code from a picture in the gallery, not only the camera.
+        let gallery = UIBarButtonItem(image: UIImage(systemName: "photo.on.rectangle"), primaryAction: UIAction { [weak self] _ in self?.pickPhoto() })
+        gallery.accessibilityLabel = L("Из фото")
+        navigationItem.rightBarButtonItem = gallery
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: configure()
         case .notDetermined:
@@ -87,6 +93,44 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         label.textAlignment = .center
         view.addSubview(label)
         label.pin(to: view, insets: UIEdgeInsets(top: 0, left: 32, bottom: 0, right: 32))
+    }
+
+    /// The system's photo picker (it needs no access to the library).
+    private func pickPhoto() {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .images
+        configuration.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: configuration)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else { return }
+        provider.loadObject(ofClass: UIImage.self) { [weak self] object, _ in
+            let code = (object as? UIImage).flatMap { QRScannerViewController.qrText(in: $0) }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                guard let code else {
+                    Haptics.result(false)
+                    App.shared.notice.value = L("На картинке не нашлось QR-кода.")
+                    return
+                }
+                guard !self.done else { return }
+                self.done = true
+                Haptics.result(true)
+                self.dismiss(animated: true) { [onCode = self.onCode] in onCode(code) }
+            }
+        }
+    }
+
+    /// The first QR code's text in a picture.
+    static func qrText(in image: UIImage) -> String? {
+        guard let source = image.cgImage.map({ CIImage(cgImage: $0) }) ?? CIImage(image: image) else { return nil }
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        let features = detector?.features(in: source) ?? []
+        return features.compactMap { ($0 as? CIQRCodeFeature)?.messageString }.first { !$0.isEmpty }
     }
 
     func metadataOutput(_: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from _: AVCaptureConnection) {

@@ -1098,6 +1098,9 @@ final class SurfaceView: UIView {
     let info = SubscriptionInfoStrip()
     /// 3.10.3: the provider's description (`ServerListView.Section.note`).
     let note = UILabel("", font: ServerListView.noteFont, color: .secondaryLabel, lines: ServerListView.noteLines)
+    /// 3.10.4 (the owner's video: closing, the description spilled over the next
+    /// subscription): it shows through a frame that ends at the moving edge.
+    let noteClip = UIView()
     let filters = FilterBar()
     private let swipeClip = UIView()
     private let swipeCard = UIView()
@@ -1154,8 +1157,11 @@ final class SurfaceView: UIView {
         addSubview(info)
         note.isUserInteractionEnabled = false
         note.lineBreakMode = .byTruncatingTail
-        note.isHidden = true
-        addSubview(note)
+        noteClip.isUserInteractionEnabled = false
+        noteClip.clipsToBounds = true
+        noteClip.isHidden = true
+        noteClip.addSubview(note)
+        addSubview(noteClip)
         filters.isHidden = true
         info.isHidden = true
     }
@@ -1704,12 +1710,14 @@ final class ServerListView: UIScrollView {
             // The provider's description, uncovered by the edge like the rest.
             let noteHeight = noteHeight(section)
             let noteShown = shown - (stripTop - Self.headerHeight)
-            surface.note.isHidden = !(noteHeight > 0 && noteShown > 0.5)
-            if !surface.note.isHidden {
+            surface.noteClip.isHidden = !(noteHeight > 0 && noteShown > 2.5)
+            if !surface.noteClip.isHidden {
                 if surface.note.text != section.note { surface.note.text = section.note }
-                let noteFrame = CGRect(x: Self.noteInset, y: stripTop + 2, width: width - 2 * Self.noteInset, height: noteHeight - 8)
-                if surface.note.frame != noteFrame { surface.note.frame = noteFrame }
-                surface.note.alpha = max(0, min(1, noteShown / noteHeight))
+                let full = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: noteHeight - 8)
+                if surface.note.frame != full { surface.note.frame = full }
+                let clip = CGRect(x: Self.noteInset, y: stripTop + 2, width: full.width, height: max(0, min(full.height, noteShown - 2)))
+                if surface.noteClip.frame != clip { surface.noteClip.frame = clip }
+                surface.noteClip.alpha = max(0, min(1, noteShown / noteHeight))
             }
             stripTop += noteHeight
             let filtersShown = shown - (stripTop - Self.headerHeight)
