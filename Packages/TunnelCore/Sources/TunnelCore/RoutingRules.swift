@@ -234,3 +234,87 @@ public enum RuleInput {
         return result
     }
 }
+
+/// 3.7 beta 6 (the owner): a rule as the owner makes it — a name («Яндекс Карты»),
+/// its domains and addresses, where they go (through the VPN or past it; none yet
+/// while it is being set up) and which connections it is for: all of them, the
+/// chosen subscriptions, or the chosen servers.
+public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public struct ServerKey: Codable, Equatable, Hashable, Sendable {
+        public var subscription: Int64
+        public var server: String
+
+        public init(subscription: Int64, server: String) {
+            self.subscription = subscription
+            self.server = server
+        }
+    }
+
+    public enum Scope: Codable, Equatable, Hashable, Sendable {
+        case all
+        case subscriptions([Int64])
+        case servers([ServerKey])
+    }
+
+    public var id: String
+    public var name: String
+    public var entries: [String]
+    /// Nil: not set up yet — the rule does nothing.
+    public var target: RoutingRule.Target?
+    public var scope: Scope
+
+    public init(id: String = UUID().uuidString, name: String, entries: [String] = [], target: RoutingRule.Target? = nil, scope: Scope = .all) {
+        self.id = id
+        self.name = name
+        self.entries = entries
+        self.target = target
+        self.scope = scope
+    }
+
+    /// Whether the rule is for the tunnel on `subscription`. `selected`: the server
+    /// it runs; nil with automatic selection — then a rule for servers applies when
+    /// any of them is in the subscription (`servers`: its servers' ids).
+    public func applies(subscription: Int64, selected: String?, servers: [String]) -> Bool {
+        guard target != nil, !entries.isEmpty else { return false }
+        switch scope {
+        case .all: return true
+        case let .subscriptions(ids): return ids.contains(subscription)
+        case let .servers(keys):
+            let mine = keys.filter { $0.subscription == subscription }.map(\.server)
+            if let selected { return mine.contains(selected) }
+            return mine.contains { servers.contains($0) }
+        }
+    }
+
+    /// The entries of the rules for that tunnel, in the owner's order.
+    public static func flatten(_ groups: [RuleGroup], subscription: Int64, selected: String?, servers: [String]) -> [RoutingRule] {
+        groups.filter { $0.applies(subscription: subscription, selected: selected, servers: servers) }
+            .flatMap { group in group.entries.map { RoutingRule($0, group.target ?? .proxy) } }
+    }
+
+    /// 3.7 beta 3's rules (one entry each) as rules of their own, named by the entry,
+    /// for all connections.
+    public static func migrated(_ legacy: [RoutingRule]) -> [RuleGroup] {
+        legacy.map { RuleGroup(id: "legacy-" + $0.value, name: $0.value, entries: [$0.value], target: $0.target) }
+    }
+}
+
+/// 3.7 beta 6 (the owner): «Фрагментация без VPN», as zapret does it — the chosen
+/// sites go past the VPN with their TLS ClientHello split, so a filter that reads
+/// the site's name from one packet misses it. Empty: off.
+public struct DirectFragment: Codable, Equatable, Sendable {
+    public enum Mode: String, Codable, CaseIterable, Sendable {
+        /// Several TLS records in one packet (`tls_record_fragment`).
+        case records
+        /// Several TCP segments (`tls_fragment`): stronger, slower to connect.
+        case packets
+    }
+
+    public var domains: [String]
+    public var mode: Mode
+
+    public init(domains: [String] = [], mode: Mode = .records) {
+        self.domains = domains
+        self.mode = mode
+    }
+}

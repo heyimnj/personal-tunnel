@@ -386,8 +386,9 @@ enum Prefs {
         options.blockQUIC = blockQUIC
         options.autoSelect = autoSelect
         options.directResolvers = DirectResolvers.addresses(directResolvers)
-        options.rules = routingRules
+        // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment
+        if directFragmentOn { options.directFragment = DirectFragment(domains: directFragmentDomains, mode: directFragmentMode) }
         return options
     }
 
@@ -403,13 +404,39 @@ enum Prefs {
 
     static var tlsFragmentNote: String { L("Делит начало TLS-соединения с сервером на части, чтобы блокировка по имени сайта его не узнала. «Записи TLS» почти ничего не стоит; «Записи и пакеты» сильнее, но соединение устанавливается медленнее. Для серверов, где подписка уже задала фрагментацию, и для Hysteria, TUIC и QUIC не действует. Включайте, если серверы перестали подключаться.") }
 
-    /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or past it.
-    static var routingRules: [RoutingRule] {
+    /// 3.7 beta 6: «Правила» — named rules, each with its domains, where they go and
+    /// for which connections. 3.7 beta 3's flat list (`pt.routing.rules`) becomes rules
+    /// of one domain each, for all connections, the first time.
+    static var ruleGroups: [RuleGroup] {
         get {
-            guard let data = defaults.data(forKey: "pt.routing.rules") else { return [] }
-            return (try? JSONDecoder().decode([RoutingRule].self, from: data)) ?? []
+            if let data = defaults.data(forKey: "pt.routing.groups") {
+                return (try? JSONDecoder().decode([RuleGroup].self, from: data)) ?? []
+            }
+            guard let data = defaults.data(forKey: "pt.routing.rules"),
+                  let legacy = try? JSONDecoder().decode([RoutingRule].self, from: data) else { return [] }
+            return RuleGroup.migrated(legacy)
         }
-        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.routing.rules") }
+        set {
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.routing.groups")
+            defaults.removeObject(forKey: "pt.routing.rules")
+        }
+    }
+
+    /// 3.7 beta 6: «Фрагментация без VPN» (zapret's way): the sites go past the VPN with
+    /// their TLS split.
+    static var directFragmentOn: Bool {
+        get { bool("pt.directFragment.on", false) }
+        set { defaults.set(newValue, forKey: "pt.directFragment.on") }
+    }
+
+    static var directFragmentDomains: [String] {
+        get { defaults.stringArray(forKey: "pt.directFragment.domains") ?? [] }
+        set { defaults.set(newValue, forKey: "pt.directFragment.domains") }
+    }
+
+    static var directFragmentMode: DirectFragment.Mode {
+        get { defaults.string(forKey: "pt.directFragment.mode").flatMap(DirectFragment.Mode.init(rawValue:)) ?? .records }
+        set { defaults.set(newValue.rawValue, forKey: "pt.directFragment.mode") }
     }
 
     /// 3.3 beta 4: «Автообновление подписок» — every subscription is fetched at each

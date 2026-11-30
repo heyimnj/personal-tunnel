@@ -398,7 +398,8 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
                                        ("secureDNS", Prefs.secureDNS), ("autoConnect", Prefs.autoConnect), ("autoPing", Prefs.autoPing)]
         text.append(L("Настройки: ") + flags.map { "\($0.0)=\($0.1 ? "on" : "off")" }.joined(separator: ", ") + ", log=\(options.logLevel), ping=\(Prefs.pingMode)"
                     // 3.7 beta 5: the owner's rules (counts only: the domains stay out of the report) and the TLS split.
-                    + ", tlsFragment=\(options.tlsFragment.rawValue), rules=\(options.rules.filter { $0.target == .proxy }.count) VPN / \(options.rules.filter { $0.target == .direct }.count) direct")
+                    + ", tlsFragment=\(options.tlsFragment.rawValue), rules=\(Prefs.ruleGroups.filter { $0.target == .proxy }.count) VPN / \(Prefs.ruleGroups.filter { $0.target == .direct }.count) direct"
+                    + ", directFragment=\(options.directFragment.domains.isEmpty ? "off" : "\(options.directFragment.mode.rawValue) \(options.directFragment.domains.count)")")
         text.append("")
         let hosts = App.shared.library.serverHosts
         // 3.3 (PT-16): no secrets, servers, destinations or addresses but the tunnel's own.
@@ -1119,14 +1120,16 @@ final class BackupViewController: FormViewController {
     init() { super.init(title: L("Резервные копии")) }
 
     override func build() -> [FormSection] {
-        [FormSection(footer: L("Копия содержит адреса подписок и ключи серверов. Храните её как пароль."), [
+        [FormSection(footer: L("Копия содержит подписки, серверы с их ключами, правила и все настройки — без данных устройства (HWID), блокировки приложения и своего шрифта. Храните её как пароль."), [
             .button(title: L("Сохранить копию в Файлы"), destructive: false) { [weak self] in self?.export() },
             .button(title: L("Восстановить из файла"), destructive: false) { [weak self] in self?.restore() },
         ])]
     }
 
     private func export() {
-        guard let data = try? JSONEncoder().encode(App.shared.library) else { return }
+        // 3.7 beta 6 (the owner): the settings go into the copy too (`SettingsBackup`).
+        guard let library = try? JSONEncoder().encode(App.shared.library),
+              let data = try? SettingsBackup.pack(library: library, settings: SettingsBackup.settings(from: Prefs.defaults.dictionaryRepresentation())) else { return }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmm"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("PersonalTunnel-\(formatter.string(from: Date())).ptbackup.json")
@@ -1143,12 +1146,19 @@ final class BackupViewController: FormViewController {
             if let library = try? JSONDecoder().decode(Library.self, from: Data(text.utf8)), !library.subscriptions.isEmpty {
                 // 3.3 (PT-14): a backup replaces everything; it is asked first.
                 let servers = library.subscriptions.reduce(0) { $0 + $1.nodes.count }
-                let alert = UIAlertController(title: L("Восстановить из копии?"),
-                                              message: Lf("Все подписки и серверы заменятся копией из файла: подписок %@, серверов %@.", "\(library.subscriptions.count)", "\(servers)"),
-                                              preferredStyle: .alert)
+                let settings = SettingsBackup.unpack(Data(text.utf8))
+                var message = Lf("Все подписки и серверы заменятся копией из файла: подписок %@, серверов %@.", "\(library.subscriptions.count)", "\(servers)")
+                if settings != nil { message += " " + L("Настройки и правила тоже вернутся из копии.") }
+                let alert = UIAlertController(title: L("Восстановить из копии?"), message: message, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
                 alert.addAction(UIAlertAction(title: L("Восстановить"), style: .destructive) { _ in
                     App.shared.store.update { $0 = library }
+                    if let settings {
+                        for (key, value) in settings { Prefs.defaults.set(value, forKey: key) }
+                        Language.apply()
+                        Prefs.appearanceChanged.fire()
+                        App.shared.networkSettingsChanged()
+                    }
                     App.shared.notice.value = Lf("Восстановлено подписок: %@.", "\(library.subscriptions.count)")
                 })
                 self?.present(alert, animated: true)

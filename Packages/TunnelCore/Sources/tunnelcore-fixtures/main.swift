@@ -164,6 +164,11 @@ try write("rules-and-tls-fragment", try samples.filter { !$0.0.hasPrefix("vless-
                      RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct), RoutingRule("2001:db8::/32", .proxy)]
     options.tlsFragment = .full
 }
+try write("direct-fragment-packets", try samples[0].1.map(ShareLink.parse)) { options in
+    options.directFragment = DirectFragment(domains: ["youtube.com", "googlevideo.com", "discord.com"], mode: .packets)
+    options.rules = [RoutingRule("ads.example.com", .direct)]
+}
+try write("direct-fragment-records", try samples[0].1.map(ShareLink.parse)) { $0.directFragment = DirectFragment(domains: ["youtube.com"], mode: .records) }
 try write("tls-fragment-records", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { $0.tlsFragment = .records }
 // 3.5.17: a WebSocket path with its own query (a relay's token), to a local
 // server — `scripts/e2e-local.sh` runs real traffic through it.

@@ -161,6 +161,10 @@ final class LibraryStore {
             subscription.url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() }
         })).sorted()
         let selected = current.selectedNodeID(in: subscription)
+        // 3.7 beta 6: the rules for this connection (all, this subscription, this server;
+        // with automatic selection a server's rule holds when the server is in it).
+        options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
+                                          selected: options.autoSelect ? nil : selected, servers: subscription.nodes.map(\.id))
         // 3.1.6: only what the tunnel runs (the chosen server, or all with automatic selection).
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         // 3.2.7: the app's tests leave by a loopback way out of their own while the

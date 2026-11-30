@@ -2,6 +2,8 @@ import UIKit
 
 enum FormRow {
     case link(symbol: String?, title: String, action: () -> Void)
+    /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
+    case item(title: String, detail: String, action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -258,6 +260,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if let own { content.image = FormViewController.icon(own) }
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
+        case let .item(title, detail, _):
+            content.text = title
+            content.secondaryText = detail
+            content.secondaryTextProperties.font = Theme.font(15)
+            content.secondaryTextProperties.color = .secondaryLabel
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
         case let .toggle(title, get, set):
             content.text = title
             let toggle = UISwitch()
@@ -418,7 +427,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
-        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action):
+        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action):
             Haptics.tap()
             action()
         case let .check(_, _, action):

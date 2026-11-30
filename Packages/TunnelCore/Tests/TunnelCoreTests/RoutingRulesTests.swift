@@ -71,7 +71,8 @@ final class RoutingRulesTests: XCTestCase {
         XCTAssertNotNil(rules.firstIndex { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["outbound"] == "direct" })
         let ads = try XCTUnwrap(rules.firstIndex { $0["action"] == "reject" })
         let russia = try XCTUnwrap(rules.firstIndex { $0["rule_set"]?.stringList.contains("pt-ru-domains") == true && $0["outbound"] == "direct" })
-        XCTAssertLessThan(ads, proxy)
+        // 3.7 beta 6: the owner's rules before the ad blocking (a blocked name can be let through).
+        XCTAssertLessThan(proxy, ads)
         XCTAssertLessThan(proxy, russia)
         XCTAssertLessThan(direct, russia)
         let dns = config.at("dns", "rules")?.arrayValue ?? []
@@ -134,5 +135,85 @@ final class TLSFragmentTests: XCTestCase {
                 XCTAssertNotNil(outbound["tls"]?["record_fragment"] ?? outbound["tls"]?["fragment"], "\(outbound)")
             }
         }
+    }
+}
+
+
+final class RuleGroupTests: XCTestCase {
+    func testScope() {
+        let all = RuleGroup(name: "a", entries: ["ozon.ru"], target: .direct)
+        XCTAssertTrue(all.applies(subscription: 1, selected: "x", servers: ["x"]))
+        XCTAssertFalse(RuleGroup(name: "new", entries: ["ozon.ru"]).applies(subscription: 1, selected: "x", servers: ["x"]), "not set up")
+        XCTAssertFalse(RuleGroup(name: "empty", target: .direct).applies(subscription: 1, selected: "x", servers: ["x"]))
+        let subscription = RuleGroup(name: "s", entries: ["a.ru"], target: .proxy, scope: .subscriptions([2]))
+        XCTAssertTrue(subscription.applies(subscription: 2, selected: nil, servers: []))
+        XCTAssertFalse(subscription.applies(subscription: 1, selected: nil, servers: []))
+        let server = RuleGroup(name: "v", entries: ["b.ru"], target: .proxy, scope: .servers([.init(subscription: 2, server: "US")]))
+        XCTAssertTrue(server.applies(subscription: 2, selected: "US", servers: ["US", "DE"]))
+        XCTAssertFalse(server.applies(subscription: 2, selected: "DE", servers: ["US", "DE"]))
+        XCTAssertFalse(server.applies(subscription: 1, selected: "US", servers: ["US"]), "another subscription's server of the same name")
+        // Automatic selection: the server is in the subscription.
+        XCTAssertTrue(server.applies(subscription: 2, selected: nil, servers: ["US", "DE"]))
+        XCTAssertFalse(server.applies(subscription: 2, selected: nil, servers: ["DE"]))
+    }
+
+    func testFlattenAndMigration() {
+        let groups = [RuleGroup(name: "Карты", entries: ["yandex.ru", "yandex.net"], target: .proxy),
+                      RuleGroup(name: "off", entries: ["x.ru"]),
+                      RuleGroup(name: "d", entries: ["ozon.ru"], target: .direct, scope: .subscriptions([9]))]
+        XCTAssertEqual(RuleGroup.flatten(groups, subscription: 9, selected: nil, servers: []),
+                       [RoutingRule("yandex.ru", .proxy), RoutingRule("yandex.net", .proxy), RoutingRule("ozon.ru", .direct)])
+        XCTAssertEqual(RuleGroup.flatten(groups, subscription: 1, selected: nil, servers: []).count, 2)
+        let migrated = RuleGroup.migrated([RoutingRule("ozon.ru", .direct)])
+        XCTAssertEqual(migrated.first?.name, "ozon.ru")
+        XCTAssertEqual(migrated.first?.target, .direct)
+        XCTAssertEqual(migrated.first?.scope, .all)
+        // Round trip.
+        let data = try! JSONEncoder().encode(groups)
+        XCTAssertEqual(try! JSONDecoder().decode([RuleGroup].self, from: data), groups)
+    }
+
+    /// Past the VPN with the TLS split; QUIC to those sites refused; after the ads.
+    func testDirectFragment() throws {
+        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
+        let subscription = Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
+        var options = TunnelOptions()
+        options.directFragment = DirectFragment(domains: ["youtube.com", "googlevideo.com"], mode: .records)
+        let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        let rules = config.at("route", "rules")?.arrayValue ?? []
+        let split = try XCTUnwrap(rules.firstIndex { $0["tls_record_fragment"] == true })
+        XCTAssertEqual(rules[split]["outbound"], "direct")
+        XCTAssertEqual(rules[split]["action"], "route")
+        XCTAssertNil(rules[split]["tls_fragment"])
+        let quic = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] != nil && $0["port"] == 443 && $0["action"] == "reject" })
+        XCTAssertLessThan(quic, split)
+        XCTAssertLessThan(try XCTUnwrap(rules.firstIndex { $0["rule_set"] != nil && $0["action"] == "reject" }), quic)
+        options.directFragment.mode = .packets
+        let packets = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        XCTAssertNotNil((packets.at("route", "rules")?.arrayValue ?? []).first { $0["tls_fragment"] == true && $0["tls_record_fragment"] == nil })
+        let off = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
+        XCTAssertFalse(off.serialized(pretty: false).contains("tls_record_fragment"))
+    }
+}
+
+final class SettingsBackupTests: XCTestCase {
+    func testKeepsSettingsNotPersonalData() throws {
+        let all: [String: Any] = [
+            "pt.net.bypassRussia": false, "personal.theme": "dark", "pt.routing.groups": Data([1, 2]), "personal.glassOpacity": 0.4,
+            "vpndirect.subscription.hwid": "secret", "pt.appLock": true, "personal.fontFile": "x.ttf", "pt.net.probeExit": Data([3]),
+            "pt.lab.analyticsStyle": "a", "AppleLanguages": ["ru"],
+        ]
+        let kept = SettingsBackup.settings(from: all)
+        XCTAssertEqual(Set(kept.keys), ["pt.net.bypassRussia", "personal.theme", "pt.routing.groups", "personal.glassOpacity"])
+        let library = try JSONEncoder().encode(Library())
+        let packed = try SettingsBackup.pack(library: library, settings: kept)
+        // Still a library to every version that reads one.
+        XCTAssertNoThrow(try JSONDecoder().decode(Library.self, from: packed))
+        let restored = try XCTUnwrap(SettingsBackup.unpack(packed))
+        XCTAssertEqual(restored["pt.net.bypassRussia"] as? Bool, false)
+        XCTAssertEqual(restored["personal.theme"] as? String, "dark")
+        XCTAssertEqual(restored["pt.routing.groups"] as? Data, Data([1, 2]))
+        XCTAssertEqual(restored["personal.glassOpacity"] as? Double, 0.4)
+        XCTAssertNil(SettingsBackup.unpack(library), "a backup from before")
     }
 }
