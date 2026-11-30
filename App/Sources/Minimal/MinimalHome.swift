@@ -659,7 +659,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
         let isRoot = viewController === analytics
         pager.isScrollEnabled = isRoot
-        navigationController.setNavigationBarHidden(isRoot, animated: animated)
+        // 3.8 beta 5 (the owner: two quick swipes back left the back arrow on analytics;
+        // iOS's own apps never do): the bar is not hidden as a move back begins — iOS
+        // takes the arrow away itself, as in Settings — only once analytics is shown
+        // (`didShow`). Going in, it shows at once.
+        if !isRoot { navigationController.setNavigationBarHidden(false, animated: animated) }
         for control in dotControls { control.isHidden = !isRoot }
     }
 
