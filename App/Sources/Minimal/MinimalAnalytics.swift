@@ -81,14 +81,14 @@ enum AnalyticsLook {
 
     /// The delay's three zones in shades of `base`: the darker, the higher the delay.
     static func delayZones(_ base: UIColor) -> [(upTo: Double, color: UIColor)] {
-        [(150, shade(of: base, 0.62)), (400, shade(of: base, 0.32)), (.infinity, base)]
+        [(250, shade(of: base, 0.62)), (500, shade(of: base, 0.32)), (.infinity, base)]
     }
 
     /// PTLab 2.8 (the owner: «too many charts»): only the routes ring and the delay
     /// gauge stay charts; the rest are figures.
     /// The delay's three zones in the accent: the darker, the higher the delay.
     static var delayZones: [(upTo: Double, color: UIColor)] {
-        [(150, shade(of: Theme.accent, 0.62)), (400, shade(of: Theme.accent, 0.32)), (.infinity, Theme.accent)]
+        [(250, shade(of: Theme.accent, 0.62)), (500, shade(of: Theme.accent, 0.32)), (.infinity, Theme.accent)]
     }
 
     /// Download: the accent.
@@ -529,9 +529,9 @@ final class GaugeView: UIView, BackdropTinted {
 
     /// The value and the scale's end; nil: no value (only the track).
     var value: Double? { didSet { if value != oldValue { setNeedsDisplay() } } }
-    var maximum: Double = 600
+    var maximum: Double = 800
     /// Where the colours change, ascending, with the colour below each.
-    var zones: [(upTo: Double, color: UIColor)] = [(150, .systemGreen), (400, .systemOrange), (.infinity, .systemRed)]
+    var zones: [(upTo: Double, color: UIColor)] = [(250, .systemGreen), (500, .systemOrange), (.infinity, .systemRed)]
     var lineWidth: CGFloat = 10
     /// 3.6.21 (unified look): one quiet track; only the arc to the value has a colour.
     var neutralTrack = false
