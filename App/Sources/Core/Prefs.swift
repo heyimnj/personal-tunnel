@@ -388,7 +388,6 @@ enum Prefs {
         options.directResolvers = DirectResolvers.addresses(directResolvers)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment
-        if directFragmentOn { options.directFragment = DirectFragment(domains: directFragmentDomains, mode: directFragmentMode) }
         return options
     }
 
@@ -420,23 +419,6 @@ enum Prefs {
             defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.routing.groups")
             defaults.removeObject(forKey: "pt.routing.rules")
         }
-    }
-
-    /// 3.7 beta 6: «Фрагментация мимо VPN» (zapret's way): the sites go past the VPN with
-    /// their TLS split.
-    static var directFragmentOn: Bool {
-        get { bool("pt.directFragment.on", false) }
-        set { defaults.set(newValue, forKey: "pt.directFragment.on") }
-    }
-
-    static var directFragmentDomains: [String] {
-        get { defaults.stringArray(forKey: "pt.directFragment.domains") ?? [] }
-        set { defaults.set(newValue, forKey: "pt.directFragment.domains") }
-    }
-
-    static var directFragmentMode: DirectFragment.Mode {
-        get { defaults.string(forKey: "pt.directFragment.mode").flatMap(DirectFragment.Mode.init(rawValue:)) ?? .records }
-        set { defaults.set(newValue.rawValue, forKey: "pt.directFragment.mode") }
     }
 
     /// 3.3 beta 4: «Автообновление подписок» — every subscription is fetched at each

@@ -38,8 +38,6 @@ final class MinimalSettingsViewController: FormViewController {
             FormSection(security + [
                 .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController(.connection)) },
                 .link(symbol: "arrow.triangle.branch", title: L("Правила")) { [weak self] in self?.push(RulesViewController()) },
-                // 3.7 beta 6 (the owner): its own item beside «Подключение» and «Правила».
-                .link(symbol: "scissors", title: L("Фрагментация мимо VPN")) { [weak self] in self?.push(DirectFragmentViewController()) },
             ]),
             FormSection(footer: AboutViewController.version, [
                 .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },

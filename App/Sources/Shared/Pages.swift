@@ -398,8 +398,7 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
                                        ("secureDNS", Prefs.secureDNS), ("autoConnect", Prefs.autoConnect), ("autoPing", Prefs.autoPing)]
         text.append(L("Настройки: ") + flags.map { "\($0.0)=\($0.1 ? "on" : "off")" }.joined(separator: ", ") + ", log=\(options.logLevel), ping=\(Prefs.pingMode)"
                     // 3.7 beta 5: the owner's rules (counts only: the domains stay out of the report) and the TLS split.
-                    + ", tlsFragment=\(options.tlsFragment.rawValue), rules=\(Prefs.ruleGroups.filter { $0.target == .proxy }.count) VPN / \(Prefs.ruleGroups.filter { $0.target == .direct }.count) direct"
-                    + ", directFragment=\(options.directFragment.domains.isEmpty ? "off" : "\(options.directFragment.mode.rawValue) \(options.directFragment.domains.count)")")
+                    + ", tlsFragment=\(options.tlsFragment.rawValue), rules=\(Prefs.ruleGroups.filter { $0.target == .proxy }.count) VPN / \(Prefs.ruleGroups.filter { $0.target == .direct }.count) direct")
         text.append("")
         let hosts = App.shared.library.serverHosts
         // 3.3 (PT-16): no secrets, servers, destinations or addresses but the tunnel's own.

@@ -298,23 +298,3 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
         legacy.map { RuleGroup(id: "legacy-" + $0.value, name: $0.value, entries: [$0.value], target: $0.target) }
     }
 }
-
-/// 3.7 beta 6 (the owner): «Фрагментация мимо VPN», as zapret does it — the chosen
-/// sites go past the VPN with their TLS ClientHello split, so a filter that reads
-/// the site's name from one packet misses it. Empty: off.
-public struct DirectFragment: Codable, Equatable, Sendable {
-    public enum Mode: String, Codable, CaseIterable, Sendable {
-        /// Several TLS records in one packet (`tls_record_fragment`).
-        case records
-        /// Several TCP segments (`tls_fragment`): stronger, slower to connect.
-        case packets
-    }
-
-    public var domains: [String]
-    public var mode: Mode
-
-    public init(domains: [String] = [], mode: Mode = .records) {
-        self.domains = domains
-        self.mode = mode
-    }
-}

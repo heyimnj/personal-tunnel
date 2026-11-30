@@ -361,8 +361,15 @@ final class App {
     /// Routing switches changed: rewrite the configuration and apply it.
     func networkSettingsChanged() {
         tunnel.applySettings()
-        reloadTunnel()
+        // 3.7 beta 7: the core reloads a second after the last change, not on every
+        // tap — four reloads in thirteen seconds ended in a crash of the core (30.11).
+        pendingReload?.cancel()
+        let reload = DispatchWorkItem { [weak self] in self?.reloadTunnel() }
+        pendingReload = reload
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: reload)
     }
+
+    private var pendingReload: DispatchWorkItem?
 
     // MARK: Subscriptions
 

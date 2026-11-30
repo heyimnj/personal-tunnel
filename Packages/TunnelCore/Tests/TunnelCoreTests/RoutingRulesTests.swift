@@ -172,28 +172,6 @@ final class RuleGroupTests: XCTestCase {
         let data = try! JSONEncoder().encode(groups)
         XCTAssertEqual(try! JSONDecoder().decode([RuleGroup].self, from: data), groups)
     }
-
-    /// Past the VPN with the TLS split; QUIC to those sites refused; after the ads.
-    func testDirectFragment() throws {
-        let parsed = try ContentImporter.parse(ImportTests.xraySubscription).nodes
-        let subscription = Subscription(id: 7, name: "Тест", nodes: NodeAssembler.assemble(parsed))
-        var options = TunnelOptions()
-        options.directFragment = DirectFragment(domains: ["youtube.com", "googlevideo.com"], mode: .records)
-        let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        let rules = config.at("route", "rules")?.arrayValue ?? []
-        let split = try XCTUnwrap(rules.firstIndex { $0["tls_record_fragment"] == true })
-        XCTAssertEqual(rules[split]["outbound"], "direct")
-        XCTAssertEqual(rules[split]["action"], "route")
-        XCTAssertNil(rules[split]["tls_fragment"])
-        let quic = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] != nil && $0["port"] == 443 && $0["action"] == "reject" })
-        XCTAssertLessThan(quic, split)
-        XCTAssertLessThan(try XCTUnwrap(rules.firstIndex { $0["rule_set"] != nil && $0["action"] == "reject" }), quic)
-        options.directFragment.mode = .packets
-        let packets = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        XCTAssertNotNil((packets.at("route", "rules")?.arrayValue ?? []).first { $0["tls_fragment"] == true && $0["tls_record_fragment"] == nil })
-        let off = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
-        XCTAssertFalse(off.serialized(pretty: false).contains("tls_record_fragment"))
-    }
 }
 
 final class SettingsBackupTests: XCTestCase {

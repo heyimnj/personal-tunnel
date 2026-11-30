@@ -51,8 +51,6 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
     /// unless its subscription already says how (`TLSFragment.apply`).
     public var tlsFragment = TLSFragment.off
-    /// 3.7 beta 6: sites past the VPN with their TLS split.
-    public var directFragment = DirectFragment()
 
     public init() {}
 }
@@ -405,20 +403,6 @@ public enum ConfigBuilder {
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["A"], "action": "predefined", "answer": ["*. 300 IN A 0.0.0.0"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["AAAA"], "action": "predefined", "answer": ["*. 300 IN AAAA ::"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "action": "predefined", "rcode": "NOERROR"])
-            }
-        }
-        // 3.7 beta 6: sites past the VPN with their TLS split (zapret's way) — after the
-        // ad blocking (ads on those sites stay blocked) and the owner's rules. QUIC to
-        // them is refused, so the app takes TCP, whose handshake can be split.
-        if !options.directFragment.domains.isEmpty {
-            let domains = RuleInput.ordered(options.directFragment.domains.map { RoutingRule($0, .direct) }).flatMap(\.domains)
-            if !domains.isEmpty {
-                routeRules.append(["domain_suffix": JSONValue(domains), "network": "udp", "port": 443, "action": "reject", "no_drop": true])
-                var rule: [String: JSONValue] = ["domain_suffix": JSONValue(domains), "action": "route", "outbound": "direct"]
-                rule[options.directFragment.mode == .packets ? "tls_fragment" : "tls_record_fragment"] = true
-                routeRules.append(.object(rule))
-                dnsRules.append(Self.withoutIPv6(["domain_suffix": JSONValue(domains)]))
-                dnsRules.append(["domain_suffix": JSONValue(domains), "server": "dns-direct"])
             }
         }
         if options.bypassPrivate {

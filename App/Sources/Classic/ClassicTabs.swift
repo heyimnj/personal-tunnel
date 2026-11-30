@@ -523,7 +523,6 @@ final class ClassicSettingsViewController: ClassicPage {
             link(L("Блокировка рекламы")) { AdBlockViewController() },
             // 3.7 beta 3: the owner's own rules.
             link(L("Правила")) { RulesViewController() },
-            link(L("Фрагментация мимо VPN")) { DirectFragmentViewController() },
             toggle(L("Обход российских сайтов"), Prefs.bypassRussia) { Prefs.bypassRussia = $0; changed() },
             Classic.body(L("Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN."), 12, .regular, .secondaryLabel, lines: 0),
             toggle(L("Без QUIC через VPN"), Prefs.blockQUIC) { Prefs.blockQUIC = $0; changed() },
