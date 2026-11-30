@@ -9,6 +9,9 @@ import TunnelCore
 final class CoreClient {
     let status = Observable<CoreStatus?>(nil)
     let connections = Observable(CoreConnections())
+    /// 3.8 beta 3 / PTLab 2.35: the server automatic switching holds. With switching on,
+    /// the pretend chosen server «stops answering» 25 s in and another takes over.
+    let switchedTo = Observable<String?>(nil)
     let history = Observable(TrafficHistory())
     let samples = Observable(CoreSamples())
     let logsChanged = Signal()
@@ -72,6 +75,7 @@ final class CoreClient {
             routes[CoreConnections.dns] = all / 40
         }
         open = []
+        switchedTo.value = Prefs.autoSwitch ? App.shared.library.activeNode?.id : nil
         appendCore(4, "inbound/tun[tun-in]: started at utun4")
         appendCore(4, "outbound/selector[select]: selected the server")
         appendCore(4, "router: updated default interface en0")
@@ -84,6 +88,7 @@ final class CoreClient {
         timer = nil
         status.value = nil
         connections.value = CoreConnections()
+        switchedTo.value = nil
     }
 
     func setInBackground(_ value: Bool) {
@@ -164,6 +169,11 @@ final class CoreClient {
             AppGroup.defaults.set(MemorySample(used: used, peak: memoryPeak, available: max(0, 50 - used)).encoded(), forKey: SharedKey.tunnelMemory)
             timeline.append(.init(time: Int64(Date().timeIntervalSince1970), up: totals.up, down: totals.down))
             AppGroup.defaults.set(timeline.encoded, forKey: SharedKey.trafficTimeline)
+        }
+        if ticks == 25, Prefs.autoSwitch, let subscription = App.shared.library.activeSubscription,
+           let chosen = App.shared.library.activeNode, let other = subscription.nodes.first(where: { $0.id != chosen.id }) {
+            switchedTo.value = other.id
+            note(Lf("Автопереключение: «%@» → «%@».", App.shared.serverTitle(chosen.id), App.shared.serverTitle(other.id)))
         }
         updateOpen(server: server)
         publishConnections()

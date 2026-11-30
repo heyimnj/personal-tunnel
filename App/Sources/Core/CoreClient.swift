@@ -105,6 +105,9 @@ struct LogLine {
 final class CoreClient {
     let status = Observable<CoreStatus?>(nil)
     let connections = Observable(CoreConnections())
+    /// 3.8 beta 3 (the owner): the server automatic switching holds now — the `auto`
+    /// group's choice, as the core reports it; nil without that group.
+    let switchedTo = Observable<String?>(nil)
     let history = Observable(TrafficHistory())
     /// 3.5: the core's memory and the open connections, once a second over the
     /// last two minutes (analytics draws them).
@@ -183,6 +186,7 @@ final class CoreClient {
         disconnect()
         status.value = nil
         connections.value = CoreConnections()
+        switchedTo.value = nil
         parse.async { self.store = nil; self.forgetRoutes() }
     }
 
@@ -250,6 +254,16 @@ final class CoreClient {
     /// A line from the app itself; the core's own lines arrive over the socket.
     func note(_ text: String, level: Int32 = 4) {
         append([(level, "[app] " + text)])
+    }
+
+    /// 3.8 beta 3: the server the `auto` group holds; a move is noted in the log.
+    fileprivate func applySwitched(_ held: String?) {
+        let held = held.flatMap { $0.isEmpty ? nil : $0 }
+        guard held != switchedTo.value else { return }
+        if Prefs.autoSwitch, let from = switchedTo.value, let to = held {
+            note(Lf("Автопереключение: «%@» → «%@».", App.shared.serverTitle(from), App.shared.serverTitle(to)))
+        }
+        switchedTo.value = held
     }
 
     func clearLogs() {
@@ -328,6 +342,8 @@ final class CoreClient {
         let token = generation
         let options = LibboxCommandClientOptions()
         options.addCommand(LibboxCommandStatus)
+        // 3.8 beta 3: the groups, for the server automatic switching holds (sent on change).
+        options.addCommand(LibboxCommandGroup)
         if wantsConnections { options.addCommand(LibboxCommandConnections) }
         // 3.5: the log is always streamed (it was only while the log screen was
         // open): a line gets the time it came, and the screen opens on all of them.
@@ -594,7 +610,15 @@ final class CoreClient {
             owner?.receive(token) { $0.apply(value) }
         }
 
-        func writeGroups(_: (any LibboxOutboundGroupIteratorProtocol)?) {}
+        func writeGroups(_ message: (any LibboxOutboundGroupIteratorProtocol)?) {
+            guard let message else { return }
+            var held: String?
+            while message.hasNext() {
+                guard let group = message.next() else { continue }
+                if group.tag == ConfigBuilder.autoTag, group.type == "urltest" { held = group.selected }
+            }
+            owner?.receive(token) { $0.applySwitched(held) }
+        }
         func writeOutbounds(_: (any LibboxOutboundGroupItemIteratorProtocol)?) {}
         func initializeClashMode(_: (any LibboxStringIteratorProtocol)?, currentMode _: String?) {}
         func updateClashMode(_: String?) {}
