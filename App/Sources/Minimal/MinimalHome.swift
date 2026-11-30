@@ -714,67 +714,10 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         // 3.8.5: 3.8.4 hid iOS's dimming view going back to analytics — in iOS 26 it also
         // holds the page leaving (the log vanished at the first touch of a swipe). Undone.
-        // 3.9 (PTLab 2.43; the owner: «let us try»): the dimming view is left in
-        // place (it holds the page leaving) — only its dark fill is made clear: its own
-        // background and empty plain views in it (a colour, nothing else).
-        if isRoot, let coordinator = navigationController.transitionCoordinator {
-            let container = coordinator.containerView
-            let pages = [coordinator.view(forKey: .from), coordinator.view(forKey: .to)].compactMap { $0 }
-            func clearDimming(in view: UIView, depth: Int) {
-                for sub in view.subviews where !pages.contains(where: { $0 === sub }) {
-                    if String(describing: type(of: sub)).contains("Dimming") {
-                        sub.backgroundColor = .clear
-                        #if LAB
-                        // PTLab 2.47 (the log: its opacity is what dims — 1 at the start, iOS
-                        // takes it to 0 over the move; never hidden: it once took the leaving
-                        // page with it): at 0 from the start, iOS's own fade taken off.
-                        sub.layer.removeAllAnimations()
-                        sub.alpha = 0
-                        // 2.48 (the log: iOS set it back to 1 after this, and added its fade
-                        // later in the move): again on the next frames, its fade taken off.
-                        for delay in [0.0, 0.016, 0.033, 0.05] {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak sub] in
-                                sub?.layer.removeAllAnimations()
-                                sub?.alpha = 0
-                            }
-                        }
-                        #endif
-                        for fill in sub.subviews where type(of: fill) == UIView.self && fill.subviews.isEmpty && !pages.contains(where: { $0 === fill }) {
-                            fill.alpha = 0
-                        }
-                    }
-                    if depth > 0 { clearDimming(in: sub, depth: depth - 1) }
-                }
-            }
-            clearDimming(in: container, depth: 2)
-            coordinator.animate(alongsideTransition: { _ in clearDimming(in: container, depth: 2) }, completion: nil)
-            #if LAB
-            // PTLab 2.46: the dimming still showed — what the move is made of goes to the
-            // log (kinds of views, their fill and opacity), at its start and a beat later.
-            func describe(_ view: UIView, _ depth: Int, _ lines: inout [String]) {
-                let fill = view.backgroundColor.map { color -> String in
-                    var white: CGFloat = 0, alpha: CGFloat = 0
-                    color.getWhite(&white, alpha: &alpha)
-                    return String(format: "w%.2f a%.2f", white, alpha)
-                } ?? "-"
-                let role = pages.contains { $0 === view } ? " [page]" : ""
-                let shown = view.layer.presentation()?.opacity ?? view.layer.opacity
-                let filters = (view.layer.filters?.count ?? 0) + (view.layer.compositingFilter == nil ? 0 : 1)
-                let animations = view.layer.animationKeys()?.joined(separator: ",") ?? ""
-                lines.append(String(repeating: "  ", count: 3 - depth) + "\(type(of: view)) alpha \(String(format: "%.2f", view.alpha)) on screen \(String(format: "%.2f", shown)) fill \(fill) filters \(filters) layers \(view.layer.sublayers?.count ?? 0) anim [\(animations)]" + role)
-                guard depth > 0 else { return }
-                for sub in view.subviews where !pages.contains(where: { $0 === sub }) { describe(sub, depth - 1, &lines) }
-                for sub in view.subviews where pages.contains(where: { $0 === sub }) { lines.append(String(repeating: "  ", count: 4 - depth) + "\(type(of: sub)) [page]") }
-            }
-            for delay in [0.0, 0.1, 0.25, 0.4] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    var lines: [String] = []
-                    describe(container.superview ?? container, 3, &lines)
-                    App.shared.core.note("Lab: back to analytics +\(delay) s\n" + lines.joined(separator: "\n"), level: 4)
-                }
-            }
-            #endif
-        }
+        // 3.10.3 (the owner, after three tries and the logs of PTLab 2.46–2.49): the dimming
+        // going back is iOS's own — its dimming view also holds the leaving page, and
+        // hiding or clearing it took the log away. Left as iOS draws it; a back swipe of
+        // our own is for later.
         for control in dotControls { control.isHidden = !isRoot }
     }
 
