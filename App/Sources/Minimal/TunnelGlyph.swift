@@ -148,7 +148,8 @@ final class TunnelGlyph: UIView {
         // 2.66 (the owner): «5 · sonar» is off.
         StopLook(rawValue: UserDefaults.standard.string(forKey: stopLookKey) ?? "").flatMap { $0 == .sonar ? nil : $0 } ?? .drain
         #else
-        .shipped
+        // 3.12 (the owner, after PTLab 2.66): the green drains away.
+        .drain
         #endif
     }
 

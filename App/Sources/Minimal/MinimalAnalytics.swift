@@ -2670,6 +2670,12 @@ final class SitesTrafficViewController: UITableViewController {
     private var sites: [Site] = []
     private var total: Int64 = 0
     private let header = SitesHeader()
+    /// 3.12 (the owner): «VPN» or «Напрямую» — only the sites that went that way, and
+    /// the total above is theirs; nil — everything.
+    private var filter: String?
+    private static let viaVPN = "VPN"
+    private static let viaDirect = L("Напрямую")
+    private var lastConnections = CoreConnections()
     private let empty = UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.body), color: .secondaryLabel, lines: 0)
     /// The site colours, the largest first; «Напрямую» is always grey.
     static let palette: [UIColor] = [.systemBlue, .systemTeal, .systemIndigo, .systemOrange, .systemPurple, .systemPink, .systemGreen, .systemYellow]
@@ -2697,6 +2703,11 @@ final class SitesTrafficViewController: UITableViewController {
         tableView.register(SiteTrafficCell.self, forCellReuseIdentifier: "site")
         empty.textAlignment = .center
         tableView.backgroundView = empty
+        header.filters.onPick = { [weak self] tag in
+            guard let self else { return }
+            self.filter = tag == self.filter ? nil : tag
+            self.show(self.lastConnections)
+        }
         show(App.shared.core.connections.value)
         App.shared.core.connections.observe(self, fireNow: false) { [weak self] connections in self?.show(connections) }
     }
@@ -2725,8 +2736,13 @@ final class SitesTrafficViewController: UITableViewController {
 
     /// Per site, the busiest first.
     private func show(_ connections: CoreConnections) {
+        lastConnections = connections
+        header.filters.show(tags: [Self.viaVPN, Self.viaDirect], selected: filter.map { [$0] } ?? [])
         var bySite: [String: SiteTraffic] = [:]
         for (host, traffic) in connections.domains {
+            let direct = traffic.route == CoreConnections.direct
+            if filter == Self.viaVPN, direct { continue }
+            if filter == Self.viaDirect, !direct { continue }
             let site = Self.site(host)
             var entry = bySite[site, default: SiteTraffic(bytes: 0, route: traffic.route)]
             entry.bytes += traffic.bytes
@@ -2743,9 +2759,10 @@ final class SitesTrafficViewController: UITableViewController {
         let session = App.shared.core.status.value.map { $0.uplinkTotal + $0.downlinkTotal } ?? 0
         let rest = session - sitesSum - dns - probes
         var extra: [Site] = []
-        if dns > 0 { extra.append(Site(name: "DNS", traffic: SiteTraffic(bytes: dns, route: CoreConnections.dns), note: L("запросы адресов сайтов"))) }
-        if probes > 0 { extra.append(Site(name: L("Проверки серверов"), traffic: SiteTraffic(bytes: probes, route: CoreConnections.probes), note: L("пинг и проверки приложения"))) }
-        if rest > 0, rest * 50 > session { extra.append(Site(name: L("Без разбивки"), traffic: SiteTraffic(bytes: rest, route: Self.unseen), note: L("пока приложение было закрыто"))) }
+        // DNS, the app's tests and what could not be split belong to neither way.
+        if filter == nil, dns > 0 { extra.append(Site(name: "DNS", traffic: SiteTraffic(bytes: dns, route: CoreConnections.dns), note: L("запросы адресов сайтов"))) }
+        if filter == nil, probes > 0 { extra.append(Site(name: L("Проверки серверов"), traffic: SiteTraffic(bytes: probes, route: CoreConnections.probes), note: L("пинг и проверки приложения"))) }
+        if filter == nil, rest > 0, rest * 50 > session { extra.append(Site(name: L("Без разбивки"), traffic: SiteTraffic(bytes: rest, route: Self.unseen), note: L("пока приложение было закрыто"))) }
         next = (next + extra).sorted { $0.traffic.bytes > $1.traffic.bytes }
         total = next.reduce(0) { $0 + $1.traffic.bytes }
         empty.isHidden = !next.isEmpty
@@ -2799,12 +2816,16 @@ private final class SitesHeader: UIView {
     private let total = UILabel(font: Theme.digits(30, .semibold))
     private let caption = UILabel(L("за сеанс"), font: Theme.font(.subheadline), color: .secondaryLabel)
     private let bar = SharesBar()
+    /// 3.12: «Все · VPN · Напрямую», as the protocol filters of a subscription.
+    let filters = FilterBar()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         bar.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        filters.contentInset = .zero
+        filters.heightAnchor.constraint(equalToConstant: 40).isActive = true
         let line = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [total, caption, UIView()])
-        let stack = UIStackView(.vertical, spacing: 12, alignment: .fill, [line, bar])
+        let stack = UIStackView(.vertical, spacing: 12, alignment: .fill, [line, bar, filters])
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 8, left: 20, bottom: 14, right: 20))
     }
