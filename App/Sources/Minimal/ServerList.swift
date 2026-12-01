@@ -26,9 +26,10 @@ enum CloseLook: String, CaseIterable {
 
     static var current: CloseLook {
         #if LAB
-        CloseLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .slide
+        CloseLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .suck
         #else
-        .live
+        // 3.11 (the owner, after PTLab 2.59): drawn into the head.
+        .suck
         #endif
     }
 }
@@ -1192,8 +1193,6 @@ final class SurfaceView: UIView {
     /// what it holds stays where the list put it.
     private let plate = UIView()
     private var plateColor = SurfaceView.card
-    /// The surface's colour now (PTLab 2.59: under a held subscription's description).
-    var surfaceColor: UIColor { plateColor }
     /// How far the card has moved aside (≥ 0).
     private(set) var pull: CGFloat = 0
 
@@ -1742,7 +1741,9 @@ final class ServerListView: UIScrollView {
                 strip.view.alpha = (1 - melt) * (index > 2 ? 1 - q : 1) * (count > 0 ? 1 : 0)
             }
         case .suck:
-            let target = CGPoint(x: width - 36, y: -6)
+            // 3.11 (the owner: they went to the right, to the ping, not to the title):
+            // into the head's left part, where its title is.
+            let target = CGPoint(x: 64, y: -6)
             for strip in item.strips {
                 let q = progress(strip.frame, span: 0.45)
                 let pull = q * q
