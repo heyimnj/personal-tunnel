@@ -32,7 +32,39 @@ final class MinimalSettingsViewController: FormViewController {
         super.viewWillAppear(animated)
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        // The chips' lines depend on the page's width, known only now.
+        if Self.tiles, SettingsLook.chips, abs(tableView.bounds.width - laidWidth) > 0.5 {
+            laidWidth = tableView.bounds.width
+            rebuild()
+        }
+    }
+
+    private var laidWidth: CGFloat = 0
+
+    /// The page's own background in the tiles' looks (Home's in the glass one).
+    private var wallpaper: UIImageView?
+
+    private func applyLook() {
+        guard Self.tiles else { return }
+        switch SettingsLook.current {
+        case .glass:
+            let back = tableView.backgroundView ?? UIView()
+            tableView.backgroundView = back
+            Wallpaper.apply(to: back, holder: &wallpaper)
+            if wallpaper == nil { back.backgroundColor = Theme.background }
+        case .outline:
+            wallpaper?.removeFromSuperview()
+            wallpaper = nil
+            tableView.backgroundView = nil
+            tableView.backgroundColor = SettingsLook.outlinePage
+        }
+    }
+
     private func buildTiles() -> [FormSection] {
+        applyLook()
+        let look = SettingsLook.current
         var security: [FormRow] = []
         if Prefs.appLock {
             security.append(.symbol("lock", .toggle(title: L("Блокировка приложения"), get: { Prefs.appLock }, set: { [weak self] in Prefs.appLock = $0; self?.rebuild() })))
@@ -54,18 +86,20 @@ final class MinimalSettingsViewController: FormViewController {
             },
             SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue, wide: true) { [weak self] in self?.push(SubscriptionsViewController()) },
         ]
-        return [
-            FormSection([.plain(height: SettingsTilesView.height) { SettingsTilesView(tiles) }]),
-            FormSection(security + [
-                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
-                .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
-            ]),
-            FormSection(footer: AboutViewController.version, [
-                .link(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
-                .link(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
-                .link(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
-            ]),
+        let rest: [SettingsTile] = [
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+            SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
+            SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
+            SettingsTile(symbol: "lock", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
+            SettingsTile(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
         ]
+        let chips = SettingsLook.chips
+        let width = max(200, tableView.bounds.width - 40)
+        let restHeight = SettingsRestView.height(rest, width: width, look: look, chips: chips)
+        var sections = [FormSection([.plain(height: SettingsTilesView.height) { SettingsTilesView(tiles, look: look) }])]
+        if !security.isEmpty { sections.append(FormSection(security)) }
+        sections.append(FormSection([.plain(height: restHeight) { SettingsRestView(rest, look: look, chips: chips, version: AboutViewController.version) }]))
+        return sections
     }
 
     override func build() -> [FormSection] {
@@ -117,7 +151,7 @@ struct SettingsTile {
     var wide = false
     let action: () -> Void
 
-    init(symbol: String, title: String, value: String, wide: Bool = false, action: @escaping () -> Void) {
+    init(symbol: String, title: String, value: String = "", wide: Bool = false, action: @escaping () -> Void) {
         self.symbol = symbol
         self.title = title
         self.value = value
@@ -126,19 +160,107 @@ struct SettingsTile {
     }
 }
 
+/// PTLab 2.72 (the owner chose 1 «Стекло» and 4 «Контурный» of the mock-ups, to switch
+/// between): how the tiles and the rest look.
+enum SettingsLook: String {
+    /// On Home's background; tiles and rows the see-through plates of Home's buttons.
+    case glass
+    /// A near-white page; tiles only outlined, the sign in a pale circle of the accent.
+    case outline
+
+    static let key = "pt.lab.tileStyle"
+    /// The rest as chips in a few lines (mock-up 3), not a list.
+    static let chipsKey = "pt.lab.settingsChips"
+
+    static var current: SettingsLook {
+        #if LAB
+        SettingsLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .glass
+        #else
+        .glass
+        #endif
+    }
+
+    static var chips: Bool {
+        #if LAB
+        UserDefaults.standard.bool(forKey: chipsKey)
+        #else
+        false
+        #endif
+    }
+
+    static let outlineEdge = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.14) : UIColor(red: 0.89, green: 0.9, blue: 0.92, alpha: 1) }
+    static let outlinePage = UIColor { $0.userInterfaceStyle == .dark ? .black : UIColor(red: 0.985, green: 0.985, blue: 0.99, alpha: 1) }
+
+    /// The plate of a tile or a row in this look.
+    func plate(on control: UIView, radius: CGFloat) {
+        switch self {
+        case .glass:
+            let glass = ControlGlassView(circle: false, opacityKey: Prefs.serverOpacityKey)
+            glass.cornerRadius = radius
+            control.insertSubview(glass, at: 0)
+            glass.pin(to: control)
+        case .outline:
+            control.layer.cornerRadius = radius
+            control.layer.cornerCurve = .continuous
+            control.layer.borderWidth = 1.5
+            control.layer.borderColor = Self.outlineEdge.resolvedColor(with: control.traitCollection).cgColor
+            if #available(iOS 17.0, *) {
+                control.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: UIView, _: UITraitCollection) in
+                    view.layer.borderColor = Self.outlineEdge.resolvedColor(with: view.traitCollection).cgColor
+                }
+            }
+        }
+    }
+
+    /// The sign: plain in the glass look, in a pale circle of the accent when outlined.
+    func sign(_ symbol: String, size: CGFloat) -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)))
+        icon.contentMode = .center
+        switch self {
+        case .glass:
+            icon.tintColor = .label
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            return icon
+        case .outline:
+            icon.tintColor = Theme.accent
+            let circle = UIView()
+            circle.backgroundColor = Theme.accent.withAlphaComponent(0.1)
+            circle.layer.cornerRadius = 17
+            circle.addSubview(icon)
+            icon.pin(to: circle)
+            NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 34), circle.heightAnchor.constraint(equalToConstant: 34)])
+            return circle
+        }
+    }
+}
+
+/// A tappable plate: haptic tap, the action.
+private func settingsControl(_ title: String, value: String?, action: @escaping () -> Void) -> TapControl {
+    let control = TapControl()
+    control.accessibilityLabel = title
+    control.accessibilityValue = value
+    control.accessibilityTraits = .button
+    control.isAccessibilityElement = true
+    control.onTap = {
+        Haptics.tap()
+        action()
+    }
+    return control
+}
+
 /// PTLab 2.70: the tiles in twos; a wide one takes a row of its own.
 final class SettingsTilesView: UIView {
     static let tileHeight: CGFloat = 96
-    static let wideHeight: CGFloat = 68
+    static let wideHeight: CGFloat = 66
     static let gap: CGFloat = 10
     static var height: CGFloat { tileHeight * 2 + wideHeight + gap * 2 }
 
-    init(_ tiles: [SettingsTile]) {
+    init(_ tiles: [SettingsTile], look: SettingsLook) {
         super.init(frame: .zero)
         var rows: [UIView] = []
         var pending: [UIView] = []
         for tile in tiles {
-            let view = Self.tile(tile)
+            let view = Self.tile(tile, look: look)
             if tile.wide {
                 view.heightAnchor.constraint(equalToConstant: Self.wideHeight).isActive = true
                 rows.append(view)
@@ -162,24 +284,11 @@ final class SettingsTilesView: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    private static func tile(_ tile: SettingsTile) -> UIView {
-        let control = TapControl()
-        control.backgroundColor = FormViewController.cellColor
-        control.layer.cornerRadius = 20
-        control.layer.cornerCurve = .continuous
-        control.accessibilityLabel = tile.title
-        control.accessibilityValue = tile.value
-        control.accessibilityTraits = .button
-        control.isAccessibilityElement = true
-        control.onTap = {
-            Haptics.tap()
-            tile.action()
-        }
-        let icon = UIImageView(image: UIImage(systemName: tile.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)))
-        icon.tintColor = Theme.accent
-        icon.contentMode = .left
-        icon.setContentHuggingPriority(.required, for: .horizontal)
-        let title = UILabel(tile.title, font: Theme.font(16, .semibold))
+    private static func tile(_ tile: SettingsTile, look: SettingsLook) -> UIView {
+        let control = settingsControl(tile.title, value: tile.value, action: tile.action)
+        look.plate(on: control, radius: look == .glass ? 24 : 18)
+        let icon = look.sign(tile.symbol, size: look == .glass ? 20 : 16)
+        let title = UILabel(tile.title, font: Theme.font(15.5, .semibold))
         title.adjustsFontSizeToFitWidth = true
         title.minimumScaleFactor = 0.8
         let value = UILabel(tile.value, font: Theme.font(12.5), color: .secondaryLabel)
@@ -189,14 +298,116 @@ final class SettingsTilesView: UIView {
         if tile.wide {
             let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
             chevron.tintColor = .tertiaryLabel
-            content = UIStackView(.horizontal, spacing: 14, alignment: .center, [icon, texts, UIView(), chevron])
+            content = UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, texts, UIView(), chevron])
         } else {
             content = UIStackView(.vertical, spacing: 0, alignment: .leading, [icon, UIView(), texts])
         }
         content.isUserInteractionEnabled = false
         control.addSubview(content)
-        content.pin(to: control, insets: UIEdgeInsets(top: 14, left: 14, bottom: 13, right: 14))
+        content.pin(to: control, insets: UIEdgeInsets(top: 13, left: 13, bottom: 12, right: 14))
         return control
+    }
+}
+
+/// PTLab 2.72: the rest of the settings — a list (capsules in the glass look, quiet rows
+/// with grey signs when outlined) or chips in a few lines (mock-up 3); the version under it.
+final class SettingsRestView: UIView {
+    static let rowHeight: CGFloat = 48
+    static let chipHeight: CGFloat = 38
+    private let chips: [TapControl]
+    private let chipsMode: Bool
+    private let footer: UILabel
+
+    static func height(_ items: [SettingsTile], width: CGFloat, look: SettingsLook, chips: Bool) -> CGFloat {
+        let tail: CGFloat = 34
+        if !chips {
+            let header: CGFloat = look == .outline ? 28 : 0
+            let gap: CGFloat = look == .glass ? 8 : 0
+            return header + CGFloat(items.count) * rowHeight + CGFloat(max(0, items.count - 1)) * gap + tail
+        }
+        var x: CGFloat = 0, lines: CGFloat = 1
+        for item in items {
+            let w = chipWidth(item)
+            if x > 0, x + w > width { lines += 1; x = 0 }
+            x += w + 8
+        }
+        return lines * chipHeight + (lines - 1) * 8 + tail
+    }
+
+    private static func chipWidth(_ item: SettingsTile) -> CGFloat {
+        ceil((item.title as NSString).size(withAttributes: [.font: Theme.font(14)]).width) + 13 + 16 + 7 + 13
+    }
+
+    init(_ items: [SettingsTile], look: SettingsLook, chips: Bool, version: String) {
+        chipsMode = chips
+        footer = UILabel(version, font: Theme.font(12.5), color: .tertiaryLabel)
+        var made: [TapControl] = []
+        super.init(frame: .zero)
+        if chips {
+            for item in items {
+                let control = settingsControl(item.title, value: nil, action: item.action)
+                look.plate(on: control, radius: Self.chipHeight / 2)
+                let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
+                icon.tintColor = look == .glass ? .label : Theme.accent
+                let label = UILabel(item.title, font: Theme.font(14))
+                let line = UIStackView(.horizontal, spacing: 7, alignment: .center, [icon, label])
+                line.isUserInteractionEnabled = false
+                control.addSubview(line)
+                line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 13, bottom: 0, right: 13))
+                addSubview(control)
+                control.bounds.size = CGSize(width: Self.chipWidth(item), height: Self.chipHeight)
+                made.append(control)
+            }
+            self.chips = made
+            addSubview(footer)
+            return
+        }
+        self.chips = []
+        var rows: [UIView] = []
+        if look == .outline {
+            let header = UILabel(L("Прочее").uppercased(), font: Theme.font(11.5, .medium), color: .secondaryLabel)
+            header.heightAnchor.constraint(equalToConstant: 28).isActive = true
+            rows.append(header)
+        }
+        for item in items {
+            let control = settingsControl(item.title, value: nil, action: item.action)
+            if look == .glass { look.plate(on: control, radius: Self.rowHeight / 2) }
+            let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)))
+            icon.tintColor = look == .glass ? .label : .secondaryLabel
+            icon.contentMode = .center
+            icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            let label = UILabel(item.title, font: Theme.font(16))
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
+            chevron.tintColor = .tertiaryLabel
+            let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, label, UIView(), chevron])
+            line.isUserInteractionEnabled = false
+            control.addSubview(line)
+            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: look == .glass ? 16 : 4, bottom: 0, right: 16))
+            control.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
+            rows.append(control)
+        }
+        footer.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        rows.append(footer)
+        let stack = UIStackView(.vertical, spacing: look == .glass ? 8 : 0, alignment: .fill, rows)
+        stack.setCustomSpacing(8, after: rows[rows.count - 2])
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard chipsMode else { return }
+        var x: CGFloat = 0, y: CGFloat = 0
+        for chip in chips {
+            let w = chip.bounds.width
+            if x > 0, x + w > bounds.width { x = 0; y += Self.chipHeight + 8 }
+            chip.frame = CGRect(x: x, y: y, width: w, height: Self.chipHeight)
+            x += w + 8
+        }
+        footer.frame = CGRect(x: 4, y: y + Self.chipHeight + 8, width: bounds.width - 8, height: 26)
     }
 }
 

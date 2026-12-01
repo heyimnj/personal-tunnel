@@ -312,9 +312,14 @@ final class ControlGlassView: UIView {
         if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { updateRimColors() }
     }
 
+    /// PTLab 2.72: a rounded rectangle (the settings' tiles) instead of a capsule.
+    var cornerRadius: CGFloat? {
+        didSet { setNeedsLayout() }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let corner = bounds.height / 2
+        let corner = min(cornerRadius ?? bounds.height / 2, bounds.height / 2)
         effectView.layer.cornerRadius = corner
         CATransaction.begin()
         CATransaction.setDisableActions(true)

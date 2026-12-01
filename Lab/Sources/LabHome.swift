@@ -344,7 +344,26 @@ final class LabHomeViewController: UIViewController {
             UserDefaults.standard.set(!MinimalSettingsViewController.tiles, forKey: MinimalSettingsViewController.tilesKey)
             self?.showClose()
         }
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, plateMenu, stopMenu, back, particles, gearMenu])])
+        // 2.72 (the owner: 1 and 4 of the mock-ups, and the rest as chips or not).
+        let tileLooks: [(SettingsLook, String, String)] = [
+            (.glass, "1 · Стекло, как Главная", "Обои Главной; плитки и строки — прозрачные плашки с контуром"),
+            (.outline, "4 · Контурный", "Почти белый фон; плитки только с контуром, значок в бледном кружке"),
+        ]
+        let tileActions = tileLooks.map { look, title, note in
+            UIAction(title: title, subtitle: note, state: SettingsLook.current == look ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: SettingsLook.key)
+                Prefs.appearanceChanged.fire()
+                self?.showClose()
+            }
+        }
+        let chips = UIAction(title: "Нижние пункты — таблетками", subtitle: "Как в варианте 3: в несколько строк, а не списком",
+                             state: SettingsLook.chips ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!SettingsLook.chips, forKey: SettingsLook.chipsKey)
+            Prefs.appearanceChanged.fire()
+            self?.showClose()
+        }
+        let tilesMenu = UIMenu(title: "Стиль плиток в настройках", subtitle: tileLooks.first { $0.0 == SettingsLook.current }?.1, children: tileActions + [chips])
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {
