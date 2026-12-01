@@ -103,7 +103,6 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         switch gesture.state {
         case .began:
             let interaction = UIPercentDrivenInteractiveTransition()
-            interaction.completionCurve = .easeOut
             self.interaction = interaction
             navigation.popViewController(animated: true)
         case .changed:
@@ -112,10 +111,13 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             guard let interaction else { return }
             let speed = gesture.velocity(in: navigation.view).x
             let finish = gesture.state == .ended && (speed > 500 || (progress > 0.35 && speed > -120))
-            // The rest of the way at about the finger's speed, never slower than a quarter of a second.
-            let left = finish ? 1 - progress : progress
-            let time = abs(speed) > 1 ? min(0.32, max(0.12, Double(left * width / abs(speed)))) : 0.28
-            interaction.completionSpeed = max(0.5, CGFloat(transitionDuration(using: nil) / time) * 0.6)
+            // 2.71 (the owner: let go slowly, the rest went slowly too): the rest of the way
+            // is a spring of its own length, carrying the finger's speed only when it helps.
+            let left = max(0.02, (finish ? 1 - progress : progress) * width)
+            let along = finish ? speed : -speed
+            let push = along > 0 ? min(12, along / left) : 0
+            interaction.timingCurve = UISpringTimingParameters(dampingRatio: 1, initialVelocity: CGVector(dx: push, dy: 0))
+            interaction.completionSpeed = 1
             if finish { interaction.finish() } else { interaction.cancel() }
             self.interaction = nil
         default:
@@ -127,11 +129,25 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
 
     func transitionDuration(using _: UIViewControllerContextTransitioning?) -> TimeInterval { 0.42 }
 
+    /// 2.71 (the owner: now and then it stuttered): one property animator for the whole
+    /// way, scrubbed by the finger and then let run on (instead of a block animation driven
+    /// by the percentage).
+    private var running: UIViewPropertyAnimator?
+
     func animateTransition(using context: UIViewControllerContextTransitioning) {
+        interruptibleAnimator(using: context).startAnimation()
+    }
+
+    func interruptibleAnimator(using context: UIViewControllerContextTransitioning) -> UIViewImplicitlyAnimating {
+        if let running { return running }
+        let animator = UIViewPropertyAnimator(duration: transitionDuration(using: context),
+                                              timingParameters: context.isInteractive ? UICubicTimingParameters(animationCurve: .linear)
+                                                                                      : UISpringTimingParameters(dampingRatio: 1))
         guard let from = context.view(forKey: .from), let to = context.view(forKey: .to),
               let toController = context.viewController(forKey: .to) else {
-            context.completeTransition(!context.transitionWasCancelled)
-            return
+            animator.addCompletion { _ in context.completeTransition(!context.transitionWasCancelled) }
+            running = animator
+            return animator
         }
         let container = context.containerView
         let width = container.bounds.width
@@ -144,19 +160,23 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         from.layer.shadowRadius = 14
         from.layer.shadowOffset = CGSize(width: -3, height: 0)
         from.layer.shadowPath = UIBezierPath(rect: from.bounds).cgPath
-        let options: UIView.AnimationOptions = context.isInteractive ? [.curveLinear, .allowUserInteraction] : [.curveEaseOut]
-        UIView.animate(withDuration: transitionDuration(using: context), delay: 0, options: options) {
+        animator.addAnimations {
             from.transform = CGAffineTransform(translationX: width, y: 0)
             to.transform = .identity
-            from.layer.shadowOpacity = 0.04
-        } completion: { _ in
-            let done = !context.transitionWasCancelled
+        }
+        animator.addCompletion { [weak self] position in
+            let done = position == .end && !context.transitionWasCancelled
             from.transform = .identity
             to.transform = .identity
             from.layer.shadowOpacity = 0
             from.layer.shadowPath = nil
             if !done { to.removeFromSuperview() }
+            self?.running = nil
             context.completeTransition(done)
         }
+        running = animator
+        return animator
     }
+
+    func animationEnded(_: Bool) { running = nil }
 }

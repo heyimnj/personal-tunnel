@@ -118,7 +118,8 @@ final class ConnectDecor: UIView {
         }
         fade(sweep, to: running ? 1 : 0, still: still)
         if !running, sweep.opacity == 0 { sweep.removeAnimation(forKey: "sweep") }
-        fade(litRing, to: rim && (next == .on || next == .failing) ? 0.9 : 0, still: still)
+        // 2.71 (the owner): no green rim once connected.
+        fade(litRing, to: 0, still: still)
         drawWater()
         if !still { start() }
     }

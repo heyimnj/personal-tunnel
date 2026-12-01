@@ -119,6 +119,11 @@ final class TunnelGlyph: UIView {
     private var finishing = false
     private var finishToken = 0
     private var archLayers: [CAShapeLayer] = []
+    /// PTLab 2.71 (the owner: yellow over the plate's green water «is awful»): the
+    /// stretch's colour — yellow as always, green with the water.
+    var runnerColour: UIColor = .systemYellow {
+        didSet { render() }
+    }
 
     /// PTLab 2.64 (the owner: the yellow going down «clumsy, not in our style»): what
     /// the mark does as the tunnel goes down, instead of the yellow stretch.
@@ -512,7 +517,7 @@ final class TunnelGlyph: UIView {
         body.lineWidth = Self.line * unit
         body.strokeColor = colour
         let shown = max(0, min(1, runnerShown.x))
-        let yellow = UIColor.systemYellow.resolvedColor(with: traitCollection).cgColor
+        let yellow = runnerColour.resolvedColor(with: traitCollection).cgColor
         if shown < 0.01 { runStart = nil }
         // The arch's way at the arch, the ring's at the ring; between, one fades
         // into the other.
@@ -534,7 +539,7 @@ final class TunnelGlyph: UIView {
         let warm = max(0, min(1, stemYellow.x))
         if warm > 0.001 {
             var y = (r: CGFloat(0), g: CGFloat(0), b: CGFloat(0), a: CGFloat(0))
-            UIColor.systemYellow.resolvedColor(with: traitCollection).getRed(&y.r, green: &y.g, blue: &y.b, alpha: &y.a)
+            runnerColour.resolvedColor(with: traitCollection).getRed(&y.r, green: &y.g, blue: &y.b, alpha: &y.a)
             let mix = { (from: CGFloat, to: CGFloat) in from + (to - from) * warm }
             stem.strokeColor = UIColor(red: mix(tint[0].x, y.r), green: mix(tint[1].x, y.g), blue: mix(tint[2].x, y.b),
                                        alpha: mix(max(0, min(1, tint[3].x)), y.a)).cgColor
