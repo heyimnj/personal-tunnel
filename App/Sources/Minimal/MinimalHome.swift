@@ -570,8 +570,15 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     private var meter: CADisplayLink?
 
     /// The page began to move: analytics stops updating until it stands still.
+    /// PTLab 2.60: the pages fall apart into particles and gather while they move.
+    private var particles: PageParticles?
+
     private func moveStarted() {
         guard meter == nil else { return }
+        if PageParticles.enabled, particles == nil, analyticsNavigation.viewControllers.count == 1 {
+            particles = PageParticles(in: view, above: pager, top: connection, bottom: analyticsNavigation.view)
+            updateParticles()
+        }
         analytics.moving = true
         let link = CADisplayLink(target: FrameMeterProxy(self), selector: #selector(FrameMeterProxy.tick(_:)))
         link.add(to: .main, forMode: .common)
@@ -579,10 +586,20 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     }
 
     fileprivate func meterTick(_: CADisplayLink) {
+        updateParticles()
         if !pageMoving { moveEnded() }
     }
 
+    private func updateParticles() {
+        guard let particles, pager.bounds.height > 0 else { return }
+        // A tap's move runs in Core Animation: where the page shows, not where it is going.
+        let y = pager.layer.presentation()?.bounds.origin.y ?? pager.contentOffset.y
+        particles.update(y / pager.bounds.height)
+    }
+
     private func moveEnded() {
+        particles?.finish()
+        particles = nil
         guard let link = meter else { return }
         link.invalidate()
         meter = nil

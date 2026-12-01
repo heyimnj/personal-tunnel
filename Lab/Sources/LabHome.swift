@@ -264,7 +264,7 @@ final class LabHomeViewController: UIViewController {
             case .wave: return "Серверы уходят по одному снизу вверх: уменьшаются, гаснут и чуть поднимаются, как раз когда до них доходит край"
             case .stack: return "Серверы съезжают под заголовок в стопку (видны 2–3 краешка), в конце стопка тает"
             case .suck: return "Серверы уменьшаются и стягиваются к стрелке заголовка"
-            case .blur: return "Список не двигается: размывается и гаснет на месте, пока подписка сжимается"
+            case .blur: return "Серверы остаются на месте поверх списка: размываются в два шага, чуть увеличиваются, поднимаются и гаснут (0,9 с)"
             case .lead: return "Как «снимок», но картинка уезжает быстрее края, а край догоняет её"
             }
         }
@@ -272,17 +272,24 @@ final class LabHomeViewController: UIViewController {
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         var config = UIButton.Configuration.plain()
         config.attributedTitle = title
-        config.subtitle = note(current) + ". Смахните это окно и закройте подписку на «Серверах»"
+        config.subtitle = note(current) + ". Смахните это окно и закройте подписку на «Серверах». Частицы между Главной и Аналитикой: " + (PageParticles.enabled ? "включены" : "выключены") + " (в этом же меню)"
         config.titleLineBreakMode = .byWordWrapping
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
         config.titlePadding = 3
         closeButton.configuration = config
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: [CloseLook.slide, .lead, .wave, .stack, .suck, .blur, .fold, .live].map { look in
+        let looks = [CloseLook.suck, .wave, .blur, .slide, .lead, .stack, .fold, .live].map { look in
             UIAction(title: name(look).prefix(1).uppercased() + name(look).dropFirst(), subtitle: note(look), state: look == current ? .on : .off) { [weak self] _ in
                 UserDefaults.standard.set(look.rawValue, forKey: CloseLook.key)
                 self?.showClose()
             }
-        })
+        }
+        // 2.60 (the owner): the pages fall apart into particles going Home ↔ analytics.
+        let particles = UIAction(title: "Частицы: Главная ↔ Аналитика", subtitle: "Кнопки рассыпаются на частицы и улетают, другая страница собирается из частиц",
+                                 state: PageParticles.enabled ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!PageParticles.enabled, forKey: PageParticles.key)
+            self?.showClose()
+        }
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [particles])])
     }
 
     private func showAnalytics() {

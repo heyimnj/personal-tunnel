@@ -1644,15 +1644,34 @@ final class ServerListView: UIScrollView {
             // The upper strips over the lower: a deck gathers under the top one.
             for strip in item.strips.reversed() { clip.addSubview(strip.view) }
         case .blur:
-            whole.frame = clip.bounds
-            clip.addSubview(whole)
-            if let image = whole.image, let blurred = Self.blurred(image) {
-                let view = UIImageView(image: blurred)
-                view.frame = clip.bounds
-                view.alpha = 0
-                clip.addSubview(view)
-                item.blurred = view
+            // PTLab 2.60 (the owner: «nice, but too quick to see»): not cut by the edge
+            // and not tied to it — the picture stays where the servers were, over the
+            // list, blurs in two steps, swells a little, rises and fades, in 0.9 s.
+            let ghost = UIView(frame: surface.convert(rect, to: self))
+            ghost.isUserInteractionEnabled = false
+            whole.frame = ghost.bounds
+            ghost.addSubview(whole)
+            var steps: [UIImageView] = []
+            if let image = whole.image {
+                for radius in [3.0, 10.0] as [CGFloat] {
+                    guard let blurred = Self.blurred(image, radius: radius) else { continue }
+                    let view = UIImageView(image: blurred)
+                    view.frame = ghost.bounds
+                    view.alpha = 0
+                    ghost.addSubview(view)
+                    steps.append(view)
+                }
             }
+            addSubview(ghost)
+            UIView.animateKeyframes(withDuration: 0.9, delay: 0, options: [.calculationModeCubic, .allowUserInteraction]) {
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.22) { steps.first?.alpha = 1 }
+                UIView.addKeyframe(withRelativeStartTime: 0.12, relativeDuration: 0.25) { whole.alpha = 0; steps.last?.alpha = 1 }
+                UIView.addKeyframe(withRelativeStartTime: 0.3, relativeDuration: 0.2) { steps.first?.alpha = 0 }
+                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
+                    ghost.transform = CGAffineTransform(translationX: 0, y: -18).scaledBy(x: 1.05, y: 1.05)
+                }
+                UIView.addKeyframe(withRelativeStartTime: 0.35, relativeDuration: 0.65) { ghost.alpha = 0 }
+            } completion: { _ in ghost.removeFromSuperview() }
         default:
             whole.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
             whole.frame = clip.bounds
@@ -1663,12 +1682,12 @@ final class ServerListView: UIScrollView {
 
     private static let blurContext = CIContext()
 
-    private static func blurred(_ image: UIImage) -> UIImage? {
+    private static func blurred(_ image: UIImage, radius: CGFloat = 7) -> UIImage? {
         guard let cg = image.cgImage else { return nil }
         let input = CIImage(cgImage: cg)
         guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
         filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(7 * image.scale, forKey: kCIInputRadiusKey)
+        filter.setValue(radius * image.scale, forKey: kCIInputRadiusKey)
         guard let output = filter.outputImage?.cropped(to: input.extent),
               let result = blurContext.createCGImage(output, from: input.extent) else { return nil }
         return UIImage(cgImage: result, scale: image.scale, orientation: .up)
@@ -1714,13 +1733,7 @@ final class ServerListView: UIScrollView {
             item.whole.frame.origin = CGPoint(x: 0, y: max(-height, (left - height) * 1.35))
             item.whole.alpha = 0.3 + 0.7 * clamp(part * 1.3 - 0.3)
         case .blur:
-            let scale = 1 - 0.03 * gone
-            for view in [item.whole, item.blurred].compactMap({ $0 }) {
-                view.transform = CGAffineTransform(scaleX: scale, y: scale)
-            }
-            let haze = clamp(gone * 2.5)
-            item.whole.alpha = 1 - haze
-            item.blurred?.alpha = haze * (1 - clamp((gone - 0.35) / 0.65))
+            break
         case .wave:
             for strip in item.strips {
                 let q = ease(progress(strip.frame, span: 0.4))
@@ -2173,7 +2186,6 @@ private final class ClosePicture {
     let height: CGFloat
     let look: CloseLook
     var strips: [(view: UIImageView, frame: CGRect)] = []
-    var blurred: UIImageView?
 
     init(clip: UIView, whole: UIImageView, top: CGFloat, height: CGFloat, look: CloseLook) {
         self.clip = clip
