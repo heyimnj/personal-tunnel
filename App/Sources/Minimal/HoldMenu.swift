@@ -164,7 +164,12 @@ final class HoldMenuView: UIView {
             if !source.lift.isNull, let server = sequence(first: source.view, next: { $0.superview }).compactMap({ $0 as? ServerRowView }).first,
                let end = menu.liftServer(server, from: source.view) {
                 row = end
-            } else if !source.lift.isNull { menu.lift(source.view, source.lift) }
+            } else if !source.lift.isNull {
+                menu.lift(source.view, source.lift)
+                #if LAB
+                if let surface = source.view as? SurfaceView { row.size.height += menu.unfoldNote(surface, lift: source.lift) }
+                #endif
+            }
         }
         if menu.dims { menu.keep(keep) }
         menu.place(at: point, row: row)
@@ -375,6 +380,93 @@ final class HoldMenuView: UIView {
         }
     }
 
+    /// PTLab 2.59: puts the unfolded description back (in the closing animation).
+    private var foldNote: (() -> Void)?
+
+    /// PTLab 2.59 (the owner: «on holding a subscription its description unfolds, like the
+    /// protocols»): the held subscription's picture is cut at its description; the
+    /// description's lines are laid out anew, all of them, and what is under it moves
+    /// down as the lines past the fifth spring in one after another. Returns how much
+    /// taller the held part has grown.
+    private func unfoldNote(_ surface: SurfaceView, lift rect: CGRect) -> CGFloat {
+        guard let picture = lifted, !surface.noteClip.isHidden, let text = surface.note.text, !text.isEmpty else { return 0 }
+        let clip = surface.noteClip.frame
+        guard clip.minY > rect.minY, clip.maxY <= rect.maxY else { return 0 }
+        // The lines as a label lays them out.
+        let storage = NSTextStorage(string: text, attributes: [.font: surface.note.font as Any])
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: clip.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        var lines: [(String, CGRect)] = []
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { fragment, _, _, range, _ in
+            let chars = manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+            let line = (text as NSString).substring(with: chars).trimmingCharacters(in: .newlines)
+            lines.append((line, fragment))
+        }
+        let full = ceil(lines.last?.1.maxY ?? 0)
+        let extra = max(0, full - clip.height)
+        guard extra > 1 else { return 0 }
+        // The held part again: above the description, its lines, and below it.
+        let holder = UIView(frame: picture.frame)
+        holder.isUserInteractionEnabled = false
+        holder.clipsToBounds = true
+        holder.layer.cornerRadius = picture.layer.cornerRadius
+        holder.layer.cornerCurve = .continuous
+        holder.backgroundColor = surface.surfaceColor
+        let above = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: clip.minY - rect.minY)
+        let below = CGRect(x: rect.minX, y: clip.maxY, width: rect.width, height: rect.maxY - clip.maxY)
+        if let top = surface.resizableSnapshotView(from: above, afterScreenUpdates: false, withCapInsets: .zero) {
+            top.frame = CGRect(x: 0, y: 0, width: above.width, height: above.height)
+            holder.addSubview(top)
+        }
+        let lower = below.height > 0.5 ? surface.resizableSnapshotView(from: below, afterScreenUpdates: false, withCapInsets: .zero) : nil
+        let lowerStart = CGRect(x: 0, y: clip.maxY - rect.minY, width: below.width, height: below.height)
+        if let lower {
+            lower.frame = lowerStart
+            holder.addSubview(lower)
+        }
+        let shown = Int(ServerListView.noteLines)
+        var labels: [UILabel] = []
+        for (index, line) in lines.enumerated() {
+            let label = UILabel(line.0, font: surface.note.font, color: surface.note.textColor)
+            label.layer.anchorPoint = CGPoint(x: 0, y: 0.5)
+            label.frame = CGRect(x: clip.minX - rect.minX, y: clip.minY - rect.minY + line.1.minY, width: clip.width, height: line.1.height)
+            holder.addSubview(label)
+            labels.append(label)
+            guard index >= shown else { continue }
+            // As the protocols: each springs in after the one before it.
+            label.alpha = 0
+            label.transform = CGAffineTransform(translationX: -10, y: 0).scaledBy(x: 0.85, y: 0.85)
+            UIView.animate(withDuration: 0.5, delay: 0.1 + Double(index - shown) * 0.07, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.4,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                label.alpha = 1
+                label.transform = .identity
+            }
+        }
+        for view in picture.subviews where view.bounds == picture.bounds && view.backgroundColor != nil {
+            // The dark theme's glow over the held part.
+            view.removeFromSuperview()
+            view.frame = holder.bounds
+            holder.addSubview(view)
+        }
+        picture.superview?.insertSubview(holder, aboveSubview: picture)
+        picture.removeFromSuperview()
+        lifted = holder
+        let open = UIViewPropertyAnimator(duration: 0.42, timingParameters: UISpringTimingParameters(dampingRatio: 0.78, initialVelocity: .zero))
+        open.addAnimations { lower?.frame = lowerStart.offsetBy(dx: 0, dy: extra) }
+        run(open)
+        foldNote = {
+            lower?.frame = lowerStart
+            for label in labels.dropFirst(shown) {
+                label.alpha = 0
+                label.transform = CGAffineTransform(translationX: -10, y: 0).scaledBy(x: 0.85, y: 0.85)
+            }
+        }
+        return extra
+    }
+
     /// A thin inset rule before the destructive action, as in system menus.
     private func rule() -> UIView {
         let box = UIView()
@@ -457,6 +549,7 @@ final class HoldMenuView: UIView {
             self.card.alpha = 0
             self.backdrop.alpha = 0
             if self.liftedFrom == nil { self.lifted?.alpha = 0 }
+            self.foldNote?()
             guard !reduce else { return }
             self.items.alpha = 0
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)

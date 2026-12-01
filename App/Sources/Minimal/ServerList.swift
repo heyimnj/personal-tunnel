@@ -1,3 +1,4 @@
+import CoreImage
 import TunnelCore
 import UIKit
 
@@ -16,7 +17,11 @@ import UIKit
 /// themselves move (the app); the others put a picture of the rows in their place
 /// at the first frame, so nothing is laid out or made while it closes.
 enum CloseLook: String, CaseIterable {
-    case live, slide, fold
+    /// 2.59 (the owner: «all five»): `wave` — the servers leave one by one from the
+    /// bottom; `stack` — they slide up into a deck under the head that melts; `suck` —
+    /// drawn into the head's arrow; `blur` — blurred and faded where they are; `lead` —
+    /// the picture slides up ahead of the edge.
+    case live, slide, fold, wave, stack, suck, blur, lead
     static let key = "pt.lab.closeLook"
 
     static var current: CloseLook {
@@ -1187,6 +1192,8 @@ final class SurfaceView: UIView {
     /// what it holds stays where the list put it.
     private let plate = UIView()
     private var plateColor = SurfaceView.card
+    /// The surface's colour now (PTLab 2.59: under a held subscription's description).
+    var surfaceColor: UIColor { plateColor }
     /// How far the card has moved aside (≥ 0).
     private(set) var pull: CGFloat = 0
 
@@ -1423,7 +1430,7 @@ final class ServerListView: UIScrollView {
     private var surfaces: [Int64: SurfaceView] = [:]
     /// PTLab 2.58: a closing subscription's rows as a picture (`CloseLook`): its clip
     /// ends at the moving edge; where it starts and how tall it was.
-    private var pictures: [Int64: (clip: UIView, picture: UIView, top: CGFloat, height: CGFloat, look: CloseLook)] = [:]
+    private var pictures: [Int64: ClosePicture] = [:]
     private var rows: [String: ServerRowView] = [:]
     private var pool: [ServerRowView] = []
     private var link: CADisplayLink?
@@ -1612,15 +1619,60 @@ final class ServerListView: UIScrollView {
         let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
         guard bottom - top > 8 else { return }
         let rect = CGRect(x: 0, y: top, width: surface.bounds.width, height: bottom - top)
-        let picture = surface.picture(of: rect)
+        let whole = surface.picture(of: rect)
         let clip = UIView(frame: rect)
         clip.isUserInteractionEnabled = false
         clip.clipsToBounds = true
-        picture.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
-        picture.frame = clip.bounds
-        clip.addSubview(picture)
         surface.addSubview(clip)
-        pictures[section.id] = (clip, picture, top, rect.height, look)
+        let item = ClosePicture(clip: clip, whole: whole, top: top, height: rect.height, look: look)
+        switch look {
+        case .wave, .stack, .suck:
+            // A strip a server: their edges fall at the rows' pitch.
+            var edges: [CGFloat] = [0]
+            var y = rowsTop(section)
+            while y < rect.maxY { if y > rect.minY + 1 { edges.append(y - rect.minY) }; y += Self.rowPitch }
+            edges.append(rect.height)
+            if let image = whole.image, let cg = image.cgImage {
+                for index in 0 ..< edges.count - 1 where edges[index + 1] - edges[index] > 1 {
+                    let part = CGRect(x: 0, y: edges[index], width: rect.width, height: edges[index + 1] - edges[index])
+                    let pixels = CGRect(x: 0, y: part.minY * image.scale, width: part.width * image.scale, height: part.height * image.scale).integral
+                    guard let cut = cg.cropping(to: pixels) else { continue }
+                    let strip = UIImageView(image: UIImage(cgImage: cut, scale: image.scale, orientation: .up))
+                    strip.frame = part
+                    item.strips.append((strip, part))
+                }
+            }
+            // The upper strips over the lower: a deck gathers under the top one.
+            for strip in item.strips.reversed() { clip.addSubview(strip.view) }
+        case .blur:
+            whole.frame = clip.bounds
+            clip.addSubview(whole)
+            if let image = whole.image, let blurred = Self.blurred(image) {
+                let view = UIImageView(image: blurred)
+                view.frame = clip.bounds
+                view.alpha = 0
+                clip.addSubview(view)
+                item.blurred = view
+            }
+        default:
+            whole.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
+            whole.frame = clip.bounds
+            clip.addSubview(whole)
+        }
+        pictures[section.id] = item
+    }
+
+    private static let blurContext = CIContext()
+
+    private static func blurred(_ image: UIImage) -> UIImage? {
+        guard let cg = image.cgImage else { return nil }
+        let input = CIImage(cgImage: cg)
+        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+        filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
+        filter.setValue(7 * image.scale, forKey: kCIInputRadiusKey)
+        guard let output = filter.outputImage?.cropped(to: input.extent),
+              let result = blurContext.createCGImage(output, from: input.extent) else { return nil }
+        return UIImage(cgImage: result, scale: image.scale, orientation: .up)
     }
 
     private func dropPicture(_ id: Int64) {
@@ -1628,22 +1680,77 @@ final class ServerListView: UIScrollView {
         pictures[id] = nil
     }
 
-    /// The picture follows the edge: slid up under the head, or folded towards it.
+    /// The picture follows the edge (`CloseLook`).
     private func placePicture(_ id: Int64, _ surface: SurfaceView) {
         guard let item = pictures[id] else { return }
-        let left = max(0, min(item.height, surface.bounds.height - item.top))
+        let height = item.height
+        let left = max(0, min(height, surface.bounds.height - item.top))
         guard left > 0.5, (springs[id]?.target ?? 0) < 0.5 else { dropPicture(id); return }
-        item.clip.frame = CGRect(x: 0, y: item.top, width: surface.bounds.width, height: left)
-        let part = left / item.height
+        let width = surface.bounds.width
+        item.clip.frame = CGRect(x: 0, y: item.top, width: width, height: left)
+        let part = left / height
+        let gone = 1 - part
+        func clamp(_ value: CGFloat) -> CGFloat { max(0, min(1, value)) }
+        func ease(_ value: CGFloat) -> CGFloat { value * value * (3 - 2 * value) }
+        /// How far a strip has gone: done as the edge reaches its top.
+        func progress(_ frame: CGRect, span: CGFloat) -> CGFloat {
+            let end = max(0.02, 1 - frame.minY / height)
+            let start = max(0, end - span)
+            return clamp((gone - start) / max(0.02, end - start))
+        }
         switch item.look {
+        case .live:
+            break
+        case .slide:
+            item.whole.transform = .identity
+            item.whole.frame.origin = CGPoint(x: 0, y: left - height)
+            item.whole.alpha = 0.5 + 0.5 * part
         case .fold:
-            item.picture.transform = CGAffineTransform(scaleX: 1, y: max(0.001, part))
-            item.picture.layer.position = CGPoint(x: surface.bounds.width / 2, y: 0)
-            item.picture.alpha = 0.35 + 0.65 * part
-        default:
-            item.picture.transform = .identity
-            item.picture.frame.origin = CGPoint(x: 0, y: left - item.height)
-            item.picture.alpha = 0.5 + 0.5 * part
+            item.whole.transform = CGAffineTransform(scaleX: 1, y: max(0.001, part))
+            item.whole.layer.position = CGPoint(x: width / 2, y: 0)
+            item.whole.alpha = 0.35 + 0.65 * part
+        case .lead:
+            // Ahead of the edge: gone a third sooner, the edge catching up with it.
+            item.whole.transform = .identity
+            item.whole.frame.origin = CGPoint(x: 0, y: max(-height, (left - height) * 1.35))
+            item.whole.alpha = 0.3 + 0.7 * clamp(part * 1.3 - 0.3)
+        case .blur:
+            let scale = 1 - 0.03 * gone
+            for view in [item.whole, item.blurred].compactMap({ $0 }) {
+                view.transform = CGAffineTransform(scaleX: scale, y: scale)
+            }
+            let haze = clamp(gone * 2.5)
+            item.whole.alpha = 1 - haze
+            item.blurred?.alpha = haze * (1 - clamp((gone - 0.35) / 0.65))
+        case .wave:
+            for strip in item.strips {
+                let q = ease(progress(strip.frame, span: 0.4))
+                strip.view.alpha = 1 - q
+                strip.view.transform = CGAffineTransform(translationX: 0, y: -14 * q).scaledBy(x: 1 - 0.1 * q, y: 1 - 0.1 * q)
+            }
+        case .stack:
+            let count = item.strips.count
+            for (index, strip) in item.strips.enumerated() {
+                let q = ease(progress(strip.frame, span: 0.5))
+                let place = CGFloat(min(index, 2))
+                let goal = place * 5
+                let y = strip.frame.minY + (goal - strip.frame.minY) * q
+                let scale = 1 - 0.05 * place * q
+                strip.view.transform = CGAffineTransform(translationX: 0, y: y - strip.frame.minY).scaledBy(x: scale, y: scale)
+                // The deck melts at the end; what lies deeper in it, sooner.
+                let melt = clamp((gone - 0.8) / 0.2)
+                strip.view.alpha = (1 - melt) * (index > 2 ? 1 - q : 1) * (count > 0 ? 1 : 0)
+            }
+        case .suck:
+            let target = CGPoint(x: width - 36, y: -6)
+            for strip in item.strips {
+                let q = progress(strip.frame, span: 0.45)
+                let pull = q * q
+                let center = CGPoint(x: strip.frame.midX, y: strip.frame.midY)
+                let scale = max(0.05, 1 - 0.92 * pull)
+                strip.view.transform = CGAffineTransform(translationX: (target.x - center.x) * pull, y: (target.y - center.y) * pull).scaledBy(x: scale, y: scale)
+                strip.view.alpha = 1 - clamp((q - 0.6) / 0.4)
+            }
         }
     }
 
@@ -2053,5 +2160,25 @@ final class ServerListView: UIScrollView {
             }
             return
         }
+    }
+}
+
+/// PTLab 2.58–2.59: a closing subscription's rows as a picture (`CloseLook`); its
+/// clip ends at the moving edge.
+private final class ClosePicture {
+    let clip: UIView
+    let whole: UIImageView
+    let top: CGFloat
+    let height: CGFloat
+    let look: CloseLook
+    var strips: [(view: UIImageView, frame: CGRect)] = []
+    var blurred: UIImageView?
+
+    init(clip: UIView, whole: UIImageView, top: CGFloat, height: CGFloat, look: CloseLook) {
+        self.clip = clip
+        self.whole = whole
+        self.top = top
+        self.height = height
+        self.look = look
     }
 }

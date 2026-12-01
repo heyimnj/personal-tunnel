@@ -249,6 +249,11 @@ final class LabHomeViewController: UIViewController {
             case .live: return "как в 3.10.9"
             case .slide: return "снимок"
             case .fold: return "гармошка"
+            case .wave: return "волна снизу вверх"
+            case .stack: return "стопка карточек"
+            case .suck: return "затягивание в заголовок"
+            case .blur: return "растворение с размытием"
+            case .lead: return "снимок с опережением"
             }
         }
         func note(_ look: CloseLook) -> String {
@@ -256,6 +261,11 @@ final class LabHomeViewController: UIViewController {
             case .live: return "Сами строки уезжают под заголовок, как в приложении"
             case .slide: return "Строки сразу заменяются картинкой; она уезжает вверх под заголовок, нижние подписки подтягиваются"
             case .fold: return "Картинка строк сжимается к заголовку, как гармошка, и бледнеет"
+            case .wave: return "Серверы уходят по одному снизу вверх: уменьшаются, гаснут и чуть поднимаются, как раз когда до них доходит край"
+            case .stack: return "Серверы съезжают под заголовок в стопку (видны 2–3 краешка), в конце стопка тает"
+            case .suck: return "Серверы уменьшаются и стягиваются к стрелке заголовка"
+            case .blur: return "Список не двигается: размывается и гаснет на месте, пока подписка сжимается"
+            case .lead: return "Как «снимок», но картинка уезжает быстрее края, а край догоняет её"
             }
         }
         var title = AttributedString("Закрытие подписки: " + name(current) + "  ▾")
@@ -267,7 +277,7 @@ final class LabHomeViewController: UIViewController {
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
         config.titlePadding = 3
         closeButton.configuration = config
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: [CloseLook.slide, .fold, .live].map { look in
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: [CloseLook.slide, .lead, .wave, .stack, .suck, .blur, .fold, .live].map { look in
             UIAction(title: name(look).prefix(1).uppercased() + name(look).dropFirst(), subtitle: note(look), state: look == current ? .on : .off) { [weak self] _ in
                 UserDefaults.standard.set(look.rawValue, forKey: CloseLook.key)
                 self?.showClose()

@@ -21,6 +21,7 @@ enum LabData {
         seedLongNames(store)
         seedBulk(store)
         seedDescription(store)
+        seedDescriptions(store)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
@@ -141,6 +142,26 @@ extension LabData {
             subscription.info.webPageURL = "https://example.com"
             subscription.info.updateIntervalHours = 12
             library.replace(subscription)
+        }
+    }
+}
+
+extension LabData {
+    /// PTLab 2.59 (the owner): descriptions shorter and longer than five lines, to see
+    /// a held subscription unfold its description.
+    static func seedDescriptions(_ store: LibraryStore) {
+        let key = "lab.seededDescriptions259"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        store.update { library in
+            if var europe = library.subscriptions.first(where: { $0.name == "Лаборатория · Европа" }) {
+                europe.info.announcement = "Добро пожаловать в Лабораторию! Серверы в Европе обновляются каждый день. Если что-то не работает — сначала обновите подписку, потом напишите в поддержку: ответим в течение часа. С 1 декабря добавлены серверы в Польше и Швеции, а скорость в Германии выросла вдвое. Ночью с 3:00 до 4:00 по Москве возможны короткие перерывы: идут плановые работы. Для игр выбирайте серверы с пометкой «Игровой» — у них самая низкая задержка. Не передавайте ссылку на подписку третьим лицам — она привязана к вашему устройству."
+                library.replace(europe)
+            }
+            if var world = library.subscriptions.first(where: { $0.name == "Лаборатория · Мир" }) {
+                world.info.announcement = "Серверы по всему миру. Обновление раз в сутки, поддержка — в боте."
+                library.replace(world)
+            }
         }
     }
 }
