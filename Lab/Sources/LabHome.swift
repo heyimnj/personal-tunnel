@@ -303,7 +303,22 @@ final class LabHomeViewController: UIViewController {
             }
         }
         let gearMenu = UIMenu(title: "Значок настроек при нажатии", subtitle: gears.first { $0.0 == FlatTabBar.gearLook }?.1, children: gearActions)
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [particles, gearMenu])])
+        // 2.64 (the owner): the connection mark going down, instead of the yellow.
+        let stops: [(TunnelGlyph.StopLook, String, String)] = [
+            (.drain, "1 · Зелёный утекает", "Зелёный убегает вверх по знаку к вершине, за ним остаётся обычный цвет"),
+            (.erase, "2 · Стирание и росчерк", "Зелёный стирается вдоль линии, следом по тому же пути прорисовывается обычный знак"),
+            (.exhale, "3 · Выдох", "Знак чуть сжимается и с пружинкой раскрывается, цвет плавно уходит в серый"),
+            (.sonar, "5 · Волна угасания", "От кнопки расходится одно кольцо, знак теряет цвет вместе с ним"),
+            (.shipped, "Как в 3.11 (жёлтый)", "Жёлтая полоса бежит по знаку, палочка жёлтая"),
+        ]
+        let stopActions = stops.map { look, title, note in
+            UIAction(title: title, subtitle: note, state: TunnelGlyph.stopLook == look ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: TunnelGlyph.stopLookKey)
+                self?.showClose()
+            }
+        }
+        let stopMenu = UIMenu(title: "Иконка подключения при отключении", subtitle: stops.first { $0.0 == TunnelGlyph.stopLook }?.1, children: stopActions)
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [stopMenu, particles, gearMenu])])
     }
 
     private func showAnalytics() {

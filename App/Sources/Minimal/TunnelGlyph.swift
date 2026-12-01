@@ -119,6 +119,43 @@ final class TunnelGlyph: UIView {
     private var finishing = false
     private var finishToken = 0
     private var archLayers: [CAShapeLayer] = []
+
+    /// PTLab 2.64 (the owner: the yellow going down «clumsy, not in our style»): what
+    /// the mark does as the tunnel goes down, instead of the yellow stretch.
+    enum StopLook: String, CaseIterable {
+        /// The app's: a yellow stretch runs along the mark, the stroke yellow.
+        case shipped
+        /// The green drains back up the mark to its top; grey stays behind it.
+        case drain
+        /// The green is rubbed out along the line, and the plain mark is drawn after
+        /// it along the same way, like handwriting.
+        case erase
+        /// The mark breathes out — shrinks a little — fading from green to grey, and
+        /// opens again with a spring.
+        case exhale
+        /// One soft ring goes out from the button, like a sonar, and the mark loses
+        /// its colour with it.
+        case sonar
+    }
+
+    static let stopLookKey = "pt.lab.stopLook"
+
+    static var stopLook: StopLook {
+        #if LAB
+        StopLook(rawValue: UserDefaults.standard.string(forKey: stopLookKey) ?? "") ?? .drain
+        #else
+        .shipped
+        #endif
+    }
+
+    /// While `drain` or `erase` runs: when it began, its look and the colour it takes away.
+    private var wipeStart: CFTimeInterval?
+    private var wipeLook: StopLook = .drain
+    private var wipeColour: CGColor = UIColor.systemGreen.cgColor
+    /// The going colour on both halves; the plain mark drawn after it (`erase`).
+    private let oldHalves = [CAShapeLayer(), CAShapeLayer()]
+    private let newHalves = [CAShapeLayer(), CAShapeLayer()]
+    private static let wipeTime: CFTimeInterval = 0.7
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
 
@@ -133,6 +170,13 @@ final class TunnelGlyph: UIView {
         }
         runner.opacity = 0
         ringRunner.opacity = 0
+        for item in oldHalves + newHalves {
+            item.fillColor = nil
+            item.lineCap = .round
+            item.lineJoin = .round
+            item.isHidden = true
+            layer.addSublayer(item)
+        }
     }
 
     @available(*, unavailable)
@@ -144,7 +188,7 @@ final class TunnelGlyph: UIView {
         super.layoutSubviews()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for item in [body, stem, runner, ringRunner] + archLayers { item.frame = bounds }
+        for item in [body, stem, runner, ringRunner] + archLayers + oldHalves + newHalves { item.frame = bounds }
         CATransaction.commit()
         render()
     }
@@ -188,18 +232,89 @@ final class TunnelGlyph: UIView {
                 settleLights(echoArch: previous == .connecting || previous == .off || previous == .stopping)
             }
         }
-        setTint(for: next, snap: still || !tintSet)
+        let stopLook = Self.stopLook
+        if next == .stopping, previous != .stopping, stopLook != .shipped, !still, tintSet {
+            beginStop(stopLook)
+        } else if next != .stopping, next != .off {
+            endWipe()
+        }
+        setTint(for: next, snap: still || !tintSet || (wipeStart != nil && next == .stopping))
         tintSet = true
         if finishing { endFinish() }
-        runnerShown.target = (next == .connecting || next == .stopping) && !UIAccessibility.isReduceMotionEnabled ? 1 : 0
+        let yellowStop = stopLook == .shipped
+        runnerShown.target = (next == .connecting || (next == .stopping && yellowStop)) && !UIAccessibility.isReduceMotionEnabled ? 1 : 0
         if next == .off, previous == .stopping, Self.finishesIntoGap, !still, runnerShown.x > 0.5, finishRun() {
             runnerShown.target = 1
         }
-        stemYellow.target = next == .stopping ? 1 : 0
+        stemYellow.target = next == .stopping && yellowStop ? 1 : 0
         if still { snapAll() }
         updatePulse()
         render()
         runIfMoving()
+    }
+
+    /// The colour the mark has now.
+    private var currentColour: CGColor {
+        UIColor(red: tint[0].x, green: tint[1].x, blue: tint[2].x, alpha: max(0, min(1, tint[3].x))).cgColor
+    }
+
+    private func beginStop(_ look: StopLook) {
+        let colour = currentColour
+        switch look {
+        case .shipped:
+            break
+        case .drain, .erase:
+            wipeStart = CACurrentMediaTime()
+            wipeLook = look
+            wipeColour = colour
+        case .exhale:
+            let breathe = CAKeyframeAnimation(keyPath: "transform.scale")
+            breathe.values = [1, 0.84, 1.06, 0.98, 1]
+            breathe.keyTimes = [0, 0.34, 0.66, 0.84, 1]
+            breathe.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut),
+                                       CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+            breathe.duration = 0.8
+            layer.add(breathe, forKey: "exhale")
+        case .sonar:
+            let unit = bounds.width / 100
+            guard unit > 0 else { return }
+            let ring = CAShapeLayer()
+            ring.frame = bounds
+            var transform = CGAffineTransform(scaleX: unit, y: unit)
+            ring.path = CGPath(ellipseIn: CGRect(x: 28, y: 30, width: 44, height: 44), transform: &transform)
+            ring.fillColor = nil
+            ring.strokeColor = colour
+            ring.lineWidth = Self.line * unit
+            // Round the ring's own centre.
+            ring.anchorPoint = CGPoint(x: 0.5, y: 0.52)
+            ring.frame = bounds
+            layer.addSublayer(ring)
+            let grow = CABasicAnimation(keyPath: "transform.scale")
+            grow.fromValue = 1
+            grow.toValue = 2.3
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.75
+            fade.toValue = 0
+            let thin = CABasicAnimation(keyPath: "lineWidth")
+            thin.fromValue = Self.line * unit
+            thin.toValue = Self.line * unit * 0.3
+            let wave = CAAnimationGroup()
+            wave.animations = [grow, fade, thin]
+            wave.duration = 0.95
+            wave.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ring.opacity = 0
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
+            ring.add(wave, forKey: "sonar")
+            CATransaction.commit()
+        }
+    }
+
+    private func endWipe() {
+        guard wipeStart != nil else { return }
+        wipeStart = nil
+        for item in oldHalves + newHalves { item.isHidden = true }
+        body.isHidden = false
     }
 
     private func retire(_ light: inout Light) {
@@ -309,6 +424,7 @@ final class TunnelGlyph: UIView {
 
     private var moving: Bool {
         if mode == .conveyor, !still { return true }
+        if wipeStart != nil { return true }
         if !opening.settled || !runnerShown.settled || !stemYellow.settled || tint.contains(where: { !$0.settled }) { return true }
         return lights.contains { !$0.p.settled || !$0.alive.settled || $0.running }
     }
@@ -417,6 +533,7 @@ final class TunnelGlyph: UIView {
             stem.strokeColor = colour
         }
         stem.opacity = Float(stroke)
+        renderWipe(t, transform: transform, unit: unit)
         for (index, arch) in archLayers.enumerated() {
             guard index < lights.count else { arch.isHidden = true; continue }
             let light = lights[index]
@@ -433,7 +550,60 @@ final class TunnelGlyph: UIView {
         CATransaction.commit()
     }
 
+    /// `drain`: the going colour over the plain mark, from each half's top to as far
+    /// down as is left of it. `erase`: the going colour from the rubbed-out point to
+    /// the foot; the plain mark drawn after it from the top.
+    private func renderWipe(_ t: CGFloat, transform: CGAffineTransform, unit: CGFloat) {
+        guard let start = wipeStart else { return }
+        let done = CGFloat((CACurrentMediaTime() - start) / Self.wipeTime)
+        guard done < 1 else {
+            endWipe()
+            return
+        }
+        let e = Self.smooth(done)
+        var transform = transform
+        var mirror = CGAffineTransform(translationX: 100, y: 0).scaledBy(x: -1, y: 1).concatenating(transform)
+        let left = Self.half(t)
+        let paths = [left.copy(using: &transform), left.copy(using: &mirror)]
+        let plain = body.strokeColor
+        for (index, item) in oldHalves.enumerated() {
+            item.isHidden = false
+            item.path = paths[index]
+            item.lineWidth = Self.line * unit
+            item.strokeColor = wipeColour
+            if wipeLook == .drain {
+                item.strokeStart = 0
+                item.strokeEnd = 1 - e
+            } else {
+                item.strokeStart = e
+                item.strokeEnd = 1
+            }
+        }
+        for (index, item) in newHalves.enumerated() {
+            item.isHidden = wipeLook != .erase
+            guard wipeLook == .erase else { continue }
+            item.path = paths[index]
+            item.lineWidth = Self.line * unit
+            item.strokeColor = plain
+            item.strokeStart = 0
+            item.strokeEnd = max(0, min(1, (e - 0.18) / 0.82))
+        }
+        body.isHidden = wipeLook == .erase
+    }
+
     // MARK: Shapes (box units)
+
+    /// The left half of `body(t)`: from the top of the ring (by its gap) down to the foot.
+    private static func half(_ t: CGFloat) -> CGPath {
+        let a0 = (240 + 30 * t) * .pi / 180
+        let a1 = (90 + 90 * t) * .pi / 180
+        let end = CGPoint(x: 50 + 22 * cos(a1), y: 52 + 22 * sin(a1))
+        let leg = 22 * t
+        let half = CGMutablePath()
+        half.addArc(center: CGPoint(x: 50, y: 52), radius: 22, startAngle: a0, endAngle: a1, clockwise: true)
+        if leg > 0.01 { half.addLine(to: CGPoint(x: end.x + sin(a1) * leg, y: end.y - cos(a1) * leg)) }
+        return half
+    }
 
     private static func lightOpacity(_ p: CGFloat) -> CGFloat {
         keys(p, [0, 1, 2, 2.6, 3], [0, 0.55, 0.8, 0.45, 0])
