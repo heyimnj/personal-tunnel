@@ -192,6 +192,7 @@ enum SettingsLook: String {
     static let outlinePage = UIColor { $0.userInterfaceStyle == .dark ? .black : UIColor(red: 0.985, green: 0.985, blue: 0.99, alpha: 1) }
 
     /// The plate of a tile or a row in this look.
+    @MainActor
     func plate(on control: UIView, radius: CGFloat) {
         switch self {
         case .glass:
@@ -213,6 +214,7 @@ enum SettingsLook: String {
     }
 
     /// The sign: plain in the glass look, in a pale circle of the accent when outlined.
+    @MainActor
     func sign(_ symbol: String, size: CGFloat) -> UIView {
         let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)))
         icon.contentMode = .center
@@ -235,6 +237,7 @@ enum SettingsLook: String {
 }
 
 /// A tappable plate: haptic tap, the action.
+@MainActor
 private func settingsControl(_ title: String, value: String?, action: @escaping () -> Void) -> TapControl {
     let control = TapControl()
     control.accessibilityLabel = title
