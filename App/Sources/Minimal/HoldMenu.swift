@@ -65,8 +65,6 @@ enum HoldMenuMetrics {
 /// in quickly and leaves slowly.
 private final class HoldMenuRow: UIControl {
     private let shade = UIView()
-    /// 3.10.8: lower when the menu has no room either side of a tall held card.
-    var height: NSLayoutConstraint!
 
     init(_ item: HoldMenuItem) {
         super.init(frame: .zero)
@@ -88,8 +86,7 @@ private final class HoldMenuRow: UIControl {
         row.isUserInteractionEnabled = false
         addSubview(row)
         row.pin(to: self, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
-        height = heightAnchor.constraint(equalToConstant: HoldMenuMetrics.rowHeight)
-        height.isActive = true
+        heightAnchor.constraint(equalToConstant: HoldMenuMetrics.rowHeight).isActive = true
         accessibilityLabel = item.title
         accessibilityTraits = .button
         isAccessibilityElement = true
@@ -221,6 +218,17 @@ final class HoldMenuView: UIView {
         var end = start
         end.size.height = height
         if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
+        // 3.10.8 (the owner: with the menu above, it covered the top of a tall card; below
+        // it was fine): the menu goes below if it fits there; otherwise the card moves down
+        // as far as it takes for the menu to fit above it, as a card at the bottom moves up.
+        let menu = ceil(max(44, items.systemLayoutSizeFitting(CGSize(width: HoldMenuMetrics.width, height: UIView.layoutFittingCompressedSize.height),
+                                                             withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height))
+        let grown = end.height * 0.02
+        let top = bounds.minY + safeAreaInsets.top + 8, bottom = bounds.maxY - safeAreaInsets.bottom - 8
+        if end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
+            let lowest = top + menu + HoldMenuMetrics.gap + grown
+            if end.minY < lowest { end.origin.y = min(lowest, bottom - grown - end.height) }
+        }
         let holder = UIView(frame: start)
         holder.isUserInteractionEnabled = false
         holder.layer.shadowColor = UIColor.black.cgColor
@@ -366,22 +374,6 @@ final class HoldMenuView: UIView {
     }
 
     private func place(at touch: CGPoint, row: CGRect) {
-        // 3.10.8 (the owner: with the menu over a tall held card it still covered its
-        // top): no room either side — the rows get lower (46 → as low as 36 pt) until
-        // the menu fits on the roomier side.
-        let menuRows = items.arrangedSubviews.compactMap { $0 as? HoldMenuRow }
-        if !menuRows.isEmpty, !row.isEmpty {
-            let natural = items.systemLayoutSizeFitting(CGSize(width: HoldMenuMetrics.width, height: UIView.layoutFittingCompressedSize.height),
-                                                        withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height
-            let top = bounds.minY + safeAreaInsets.top + 8, bottom = bounds.maxY - safeAreaInsets.bottom - 8
-            let room = max(row.minY - HoldMenuMetrics.gap - top, bottom - row.maxY - HoldMenuMetrics.gap)
-            if natural > room {
-                let lower = ceil((natural - room) / CGFloat(menuRows.count))
-                let height = max(36, HoldMenuMetrics.rowHeight - lower)
-                for menuRow in menuRows { menuRow.height.constant = height }
-                items.setNeedsLayout()
-            }
-        }
         let fitted = items.systemLayoutSizeFitting(CGSize(width: HoldMenuMetrics.width, height: UIView.layoutFittingCompressedSize.height),
                                                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
         let content = CGSize(width: HoldMenuMetrics.width, height: ceil(max(44, fitted.height)))
