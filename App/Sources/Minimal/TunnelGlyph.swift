@@ -136,6 +136,9 @@ final class TunnelGlyph: UIView {
         /// One soft ring goes out from the button, like a sonar, and the mark loses
         /// its colour with it.
         case sonar
+        /// PTLab 2.65 (the owner meant 1, 2, 4, 5): the line falls into dashes, the
+        /// gaps grow and the dashes fade, while the plain mark is drawn in their place.
+        case dashes
     }
 
     static let stopLookKey = "pt.lab.stopLook"
@@ -263,7 +266,7 @@ final class TunnelGlyph: UIView {
         switch look {
         case .shipped:
             break
-        case .drain, .erase:
+        case .drain, .erase, .dashes:
             wipeStart = CACurrentMediaTime()
             wipeLook = look
             wipeColour = colour
@@ -313,7 +316,11 @@ final class TunnelGlyph: UIView {
     private func endWipe() {
         guard wipeStart != nil else { return }
         wipeStart = nil
-        for item in oldHalves + newHalves { item.isHidden = true }
+        for item in oldHalves + newHalves {
+            item.isHidden = true
+            item.lineDashPattern = nil
+            item.opacity = 1
+        }
         body.isHidden = false
     }
 
@@ -571,7 +578,13 @@ final class TunnelGlyph: UIView {
             item.path = paths[index]
             item.lineWidth = Self.line * unit
             item.strokeColor = wipeColour
-            if wipeLook == .drain {
+            if wipeLook == .dashes {
+                item.strokeStart = 0
+                item.strokeEnd = 1
+                let dash = max(0.4, 7 * (1 - e)) * unit, gap = (0.6 + 9 * e) * unit
+                item.lineDashPattern = [NSNumber(value: Double(dash)), NSNumber(value: Double(gap))]
+                item.opacity = Float(1 - Self.smooth((done - 0.25) / 0.75))
+            } else if wipeLook == .drain {
                 item.strokeStart = 0
                 item.strokeEnd = 1 - e
             } else {
@@ -580,15 +593,15 @@ final class TunnelGlyph: UIView {
             }
         }
         for (index, item) in newHalves.enumerated() {
-            item.isHidden = wipeLook != .erase
-            guard wipeLook == .erase else { continue }
+            item.isHidden = wipeLook == .drain
+            guard wipeLook != .drain else { continue }
             item.path = paths[index]
             item.lineWidth = Self.line * unit
             item.strokeColor = plain
             item.strokeStart = 0
-            item.strokeEnd = max(0, min(1, (e - 0.18) / 0.82))
+            item.strokeEnd = wipeLook == .dashes ? Self.smooth((done - 0.3) / 0.7) : max(0, min(1, (e - 0.18) / 0.82))
         }
-        body.isHidden = wipeLook == .erase
+        body.isHidden = wipeLook != .drain
     }
 
     // MARK: Shapes (box units)
