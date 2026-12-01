@@ -145,7 +145,8 @@ final class TunnelGlyph: UIView {
 
     static var stopLook: StopLook {
         #if LAB
-        StopLook(rawValue: UserDefaults.standard.string(forKey: stopLookKey) ?? "") ?? .drain
+        // 2.66 (the owner): «5 · sonar» is off.
+        StopLook(rawValue: UserDefaults.standard.string(forKey: stopLookKey) ?? "").flatMap { $0 == .sonar ? nil : $0 } ?? .drain
         #else
         .shipped
         #endif
