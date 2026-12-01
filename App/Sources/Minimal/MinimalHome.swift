@@ -807,6 +807,8 @@ final class MinimalConnectionView: UIView {
     /// 3.6.6 (the owner, chosen in PTLab): the power mark that opens into the
     /// logo's tunnel arch (`TunnelGlyph`); 3.5–3.6.5 had `SwitchGlyph`.
     private let power = TunnelGlyph()
+    /// PTLab 2.69: the plate's water and rim light (`ConnectDecor`).
+    private let decor = ConnectDecor()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let status = UILabel(font: Theme.font(.headline), color: .secondaryLabel)
     private lazy var statusRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [spinner, status])
@@ -829,6 +831,7 @@ final class MinimalConnectionView: UIView {
         // a little less than before 3.8.5, which reached ~1.3 of the button): 1.05.
         button.rippleSpot = 1.05
         button.addSubview(buttonGlass)
+        button.addSubview(decor)
         for view in [power] as [UIView] {
             view.isUserInteractionEnabled = false
             button.addSubview(view)
@@ -906,6 +909,7 @@ final class MinimalConnectionView: UIView {
         button.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         button.center = CGPoint(x: bounds.midX, y: top + side / 2)
         buttonGlass.frame = button.bounds
+        decor.frame = button.bounds
         let glyph = TunnelGlyph.size
         power.frame = CGRect(x: (side - glyph.width) / 2, y: (side - glyph.height) / 2, width: glyph.width, height: glyph.height)
         statusRow.frame = CGRect(x: bounds.midX - statusSize.width / 2, y: top + side + 20, width: statusSize.width, height: statusSize.height)
@@ -953,6 +957,7 @@ final class MinimalConnectionView: UIView {
             }
         }
         power.show(look, animated: animated)
+        decor.show(look, animated: animated)
     }
 
     private func showServer() {

@@ -324,7 +324,21 @@ final class LabHomeViewController: UIViewController {
             UserDefaults.standard.set(!BackSwipe.enabled, forKey: BackSwipe.key)
             self?.showClose()
         }
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [stopMenu, back, particles, gearMenu])])
+        // 2.69 (the owner: 5 and 8 of the mock-ups, and both).
+        let plates: [(ConnectDecor.Look, String, String)] = [
+            (.both, "5 + 8 · Вода и блик", "Пока подключается — блик бежит по контуру и плашка наполняется водой; подключено — полна, контур зелёный"),
+            (.liquid, "5 · Жидкость", "Плашка наполняется бледно-зелёной водой; отключение — вода уходит вниз"),
+            (.rim, "8 · Блик по контуру", "По контуру бежит блик; подключено — контур зелёный"),
+            (.plain, "Как в 3.12", "Плашка не меняется"),
+        ]
+        let plateActions = plates.map { look, title, note in
+            UIAction(title: title, subtitle: note, state: ConnectDecor.look == look ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: ConnectDecor.key)
+                self?.showClose()
+            }
+        }
+        let plateMenu = UIMenu(title: "Плашка кнопки подключения", subtitle: plates.first { $0.0 == ConnectDecor.look }?.1, children: plateActions)
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [plateMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {
