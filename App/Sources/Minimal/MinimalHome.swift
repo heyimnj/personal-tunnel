@@ -572,11 +572,17 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// The page began to move: analytics stops updating until it stands still.
     /// PTLab 2.60: the pages fall apart into particles and gather while they move.
     private var particles: PageParticles?
+    /// The page the particles' page was (0 Home, 1 analytics).
+    private var particlesFrom = 0
 
     private func moveStarted() {
         guard meter == nil else { return }
         if PageParticles.enabled, particles == nil, analyticsNavigation.viewControllers.count == 1 {
-            particles = PageParticles(in: view, above: pager, top: connection, bottom: analyticsNavigation.view)
+            // The page that was standing (the move has only just begun).
+            let height = max(1, pager.bounds.height)
+            particlesFrom = pager.contentOffset.y < height / 2 ? 0 : 1
+            let leaving: UIView = particlesFrom == 0 ? connection : analyticsNavigation.view
+            particles = PageParticles(in: view, above: pager, leaving: leaving, upward: particlesFrom == 0)
             updateParticles()
         }
         analytics.moving = true
@@ -594,7 +600,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         guard let particles, pager.bounds.height > 0 else { return }
         // A tap's move runs in Core Animation: where the page shows, not where it is going.
         let y = pager.layer.presentation()?.bounds.origin.y ?? pager.contentOffset.y
-        particles.update(y / pager.bounds.height)
+        let position = y / pager.bounds.height
+        particles.update(particlesFrom == 0 ? position : 1 - position)
     }
 
     private func moveEnded() {

@@ -495,9 +495,10 @@ final class FlatTabBar: UIView {
 
     static var gearLook: GearLook {
         #if LAB
-        GearLook(rawValue: UserDefaults.standard.string(forKey: gearLookKey) ?? "") ?? .shipped
+        GearLook(rawValue: UserDefaults.standard.string(forKey: gearLookKey) ?? "") ?? .windUp
         #else
-        .shipped
+        // 3.11.2 (the owner, after PTLab 2.61): wound up.
+        .windUp
         #endif
     }
 
