@@ -338,7 +338,13 @@ final class LabHomeViewController: UIViewController {
             }
         }
         let plateMenu = UIMenu(title: "Плашка кнопки подключения", subtitle: plates.first { $0.0 == ConnectDecor.look }?.1, children: plateActions)
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [plateMenu, stopMenu, back, particles, gearMenu])])
+        // 2.70 (the owner chose «В. Плитки»).
+        let tiles = UIAction(title: "Плитки в настройках", subtitle: "Подключение, Правила, DNS, Реклама и Подписки — плитками со значением; остальное списком",
+                             state: MinimalSettingsViewController.tiles ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!MinimalSettingsViewController.tiles, forKey: MinimalSettingsViewController.tilesKey)
+            self?.showClose()
+        }
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, plateMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {

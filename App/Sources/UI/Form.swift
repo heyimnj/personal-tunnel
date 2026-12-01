@@ -5,6 +5,8 @@ enum FormRow {
     /// 3.7 beta 6: a page with a short line of its value on the right («3 домена»).
     /// PTLab 2.33: a view of its own (a chart), full width, `height` tall.
     case custom(height: CGFloat, make: () -> UIView)
+    /// PTLab 2.70: a view of its own on the page's background — no card, no insets (the settings' tiles).
+    case plain(height: CGFloat, make: () -> UIView)
     case item(title: String, detail: String, action: () -> Void)
     /// 3.7.1 (the owner): a value chosen in iOS's floating menu, from the button.
     /// `menu` gets `refresh`: an item that keeps the menu open calls it, and the marks
@@ -409,6 +411,20 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             cell.contentView.addSubview(row)
             row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 3, left: 0, bottom: 3, right: 0))
             row.heightAnchor.constraint(equalToConstant: FormSwipeRow.height).isActive = true
+            return cell
+        case let .plain(height, make):
+            cell.backgroundColor = .clear
+            cell.separatorInset = UIEdgeInsets(top: 0, left: 10_000, bottom: 0, right: 0)
+            let view = make()
+            cell.contentView.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                view.topAnchor.constraint(equalTo: cell.contentView.topAnchor),
+                view.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
+                view.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
+                view.heightAnchor.constraint(equalToConstant: height),
+            ])
             return cell
         case let .custom(height, make):
             let view = make()

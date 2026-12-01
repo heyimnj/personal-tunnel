@@ -14,7 +14,62 @@ final class MinimalSettingsViewController: FormViewController {
         navigationController?.pushViewController(controller, animated: true)
     }
 
+    /// PTLab 2.70 (the owner chose «В. Плитки» of the mock-ups): the busy pages as tiles
+    /// with their value, the rest as a short list.
+    static let tilesKey = "pt.lab.settingsTiles"
+
+    static var tiles: Bool {
+        #if LAB
+        UserDefaults.standard.object(forKey: tilesKey) == nil ? true : UserDefaults.standard.bool(forKey: tilesKey)
+        #else
+        false
+        #endif
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        // The tiles' values (a rule added, the DNS changed) as they are now.
+        if Self.tiles { rebuild() }
+        super.viewWillAppear(animated)
+    }
+
+    private func buildTiles() -> [FormSection] {
+        var security: [FormRow] = []
+        if Prefs.appLock {
+            security.append(.symbol("lock", .toggle(title: L("Блокировка приложения"), get: { Prefs.appLock }, set: { [weak self] in Prefs.appLock = $0; self?.rebuild() })))
+        }
+        let library = App.shared.library
+        let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
+        let servers = library.subscriptions.reduce(0) { $0 + $1.nodes.count }
+        let subscriptionsValue = [subscriptions > 0 ? Format.plural(subscriptions, L("подписка"), L("подписки"), L("подписок")) : nil,
+                                  Format.plural(servers, L("сервер"), L("сервера"), L("серверов"))].compactMap { $0 }.joined(separator: " · ")
+        let tiles: [SettingsTile] = [
+            SettingsTile(symbol: "wifi", title: L("Подключение"), value: "Kill switch " + (Prefs.killSwitch ? L("включён") : L("выключен"))) { [weak self] in
+                self?.push(NetworkSettingsViewController(.connection))
+            },
+            SettingsTile(symbol: "arrow.triangle.branch", title: L("Правила"),
+                         value: Format.plural(Prefs.ruleGroups.count, L("группа"), L("группы"), L("групп"))) { [weak self] in self?.push(RulesViewController()) },
+            SettingsTile(symbol: "network", title: "DNS", value: DNSViewController.currentTitle) { [weak self] in self?.push(DNSViewController()) },
+            SettingsTile(symbol: "shield.lefthalf.filled", title: L("Реклама"), value: Prefs.adBlocking ? L("блокируется") : L("выключена")) { [weak self] in
+                self?.push(AdBlockViewController())
+            },
+            SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue, wide: true) { [weak self] in self?.push(SubscriptionsViewController()) },
+        ]
+        return [
+            FormSection([.plain(height: SettingsTilesView.height) { SettingsTilesView(tiles) }]),
+            FormSection(security + [
+                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+                .link(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
+            ]),
+            FormSection(footer: AboutViewController.version, [
+                .link(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
+                .link(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
+                .link(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
+            ]),
+        ]
+    }
+
     override func build() -> [FormSection] {
+        if Self.tiles { return buildTiles() }
         // 3.5 (the owner's choice): grouped by what they do; the network page
         // («Сеть и безопасность») is split into its parts.
         // 3.5.23 (the owner): «Язык» is in «Внешний вид»; «Обновление подписок» in
@@ -51,6 +106,97 @@ final class MinimalSettingsViewController: FormViewController {
                 .link(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
             ]),
         ]
+    }
+}
+
+/// PTLab 2.70: one tile of the settings — its sign, name and value.
+struct SettingsTile {
+    let symbol: String
+    let title: String
+    let value: String
+    var wide = false
+    let action: () -> Void
+
+    init(symbol: String, title: String, value: String, wide: Bool = false, action: @escaping () -> Void) {
+        self.symbol = symbol
+        self.title = title
+        self.value = value
+        self.wide = wide
+        self.action = action
+    }
+}
+
+/// PTLab 2.70: the tiles in twos; a wide one takes a row of its own.
+final class SettingsTilesView: UIView {
+    static let tileHeight: CGFloat = 96
+    static let wideHeight: CGFloat = 68
+    static let gap: CGFloat = 10
+    static var height: CGFloat { tileHeight * 2 + wideHeight + gap * 2 }
+
+    init(_ tiles: [SettingsTile]) {
+        super.init(frame: .zero)
+        var rows: [UIView] = []
+        var pending: [UIView] = []
+        for tile in tiles {
+            let view = Self.tile(tile)
+            if tile.wide {
+                view.heightAnchor.constraint(equalToConstant: Self.wideHeight).isActive = true
+                rows.append(view)
+            } else {
+                view.heightAnchor.constraint(equalToConstant: Self.tileHeight).isActive = true
+                pending.append(view)
+                if pending.count == 2 {
+                    let pair = UIStackView(.horizontal, spacing: Self.gap, alignment: .fill, pending)
+                    pair.distribution = .fillEqually
+                    rows.append(pair)
+                    pending = []
+                }
+            }
+        }
+        if !pending.isEmpty { rows.append(UIStackView(.horizontal, spacing: Self.gap, alignment: .fill, pending + [UIView()])) }
+        let stack = UIStackView(.vertical, spacing: Self.gap, alignment: .fill, rows)
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func tile(_ tile: SettingsTile) -> UIView {
+        let control = TapControl()
+        control.backgroundColor = FormViewController.cellColor
+        control.layer.cornerRadius = 20
+        control.layer.cornerCurve = .continuous
+        control.accessibilityLabel = tile.title
+        control.accessibilityValue = tile.value
+        control.accessibilityTraits = .button
+        control.isAccessibilityElement = true
+        control.onTap = {
+            Haptics.tap()
+            tile.action()
+        }
+        let icon = UIImageView(image: UIImage(systemName: tile.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21, weight: .medium)))
+        icon.tintColor = Theme.accent
+        icon.contentMode = .left
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        let title = UILabel(tile.title, font: Theme.font(16, .semibold))
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.8
+        let value = UILabel(tile.value, font: Theme.font(12.5), color: .secondaryLabel)
+        value.lineBreakMode = .byTruncatingTail
+        let texts = UIStackView(.vertical, spacing: 2, alignment: .leading, [title, value])
+        let content: UIStackView
+        if tile.wide {
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+            chevron.tintColor = .tertiaryLabel
+            content = UIStackView(.horizontal, spacing: 14, alignment: .center, [icon, texts, UIView(), chevron])
+        } else {
+            content = UIStackView(.vertical, spacing: 0, alignment: .leading, [icon, UIView(), texts])
+        }
+        content.isUserInteractionEnabled = false
+        control.addSubview(content)
+        content.pin(to: control, insets: UIEdgeInsets(top: 14, left: 14, bottom: 13, right: 14))
+        return control
     }
 }
 

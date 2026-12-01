@@ -14,6 +14,13 @@ final class DNSViewController: FormViewController {
         ("adguard", "AdGuard", L("94.140.14.14 — сам блокирует рекламу и трекеры (вместе с блокировкой рекламы приложения или вместо неё).")),
     ] }
 
+    /// PTLab 2.70: the resolver by name, for the settings' tile.
+    static var currentTitle: String {
+        let id = Prefs.tunnelDNS
+        if id == TunnelDNS.customID { return TunnelDNS.validated(Prefs.tunnelDNSCustom) ?? L("Свой…") }
+        return choices.first { $0.id == id }?.title ?? "Cloudflare"
+    }
+
     override func build() -> [FormSection] {
         let current = Prefs.tunnelDNS
         let custom = TunnelDNS.validated(Prefs.tunnelDNSCustom)

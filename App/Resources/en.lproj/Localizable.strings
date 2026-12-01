@@ -980,3 +980,12 @@
 "Скрыть клавиатуру" = "Hide keyboard";
 "Из фото" = "From photos";
 "На картинке не нашлось QR-кода." = "No QR code was found in the picture.";
+
+/* PTLab 2.70: settings tiles */
+"группа" = "group";
+"группы" = "groups";
+"групп" = "groups";
+"Реклама" = "Ads";
+"блокируется" = "blocked";
+"выключена" = "off";
+"Плитки в настройках" = "Settings tiles";
