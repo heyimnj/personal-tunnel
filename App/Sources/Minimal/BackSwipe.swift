@@ -33,23 +33,36 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         swipe.pan.delegate = swipe
         swipe.pan.maximumNumberOfTouches = 1
         navigation.view.addGestureRecognizer(swipe.pan)
-        navigation.interactivePopGestureRecognizer?.isEnabled = false
-        if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = false }
         if delegate { navigation.delegate = swipe }
+        swipe.refresh()
         return swipe
     }
 
-    /// For a delegate of its own to hand on (`navigationController(_:animationControllerFor:…)`).
-    func animator(for operation: UINavigationController.Operation) -> UIViewControllerAnimatedTransitioning? {
-        operation == .pop ? self : nil
+    /// PTLab 2.68 (the owner: only where iOS dims — back to analytics from the log): ours
+    /// only for the way back to the first page; deeper, iOS's own as everywhere else.
+    /// Called as the pages change (`willShow` / `didShow`).
+    func refresh() {
+        guard let navigation else { return }
+        let ours = navigation.viewControllers.count == 2
+        pan.isEnabled = ours
+        navigation.interactivePopGestureRecognizer?.isEnabled = !ours
+        if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = !ours }
+    }
+
+    /// For a delegate of its own to hand on (`navigationController(_:animationControllerFor:…)`):
+    /// ours for a way back to the first page, iOS's for any other.
+    func animator(for operation: UINavigationController.Operation, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        operation == .pop && to === navigation?.viewControllers.first ? self : nil
     }
 
     // MARK: UINavigationControllerDelegate (when it is the delegate)
 
     func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
-                              from _: UIViewController, to _: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        animator(for: operation)
+                              from _: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        animator(for: operation, to: to)
     }
+
+    func navigationController(_: UINavigationController, didShow _: UIViewController, animated _: Bool) { refresh() }
 
     func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
         interaction
@@ -61,6 +74,14 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else { return false }
         let velocity = pan.velocity(in: navigation.view)
         return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
+    }
+
+    /// PTLab 2.68 (the owner: «only from the left edge»): a page's vertical scrolling took
+    /// the touch first. Its pan now waits for ours, which gives up at once unless the
+    /// finger goes right (`gestureRecognizerShouldBegin`).
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard gesture === pan, let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer else { return false }
+        return scroll.contentSize.width <= scroll.bounds.width + 1
     }
 
     /// Not from something that scrolls sideways and can still go left (a chart's pages).
@@ -116,7 +137,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         let width = container.bounds.width
         to.frame = context.finalFrame(for: toController)
         container.insertSubview(to, belowSubview: from)
-        to.transform = CGAffineTransform(translationX: -width * 0.28, y: 0)
+        to.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
         // A soft shadow at the leaving page's left edge — no dimming over the page under it.
         from.layer.shadowColor = UIColor.black.cgColor
         from.layer.shadowOpacity = 0.14

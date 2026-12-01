@@ -196,8 +196,6 @@ enum MinimalIcons {
 /// is the system's Liquid Glass bar, before that the standard translucent one.
 final class MinimalRootViewController: UITabBarController, UITabBarControllerDelegate {
     private let home = MinimalHomeViewController()
-    /// PTLab 2.67: our own way back in the settings (`BackSwipe`).
-    private var settingsBackSwipe: BackSwipe?
     private let settings: UINavigationController = {
         let controller = UINavigationController(rootViewController: MinimalSettingsViewController())
         controller.navigationBar.prefersLargeTitles = true
@@ -209,7 +207,6 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
         view.backgroundColor = Theme.background
         setViewControllers([home, settings], animated: false)
         delegate = self
-        settingsBackSwipe = BackSwipe.install(on: settings, delegate: true)
         installFlatBar()
         updateItems()
         Prefs.appearanceChanged.observe(self) { [weak self] in

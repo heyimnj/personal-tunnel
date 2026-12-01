@@ -577,8 +577,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     private var backSwipe: BackSwipe?
 
     func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
-                              from _: UIViewController, to _: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        backSwipe?.animator(for: operation)
+                              from _: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        backSwipe?.animator(for: operation, to: to)
     }
 
     func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
@@ -760,6 +760,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// the bar is as the page shown wants it. Swipes are never held back (the owner).
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated _: Bool) {
         let isRoot = viewController === analytics
+        backSwipe?.refresh()
         if navigationController.isNavigationBarHidden != isRoot { navigationController.setNavigationBarHidden(isRoot, animated: false) }
         pager.isScrollEnabled = isRoot
         for control in dotControls { control.isHidden = !isRoot }
