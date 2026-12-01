@@ -317,7 +317,7 @@ final class SettingsTilesView: UIView {
 final class SettingsRestView: UIView {
     static let rowHeight: CGFloat = 48
     static let chipHeight: CGFloat = 38
-    private let chips: [TapControl]
+    private var chips: [TapControl] = []
     private let chipsMode: Bool
     private let footer: UILabel
 
@@ -365,7 +365,6 @@ final class SettingsRestView: UIView {
             addSubview(footer)
             return
         }
-        self.chips = []
         var rows: [UIView] = []
         if look == .outline {
             let header = UILabel(L("Прочее").uppercased(), font: Theme.font(11.5, .medium), color: .secondaryLabel)
