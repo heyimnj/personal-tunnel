@@ -241,6 +241,7 @@ final class HoldMenuView: UIView {
         insertSubview(holder, aboveSubview: backdrop)
         lifted = holder
         liftedFrom = start
+        liftedSource = view
         row.alpha = 0
         hiddenRow = row
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -262,6 +263,8 @@ final class HoldMenuView: UIView {
 
     /// Where the lifted card came from (it settles back there as the menu closes).
     private var liftedFrom: CGRect?
+    /// The row's view the card came from: it may scroll while the card settles.
+    private weak var liftedSource: UIView?
     /// Moves the card's texts between the row's places and the open card's.
     private var liftedLayout: ((Bool) -> Void)?
 
@@ -278,6 +281,19 @@ final class HoldMenuView: UIView {
         fade.duration = 0.26
         holder.layer.shadowOpacity = 0
         holder.layer.add(fade, forKey: "settle")
+        // 3.10.8 (the owner: a swipe right after closing made the card wander): the
+        // card settles inside a layer that follows the row as the list scrolls.
+        let track = UIView(frame: bounds)
+        track.isUserInteractionEnabled = false
+        insertSubview(track, belowSubview: holder)
+        track.addSubview(holder)
+        let source = liftedSource
+        let start = source.map { $0.convert($0.bounds, to: self).origin } ?? frame.origin
+        let follow = HoldMenuTicker { [weak track] in
+            guard let track, let source, source.window != nil else { return }
+            let now = source.convert(source.bounds, to: track.superview).origin
+            track.transform = CGAffineTransform(translationX: now.x - start.x, y: now.y - start.y)
+        }
         let back = UIViewPropertyAnimator(duration: 0.34, timingParameters: UISpringTimingParameters(dampingRatio: 0.92, initialVelocity: .zero))
         back.addAnimations {
             holder.transform = .identity
@@ -285,6 +301,7 @@ final class HoldMenuView: UIView {
             layout?(false)
         }
         back.addCompletion { [weak self, weak holder] _ in
+            follow.stop()
             holder?.isHidden = true
             self?.hiddenRow?.alpha = 1
             self?.removeFromSuperview()
@@ -460,5 +477,26 @@ final class HoldMenuView: UIView {
         }
         animators = [shrink]
         shrink.startAnimation()
+    }
+}
+
+/// Calls back every frame until stopped (keeps itself alive meanwhile).
+private final class HoldMenuTicker: NSObject {
+    private var link: CADisplayLink?
+    private let frame: () -> Void
+
+    init(_ frame: @escaping () -> Void) {
+        self.frame = frame
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick() { frame() }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
     }
 }

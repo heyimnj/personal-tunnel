@@ -786,6 +786,12 @@ final class ServerRowView: SwipeRow {
         let title = UILabel(name.text ?? "", font: name.font, color: name.textColor, lines: 0)
         title.lineBreakMode = .byTruncatingTail
         let titleHeight = ceil(title.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
+        // 3.10.8 (the owner: the name slid on letting go): a label squeezed to one line's
+        // height redraws at once. The row's one line and the card's whole name are two
+        // labels, each its own size, crossfading as they move.
+        let line = UILabel(name.text ?? "", font: name.font, color: name.textColor)
+        line.lineBreakMode = .byTruncatingTail
+        line.numberOfLines = name.numberOfLines
         let wrapped = BadgeRow()
         wrapped.wraps = true
         wrapped.set(badges.badges)
@@ -801,7 +807,7 @@ final class ServerRowView: SwipeRow {
             view.tintColor = globe.tintColor
             pin = view
         }
-        for item in [title, wrapped, mark, figure] + [pin].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
+        for item in [title, line, wrapped, mark, figure] + [pin].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
 
         // Where each text is, in the row and in the open card.
         let rowName = inRow(name), rowBadges = inRow(badges), rowPing = inRow(ping), rowFlag = inRow(flag.isHidden ? globe : flag)
@@ -814,7 +820,10 @@ final class ServerRowView: SwipeRow {
         let layout: (Bool) -> Void = { open in
             if !open { for part in beyond { part.alpha = 0 } }
             // The title keeps its width (no new line breaks mid-way); it shows one line in the row.
-            title.frame = open ? openTitle : CGRect(x: rowName.minX, y: rowName.minY, width: textWidth, height: rowName.height)
+            title.frame = open ? openTitle : CGRect(x: rowName.minX, y: rowName.minY, width: textWidth, height: titleHeight)
+            line.frame = open ? CGRect(x: left, y: top, width: rowName.width, height: rowName.height) : rowName
+            title.alpha = open ? 1 : 0
+            line.alpha = open ? 0 : 1
             // The badges keep their width too: those past the row's line lie below it, cut by the edge.
             wrapped.frame = open ? openBadges : CGRect(x: rowBadges.minX, y: rowBadges.minY, width: textWidth, height: badgeHeight)
             figure.frame = open ? openFigure : CGRect(x: rowPing.maxX - figure.bounds.width, y: rowPing.midY - figure.bounds.height / 2, width: figure.bounds.width, height: figure.bounds.height)
