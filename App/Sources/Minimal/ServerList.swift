@@ -32,24 +32,28 @@ struct DisclosureSpring {
     /// The system's own feel: opening is the "snappy" spring (a hint of bounce as the
     /// container lands), closing the "smooth" one (no bounce) and a little quicker.
     mutating func step(_ dt: CGFloat) {
-        if target == 0, let time = closeTime {
-            let t = time + min(dt, 1.0 / 30)
-            // PTLab 2.48 (the owner: «too blunt — can the spring come back?»; 3.10.3: approved
-            // on ~700 servers): the spring's own shape (critically damped, from rest: it
-            // eases in, then out), stretched so that it ends exactly at 0.42 s, no tail.
-            // 3.10.7 (the owner: still dragging at the end): the shape cut sooner (5, was
-            // 6 — its long last stretch went), in 0.36 s.
-            let duration: CGFloat = 0.36
-            let p = min(1, t / duration)
-            let omegaT: CGFloat = 5 * p
-            let spring = (1 + omegaT) * exp(-omegaT)
-            let end: CGFloat = 6 * exp(-5)
-            let eased = 1 - (spring - end) / (1 - end)
-            let next = closeFrom * (1 - eased)
-            velocity = dt > 0 ? (next - value) / dt : 0
-            value = next
-            closeTime = p >= 1 ? nil : t
-            if p >= 1 { value = 0; velocity = 0 }
+        if target == 0, closeTime != nil {
+            // 3.10.8 (the owner: still a drag at the end — «try a new shape, imitate a
+            // spring»): a real spring again, aimed a little past shut (4 %), and it stops
+            // the moment it gets there — it lands with some speed left, like a lid
+            // shutting, instead of creeping its last points over many frames. About 0.3 s.
+            let response: CGFloat = 0.36
+            let omega = 2 * .pi / response
+            let stiffness = omega * omega
+            let damping = 2 * omega
+            let goal: CGFloat = -0.04
+            var left = min(dt, 1.0 / 30)
+            while left > 0 {
+                let h = min(left, 1.0 / 240)
+                velocity += (stiffness * (goal - value) - damping * velocity) * h
+                value += velocity * h
+                left -= h
+            }
+            if value <= 0 {
+                value = 0
+                velocity = 0
+                closeTime = nil
+            }
             return
         }
         let opening = target > 0.5
@@ -804,7 +808,11 @@ final class ServerRowView: SwipeRow {
         let openTitle = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
         let openBadges = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
         let openFigure = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
+        // 3.10.8 (the owner: on closing, the protocols of the second line just vanished):
+        // the badges the row does not show fade out on the way back.
+        var beyond: [UIView] = []
         let layout: (Bool) -> Void = { open in
+            if !open { for part in beyond { part.alpha = 0 } }
             // The title keeps its width (no new line breaks mid-way); it shows one line in the row.
             title.frame = open ? openTitle : CGRect(x: rowName.minX, y: rowName.minY, width: textWidth, height: rowName.height)
             // The badges keep their width too: those past the row's line lie below it, cut by the edge.
@@ -821,6 +829,7 @@ final class ServerRowView: SwipeRow {
         wrapped.frame = openBadges
         wrapped.layoutIfNeeded()
         let parts = wrapped.subviews.filter { !$0.isHidden }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        beyond = badges.isHidden ? parts : parts.filter { $0.frame.minY > 0.5 || $0.frame.maxX > rowBadges.width + 0.5 }
         layout(false)
         var order: [CGFloat] = []
         for part in parts where !order.contains(part.frame.minX + part.frame.minY * 1000) { order.append(part.frame.minX + part.frame.minY * 1000) }
