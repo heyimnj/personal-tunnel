@@ -318,7 +318,13 @@ final class LabHomeViewController: UIViewController {
             }
         }
         let stopMenu = UIMenu(title: "Иконка подключения при отключении", subtitle: stops.first { $0.0 == TunnelGlyph.stopLook }?.1, children: stopActions)
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [stopMenu, particles, gearMenu])])
+        // 2.67 (the owner): our own back swipe, no dimming (after a restart of PTLab).
+        let back = UIAction(title: "Свой жест «назад»", subtitle: "Без затемнения: страница уходит вправо с тенью, нижняя выезжает слева. Свайп вправо с любого места. Включение и выключение — после перезапуска PTLab",
+                            state: BackSwipe.enabled ? .on : .off) { [weak self] _ in
+            UserDefaults.standard.set(!BackSwipe.enabled, forKey: BackSwipe.key)
+            self?.showClose()
+        }
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {

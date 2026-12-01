@@ -180,6 +180,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         view.addSubview(pager)
         pager.addSubview(connection)
         analyticsNavigation.delegate = self
+        backSwipe = BackSwipe.install(on: analyticsNavigation, delegate: false)
         analyticsNavigation.setNavigationBarHidden(true, animated: false)
         // The wallpaper shows through analytics too.
         analyticsNavigation.view.backgroundColor = .clear
@@ -572,6 +573,17 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// The page began to move: analytics stops updating until it stands still.
     /// PTLab 2.60: the pages fall apart into particles and gather while they move.
     private var particles: PageParticles?
+    /// PTLab 2.67: our own way back in analytics (`BackSwipe`).
+    private var backSwipe: BackSwipe?
+
+    func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
+                              from _: UIViewController, to _: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        backSwipe?.animator(for: operation)
+    }
+
+    func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+        backSwipe?.interaction
+    }
     /// The page the particles' page was (0 Home, 1 analytics).
     private var particlesFrom = 0
 

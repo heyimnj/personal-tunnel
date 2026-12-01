@@ -1,0 +1,141 @@
+import UIKit
+
+/// PTLab 2.67 (the owner: «our own back swipe, in PTLab»): going back is ours, not
+/// iOS's — iOS dims the page under the one leaving, and its dimming view also holds the
+/// page that leaves, so it could not be taken away (3.8.4–3.10.3). Ours has no dimming:
+/// the page leaves to the right with a soft shadow at its edge, the page under it comes
+/// out from a little to the left. A swipe to the right anywhere on the page takes it
+/// back (as iOS 26 does), unless it starts on something that scrolls sideways and can
+/// still go left; let go, it finishes or goes back with the finger's speed.
+final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
+    static let key = "pt.lab.backSwipe"
+
+    static var enabled: Bool {
+        #if LAB
+        UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
+        #else
+        false
+        #endif
+    }
+
+    private weak var navigation: UINavigationController?
+    private let pan = UIPanGestureRecognizer()
+    /// The finger's going back, while it holds.
+    private(set) var interaction: UIPercentDrivenInteractiveTransition?
+
+    /// Puts our way back on `navigation`; nil when it is off (iOS's own stays).
+    /// `delegate`: it becomes the controller's delegate (when nothing else is).
+    static func install(on navigation: UINavigationController, delegate: Bool) -> BackSwipe? {
+        guard enabled else { return nil }
+        let swipe = BackSwipe()
+        swipe.navigation = navigation
+        swipe.pan.addTarget(swipe, action: #selector(panned(_:)))
+        swipe.pan.delegate = swipe
+        swipe.pan.maximumNumberOfTouches = 1
+        navigation.view.addGestureRecognizer(swipe.pan)
+        navigation.interactivePopGestureRecognizer?.isEnabled = false
+        if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = false }
+        if delegate { navigation.delegate = swipe }
+        return swipe
+    }
+
+    /// For a delegate of its own to hand on (`navigationController(_:animationControllerFor:…)`).
+    func animator(for operation: UINavigationController.Operation) -> UIViewControllerAnimatedTransitioning? {
+        operation == .pop ? self : nil
+    }
+
+    // MARK: UINavigationControllerDelegate (when it is the delegate)
+
+    func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
+                              from _: UIViewController, to _: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        animator(for: operation)
+    }
+
+    func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
+        interaction
+    }
+
+    // MARK: The swipe
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else { return false }
+        let velocity = pan.velocity(in: navigation.view)
+        return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
+    }
+
+    /// Not from something that scrolls sideways and can still go left (a chart's pages).
+    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var view = touch.view
+        while let current = view, current !== navigation?.view {
+            if let scroll = current as? UIScrollView, scroll.isScrollEnabled,
+               scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 { return false }
+            view = current.superview
+        }
+        return true
+    }
+
+    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
+        guard let navigation else { return }
+        let width = max(1, navigation.view.bounds.width)
+        let progress = max(0, min(1, gesture.translation(in: navigation.view).x / width))
+        switch gesture.state {
+        case .began:
+            let interaction = UIPercentDrivenInteractiveTransition()
+            interaction.completionCurve = .easeOut
+            self.interaction = interaction
+            navigation.popViewController(animated: true)
+        case .changed:
+            interaction?.update(progress)
+        case .ended, .cancelled, .failed:
+            guard let interaction else { return }
+            let speed = gesture.velocity(in: navigation.view).x
+            let finish = gesture.state == .ended && (speed > 500 || (progress > 0.35 && speed > -120))
+            // The rest of the way at about the finger's speed, never slower than a quarter of a second.
+            let left = finish ? 1 - progress : progress
+            let time = abs(speed) > 1 ? min(0.32, max(0.12, Double(left * width / abs(speed)))) : 0.28
+            interaction.completionSpeed = max(0.5, CGFloat(transitionDuration(using: nil) / time) * 0.6)
+            if finish { interaction.finish() } else { interaction.cancel() }
+            self.interaction = nil
+        default:
+            break
+        }
+    }
+
+    // MARK: UIViewControllerAnimatedTransitioning
+
+    func transitionDuration(using _: UIViewControllerContextTransitioning?) -> TimeInterval { 0.42 }
+
+    func animateTransition(using context: UIViewControllerContextTransitioning) {
+        guard let from = context.view(forKey: .from), let to = context.view(forKey: .to),
+              let toController = context.viewController(forKey: .to) else {
+            context.completeTransition(!context.transitionWasCancelled)
+            return
+        }
+        let container = context.containerView
+        let width = container.bounds.width
+        to.frame = context.finalFrame(for: toController)
+        container.insertSubview(to, belowSubview: from)
+        to.transform = CGAffineTransform(translationX: -width * 0.28, y: 0)
+        // A soft shadow at the leaving page's left edge — no dimming over the page under it.
+        from.layer.shadowColor = UIColor.black.cgColor
+        from.layer.shadowOpacity = 0.14
+        from.layer.shadowRadius = 14
+        from.layer.shadowOffset = CGSize(width: -3, height: 0)
+        from.layer.shadowPath = UIBezierPath(rect: from.bounds).cgPath
+        let options: UIView.AnimationOptions = context.isInteractive ? [.curveLinear, .allowUserInteraction] : [.curveEaseOut]
+        UIView.animate(withDuration: transitionDuration(using: context), delay: 0, options: options) {
+            from.transform = CGAffineTransform(translationX: width, y: 0)
+            to.transform = .identity
+            from.layer.shadowOpacity = 0.04
+        } completion: { _ in
+            let done = !context.transitionWasCancelled
+            from.transform = .identity
+            to.transform = .identity
+            from.layer.shadowOpacity = 0
+            from.layer.shadowPath = nil
+            if !done { to.removeFromSuperview() }
+            context.completeTransition(done)
+        }
+    }
+}
