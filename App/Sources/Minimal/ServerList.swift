@@ -37,11 +37,13 @@ struct DisclosureSpring {
             // PTLab 2.48 (the owner: «too blunt — can the spring come back?»; 3.10.3: approved
             // on ~700 servers): the spring's own shape (critically damped, from rest: it
             // eases in, then out), stretched so that it ends exactly at 0.42 s, no tail.
-            let duration: CGFloat = 0.42
+            // 3.10.7 (the owner: still dragging at the end): the shape cut sooner (5, was
+            // 6 — its long last stretch went), in 0.36 s.
+            let duration: CGFloat = 0.36
             let p = min(1, t / duration)
-            let omegaT: CGFloat = 6 * p
+            let omegaT: CGFloat = 5 * p
             let spring = (1 + omegaT) * exp(-omegaT)
-            let end: CGFloat = 7 * exp(-6)
+            let end: CGFloat = 6 * exp(-5)
             let eased = 1 - (spring - end) / (1 - end)
             let next = closeFrom * (1 - eased)
             velocity = dt > 0 ? (next - value) / dt : 0
@@ -755,10 +757,14 @@ final class ServerRowView: SwipeRow {
     /// PTLab 2.44 (the owner: the lifted picture lay over the row — two names, two sets of
     /// edges; and it only stretched): a card of its own, everything in full — the whole
     /// name, every badge, the ping — as tall as that takes. `HoldMenuView` lifts it.
-    func liftedCard() -> (card: UIView, height: CGFloat) {
+    /// 3.10.7 (the owner: the way back was torn — the card faded over the row with its
+    /// texts elsewhere, two of everything, the edges cut): `layout(false)` puts every
+    /// text where the row has it, `layout(true)` where the open card has it; the card
+    /// moves between the two with its frame, and ends exactly as the row is.
+    func liftedCard() -> (card: UIView, height: CGFloat, layout: (Bool) -> Void) {
         let width = card.bounds.width
-        // 3.10.6 (the owner: the menu lay over the card): the row as it shows — its card
-        // reaches further down than the row lets it be seen.
+        // 3.10.6: the row as it shows — its card reaches further down than the row
+        // lets it be seen.
         let base = min(card.bounds.height, ServerListView.rowHeight)
         let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: base))
         // The card's own surface (the held row is tinted by now).
@@ -766,12 +772,15 @@ final class ServerRowView: SwipeRow {
         view.layer.cornerRadius = card.layer.cornerRadius
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
+        layoutIfNeeded()
+        func inRow(_ item: UIView) -> CGRect { item.convert(item.bounds, to: card) }
         let left: CGFloat = 14 + 30 + 12
         let figure = UILabel(ping.text ?? "", font: ping.font, color: ping.textColor)
         figure.sizeToFit()
         let right: CGFloat = 16 + (figure.text?.isEmpty == false ? figure.bounds.width + 10 : 0)
         let textWidth = max(60, width - left - right)
         let title = UILabel(name.text ?? "", font: name.font, color: name.textColor, lines: 0)
+        title.lineBreakMode = .byTruncatingTail
         let titleHeight = ceil(title.sizeThatFits(CGSize(width: textWidth, height: .greatestFiniteMagnitude)).height)
         let wrapped = BadgeRow()
         wrapped.wraps = true
@@ -780,40 +789,51 @@ final class ServerRowView: SwipeRow {
         let content = titleHeight + (badgeHeight > 0 ? 5 + badgeHeight : 0)
         let height = max(base, ceil(content + 24))
         let top = (height - content) / 2
-        title.frame = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
-        wrapped.frame = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
-        for item in [title, wrapped] as [UIView] {
-            item.autoresizingMask = [.flexibleBottomMargin]
-            view.addSubview(item)
-        }
         let mark = UILabel(flag.isHidden ? "" : (flag.text ?? ""), font: flag.font)
         mark.textAlignment = .center
-        mark.frame = CGRect(x: 14, y: 0, width: 30, height: height)
+        var pin: UIImageView?
         if flag.isHidden, let image = globe.image {
-            let pin = UIImageView(image: image)
-            pin.tintColor = globe.tintColor
-            pin.center = CGPoint(x: 29, y: height / 2)
-            view.addSubview(pin)
+            let view = UIImageView(image: image)
+            view.tintColor = globe.tintColor
+            pin = view
         }
-        view.addSubview(mark)
-        figure.frame = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
-        view.addSubview(figure)
+        for item in [title, wrapped, mark, figure] + [pin].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
+
+        // Where each text is, in the row and in the open card.
+        let rowName = inRow(name), rowBadges = inRow(badges), rowPing = inRow(ping), rowFlag = inRow(flag.isHidden ? globe : flag)
+        let openTitle = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
+        let openBadges = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
+        let openFigure = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
+        let layout: (Bool) -> Void = { open in
+            // The title keeps its width (no new line breaks mid-way); it shows one line in the row.
+            title.frame = open ? openTitle : CGRect(x: rowName.minX, y: rowName.minY, width: textWidth, height: rowName.height)
+            // The badges keep their width too: those past the row's line lie below it, cut by the edge.
+            wrapped.frame = open ? openBadges : CGRect(x: rowBadges.minX, y: rowBadges.minY, width: textWidth, height: badgeHeight)
+            figure.frame = open ? openFigure : CGRect(x: rowPing.maxX - figure.bounds.width, y: rowPing.midY - figure.bounds.height / 2, width: figure.bounds.width, height: figure.bounds.height)
+            let flagCenter = open ? CGPoint(x: 29, y: height / 2) : CGPoint(x: rowFlag.midX, y: rowFlag.midY)
+            mark.bounds = CGRect(x: 0, y: 0, width: 30, height: 30)
+            mark.center = flagCenter
+            pin?.center = flagCenter
+        }
+        layout(false)
         // PTLab 2.46 (the owner: «the protocols jump out — keep it, left to right, a
         // little slower»): each badge springs in after the one before it.
+        wrapped.frame = openBadges
         wrapped.layoutIfNeeded()
         let parts = wrapped.subviews.filter { !$0.isHidden }.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        layout(false)
         var order: [CGFloat] = []
         for part in parts where !order.contains(part.frame.minX + part.frame.minY * 1000) { order.append(part.frame.minX + part.frame.minY * 1000) }
         for part in parts {
             let index = order.firstIndex(of: part.frame.minX + part.frame.minY * 1000) ?? 0
             part.alpha = 0
             part.transform = CGAffineTransform(translationX: -10, y: 0).scaledBy(x: 0.6, y: 0.6)
-            UIView.animate(withDuration: 0.5, delay: 0.1 + Double(index) * 0.07, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.4, options: [.allowUserInteraction]) {
+            UIView.animate(withDuration: 0.5, delay: 0.1 + Double(index) * 0.07, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.4, options: [.allowUserInteraction, .beginFromCurrentState]) {
                 part.alpha = 1
                 part.transform = .identity
             }
         }
-        return (view, height)
+        return (view, height, layout)
     }
 
     /// PTLab 2.40: a name cut short takes two lines while the server is held (its

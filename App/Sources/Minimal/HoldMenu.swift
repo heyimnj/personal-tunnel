@@ -50,7 +50,12 @@ enum HoldMenuMetrics {
         let down: Bool, y: CGFloat
         if below <= maxY { down = true; y = below }
         else if above >= minY { down = false; y = above }
-        else { down = true; y = min(max(minY, below), max(minY, maxY)) }
+        else {
+            // 3.10.7 (the owner: the menu lay over a tall held card): no room on either
+            // side — the side where it covers less of the row.
+            let coverBelow = below - maxY, coverAbove = minY - above
+            if coverAbove < coverBelow { down = false; y = minY } else { down = true; y = max(minY, maxY) }
+        }
         let originX = min(max(radius, touch.x - x), size.width - radius)
         return Placement(frame: CGRect(x: x, y: y, width: size.width, height: size.height), below: down, originX: originX)
     }
@@ -207,7 +212,8 @@ final class HoldMenuView: UIView {
     /// own rises from its place — 4 % larger, a soft shadow under it — and grows to its
     /// content (down, or up near the bottom). Returns where it ends, for the menu.
     private func liftServer(_ row: ServerRowView, from view: UIView) -> CGRect? {
-        let (card, height) = row.liftedCard()
+        let (card, height, layout) = row.liftedCard()
+        liftedLayout = layout
         let start = view.convert(CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, ServerListView.rowHeight)), to: self)
         var end = start
         end.size.height = height
@@ -224,8 +230,6 @@ final class HoldMenuView: UIView {
         insertSubview(holder, aboveSubview: backdrop)
         lifted = holder
         liftedFrom = start
-        liftedBadges = card.subviews.compactMap { $0 as? BadgeRow }.flatMap { $0.subviews.filter { !$0.isHidden } }
-            .sorted { ($0.frame.minY, $0.frame.minX) > ($1.frame.minY, $1.frame.minX) }
         row.alpha = 0
         hiddenRow = row
         let dark = traitCollection.userInterfaceStyle == .dark
@@ -233,6 +237,7 @@ final class HoldMenuView: UIView {
         rise.addAnimations {
             holder.frame = end
             holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
+            layout(true)
         }
         let shade = CABasicAnimation(keyPath: "shadowOpacity")
         shade.fromValue = 0
@@ -246,33 +251,34 @@ final class HoldMenuView: UIView {
 
     /// Where the lifted card came from (it settles back there as the menu closes).
     private var liftedFrom: CGRect?
-    /// Its badges, the last first (they leave in the reverse of how they came).
-    private var liftedBadges: [UIView] = []
+    /// Moves the card's texts between the row's places and the open card's.
+    private var liftedLayout: ((Bool) -> Void)?
 
-    /// 3.10.6 (the owner: the way back was not smooth — the badges jumped, the edges
-    /// were cut straight to the row): the opening in reverse — the badges dip away from
-    /// the last one, the card shrinks to the row and loses its shadow, and only at the
-    /// very end melts into the row under it.
+    /// 3.10.7 (the owner: the way back was still torn — the edges cut, the texts
+    /// doubled as the card faded over the row): the way up in reverse — the card
+    /// shrinks to the row, its texts go back to the row's places, its shadow goes;
+    /// then, the same as the row to the point, it is simply taken away and the row is
+    /// shown. A badge still springing in carries on from where it is.
     private func settleServerCard(_ holder: UIView, to frame: CGRect) {
-        for (index, badge) in liftedBadges.enumerated() {
-            UIView.animate(withDuration: 0.14, delay: Double(index) * 0.025, options: [.curveEaseIn, .beginFromCurrentState]) {
-                badge.alpha = 0
-                badge.transform = CGAffineTransform(translationX: -6, y: 0).scaledBy(x: 0.7, y: 0.7)
-            }
-        }
+        let layout = liftedLayout
         let fade = CABasicAnimation(keyPath: "shadowOpacity")
         fade.fromValue = holder.layer.presentation()?.shadowOpacity ?? holder.layer.shadowOpacity
         fade.toValue = 0
-        fade.duration = 0.22
+        fade.duration = 0.26
         holder.layer.shadowOpacity = 0
         holder.layer.add(fade, forKey: "settle")
-        UIView.animateKeyframes(withDuration: 0.3, delay: 0, options: [.beginFromCurrentState, .calculationModeCubic]) {
-            UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
-                holder.transform = .identity
-                holder.frame = frame
-            }
-            UIView.addKeyframe(withRelativeStartTime: 0.7, relativeDuration: 0.3) { holder.alpha = 0 }
+        let back = UIViewPropertyAnimator(duration: 0.34, timingParameters: UISpringTimingParameters(dampingRatio: 0.92, initialVelocity: .zero))
+        back.addAnimations {
+            holder.transform = .identity
+            holder.frame = frame
+            layout?(false)
         }
+        back.addCompletion { [weak self, weak holder] _ in
+            holder?.isHidden = true
+            self?.hiddenRow?.alpha = 1
+            self?.removeFromSuperview()
+        }
+        back.startAnimation()
     }
 
     /// The pressed row stays bright above the dim, where it is.
@@ -303,15 +309,20 @@ final class HoldMenuView: UIView {
     /// even taken every frame, did not move): no pictures at all; the dim has holes in
     /// the shape of what stays bright, and the real bar shows through them, live.
     private func keep(_ views: [UIView]) {
-        let path = UIBezierPath(rect: bounds)
-        var any = false
-        for view in views where view.window != nil && !view.isHidden && view.alpha > 0.01 {
-            let frame = view.convert(view.bounds, to: self)
-            let radius = view.layer.cornerRadius > 0 ? view.layer.cornerRadius : min(frame.width, frame.height) / 2
-            path.append(UIBezierPath(roundedRect: frame, cornerRadius: radius))
-            any = true
+        // 3.10.7 (the owner: «+» was gone, the subscription showed in its place): a hole
+        // inside another hole filled in again (even-odd) — those are left out.
+        let shown = views.filter { $0.window != nil && !$0.isHidden && $0.alpha > 0.01 }
+        let frames = shown.map { $0.convert($0.bounds, to: self) }
+        var holes: [(CGRect, CGFloat)] = []
+        for (index, frame) in frames.enumerated() {
+            let inside = frames.enumerated().contains { other in other.offset != index && other.element.contains(frame) && other.element != frame }
+            guard !inside else { continue }
+            let view = shown[index]
+            holes.append((frame, view.layer.cornerRadius > 0 ? view.layer.cornerRadius : min(frame.width, frame.height) / 2))
         }
-        guard any else { return }
+        let path = UIBezierPath(rect: bounds)
+        for (frame, radius) in holes { path.append(UIBezierPath(roundedRect: frame, cornerRadius: radius)) }
+        guard !holes.isEmpty else { return }
         let mask = CAShapeLayer()
         mask.frame = bounds
         mask.path = path.cgPath
@@ -323,10 +334,9 @@ final class HoldMenuView: UIView {
         if let lifted, lifted.transform.isIdentity {
             let origin = lifted.frame.origin
             let own = UIBezierPath(rect: lifted.bounds)
-            for view in views where view.window != nil && !view.isHidden && view.alpha > 0.01 {
-                let frame = view.convert(view.bounds, to: self).offsetBy(dx: -origin.x, dy: -origin.y)
+            for (hole, radius) in holes {
+                let frame = hole.offsetBy(dx: -origin.x, dy: -origin.y)
                 guard frame.intersects(lifted.bounds) else { continue }
-                let radius = view.layer.cornerRadius > 0 ? view.layer.cornerRadius : min(frame.width, frame.height) / 2
                 own.append(UIBezierPath(roundedRect: frame, cornerRadius: radius))
             }
             let cut = CAShapeLayer()
@@ -424,8 +434,8 @@ final class HoldMenuView: UIView {
             self.card.transform = CGAffineTransform(scaleX: 0.4, y: 1)
             self.stretch.transform = CGAffineTransform(scaleX: 1, y: 0.12)
         }
-        // The row is back under the card as it settles and fades onto it.
-        hiddenRow?.alpha = 1
+        // The row is shown again when the card has settled onto it (`settleServerCard`).
+        if liftedFrom == nil { hiddenRow?.alpha = 1 }
         let serverCard = liftedFrom.flatMap { from in lifted.map { ($0, from) } }
         if let pair = serverCard { settleServerCard(pair.0, to: pair.1) }
         shrink.addCompletion { [weak self] _ in
@@ -434,8 +444,7 @@ final class HoldMenuView: UIView {
                 if let action { DispatchQueue.main.async(execute: action) }
                 return
             }
-            // The card settles a little longer than the menu takes to go.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.removeFromSuperview() }
+            // The card takes the menu away when it has settled.
             if let action { DispatchQueue.main.async(execute: action) }
         }
         animators = [shrink]
