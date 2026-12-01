@@ -438,12 +438,18 @@ final class FlatTabBar: UIView {
                 wave.layer.add(come, forKey: "come")
             }
         } else if parts.count == 2 {
+            if Self.gearLook != .shipped {
+                playGear(parts, Self.gearLook)
+                return
+            }
             // The gear turns half a turn and settles; the wrenches shake.
+            // 3.11.1 (the owner: the gear stopped before the wrenches and turned too
+            // fast): longer than the ringing, and gentler at its start.
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
             turn.fromValue = 0
             turn.toValue = CGFloat.pi
-            turn.duration = 0.7
-            turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+            turn.duration = 0.95
+            turn.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.35, 0.2, 1)
             parts[1].layer.add(turn, forKey: "turn")
             // PTLab 2.55 (the owner: «like an old alarm clock ringing»): the wrenches grow
             // and rattle fast and small from side to side, the ringing dies down, and they
@@ -467,6 +473,105 @@ final class FlatTabBar: UIView {
             ring.animations = [grow, rattle]
             ring.duration = 0.7
             parts[0].layer.add(ring, forKey: "ring")
+        }
+    }
+
+    /// PTLab 2.61 (the owner: «try a new animation of the settings icon»).
+    enum GearLook: String, CaseIterable {
+        /// The app's: the gear turns half a turn, the wrenches ring like an alarm clock.
+        case shipped
+        /// Wound up: the gear goes back a little, then spins a turn and a half with a
+        /// spring; the wrenches lean against it, as if holding it.
+        case windUp
+        /// A jump: the icon crouches, jumps up while the gear spins a whole turn in the
+        /// air, and lands with a little squash.
+        case jump
+        /// Tightening: the wrenches turn round the gear, as if tightening a nut, twice;
+        /// the gear gives a small turn with each.
+        case tighten
+    }
+
+    static let gearLookKey = "pt.lab.gearLook"
+
+    static var gearLook: GearLook {
+        #if LAB
+        GearLook(rawValue: UserDefaults.standard.string(forKey: gearLookKey) ?? "") ?? .shipped
+        #else
+        .shipped
+        #endif
+    }
+
+    private func playGear(_ parts: [UIView], _ look: GearLook) {
+        let wrenches = parts[0].layer, gear = parts[1].layer
+        let degree = CGFloat.pi / 180
+        switch look {
+        case .shipped:
+            break
+        case .windUp:
+            let back = CABasicAnimation(keyPath: "transform.rotation.z")
+            back.fromValue = 0
+            back.toValue = -25 * degree
+            back.duration = 0.16
+            back.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            let spin = CASpringAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = -25 * degree
+            spin.toValue = 3 * CGFloat.pi
+            spin.mass = 1
+            spin.stiffness = 90
+            spin.damping = 11
+            spin.initialVelocity = 0
+            spin.beginTime = 0.16
+            spin.duration = spin.settlingDuration
+            let group = CAAnimationGroup()
+            group.animations = [back, spin]
+            group.duration = 0.16 + spin.settlingDuration
+            gear.add(group, forKey: "turn")
+            let lean = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            lean.values = [0, 8 * degree, -10 * degree, 4 * degree, -1.5 * degree, 0]
+            lean.keyTimes = [0, 0.12, 0.3, 0.55, 0.78, 1]
+            lean.duration = 0.9
+            lean.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            wrenches.add(lean, forKey: "ring")
+        case .jump:
+            for layer in [wrenches, gear] {
+                let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+                hop.values = [0, 2, -7, -7.5, 0, 1.2, 0]
+                hop.keyTimes = [0, 0.12, 0.38, 0.5, 0.74, 0.84, 1]
+                hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear),
+                                       CAMediaTimingFunction(name: .easeIn), CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+                let squashX = CAKeyframeAnimation(keyPath: "transform.scale.x")
+                squashX.values = [1, 1.14, 0.92, 1, 1.12, 1]
+                squashX.keyTimes = [0, 0.12, 0.3, 0.7, 0.8, 1]
+                let squashY = CAKeyframeAnimation(keyPath: "transform.scale.y")
+                squashY.values = [1, 0.84, 1.1, 1, 0.88, 1]
+                squashY.keyTimes = [0, 0.12, 0.3, 0.7, 0.8, 1]
+                let group = CAAnimationGroup()
+                group.animations = [hop, squashX, squashY]
+                group.duration = 0.85
+                layer.add(group, forKey: layer === gear ? "hop" : "ring")
+            }
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+            spin.fromValue = 0
+            spin.toValue = 2 * CGFloat.pi
+            spin.beginTime = CACurrentMediaTime() + 0.12
+            spin.duration = 0.6
+            spin.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            gear.add(spin, forKey: "turn")
+        case .tighten:
+            let twist = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            twist.values = [0, 40 * degree, 0, 40 * degree, 0]
+            twist.keyTimes = [0, 0.28, 0.5, 0.78, 1]
+            twist.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut),
+                                     CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeOut)]
+            twist.duration = 0.9
+            wrenches.add(twist, forKey: "ring")
+            let turn = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            turn.values = [0, 36 * degree, 36 * degree, 72 * degree, 72 * degree]
+            turn.keyTimes = [0, 0.28, 0.5, 0.78, 1]
+            turn.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .linear),
+                                    CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .linear)]
+            turn.duration = 0.9
+            gear.add(turn, forKey: "turn")
         }
     }
 

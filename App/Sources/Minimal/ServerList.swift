@@ -830,13 +830,35 @@ final class ServerRowView: SwipeRow {
             view.tintColor = globe.tintColor
             pin = view
         }
-        for item in [title, line, wrapped, mark, figure] + [pin].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
+        // 3.11.1 (the owner: the checkmark was gone from a held server): it goes along,
+        // after the name — at the end of its last line in the open card.
+        var tick: UIImageView?
+        if !check.isHidden {
+            let copy = UIImageView(image: check.image)
+            copy.tintColor = check.tintColor
+            copy.contentMode = .center
+            tick = copy
+        }
+        for item in [title, line, wrapped, mark, figure] + [pin, tick].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
 
         // Where each text is, in the row and in the open card.
         let rowName = inRow(name), rowBadges = inRow(badges), rowPing = inRow(ping), rowFlag = inRow(flag.isHidden ? globe : flag)
         let openTitle = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
         let openBadges = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
         let openFigure = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
+        var openTick = CGRect.zero, rowTick = CGRect.zero
+        if tick != nil {
+            rowTick = inRow(check)
+            let storage = NSTextStorage(string: title.text ?? "", attributes: [.font: title.font as Any])
+            let manager = NSLayoutManager()
+            let container = NSTextContainer(size: CGSize(width: textWidth, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            var last = CGRect.zero
+            manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in last = used }
+            openTick = CGRect(x: min(left + last.maxX + 6, width - 16 - rowTick.width), y: top + last.midY - rowTick.height / 2, width: rowTick.width, height: rowTick.height)
+        }
         // 3.10.8 (the owner: on closing, the protocols of the second line just vanished):
         // the badges the row does not show fade out on the way back.
         var beyond: [UIView] = []
@@ -847,6 +869,7 @@ final class ServerRowView: SwipeRow {
             line.frame = open ? CGRect(x: left, y: top, width: rowName.width, height: rowName.height) : rowName
             title.alpha = open ? 1 : 0
             line.alpha = open ? 0 : 1
+            tick?.frame = open ? openTick : rowTick
             // The badges keep their width too: those past the row's line lie below it, cut by the edge.
             wrapped.frame = open ? openBadges : CGRect(x: rowBadges.minX, y: rowBadges.minY, width: textWidth, height: badgeHeight)
             figure.frame = open ? openFigure : CGRect(x: rowPing.maxX - figure.bounds.width, y: rowPing.midY - figure.bounds.height / 2, width: figure.bounds.width, height: figure.bounds.height)

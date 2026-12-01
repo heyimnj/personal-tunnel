@@ -289,7 +289,21 @@ final class LabHomeViewController: UIViewController {
             UserDefaults.standard.set(!PageParticles.enabled, forKey: PageParticles.key)
             self?.showClose()
         }
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [particles])])
+        // 2.61 (the owner): the settings icon's animation on a tap in the tab bar.
+        let gears: [(FlatTabBar.GearLook, String, String)] = [
+            (.shipped, "Как в 3.11.1", "Шестерёнка — пол-оборота, ключи звенят, как будильник"),
+            (.windUp, "Завод пружины", "Шестерёнка чуть отходит назад и раскручивается на полтора оборота с пружиной; ключи упираются"),
+            (.jump, "Прыжок", "Значок приседает, подпрыгивает, шестерёнка делает оборот в воздухе, приземление с отскоком"),
+            (.tighten, "Затягивание гайки", "Ключи дважды поворачиваются вокруг шестерёнки, как будто затягивают её; шестерёнка доворачивается"),
+        ]
+        let gearActions = gears.map { look, title, note in
+            UIAction(title: title, subtitle: note, state: FlatTabBar.gearLook == look ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: FlatTabBar.gearLookKey)
+                self?.showClose()
+            }
+        }
+        let gearMenu = UIMenu(title: "Значок настроек при нажатии", subtitle: gears.first { $0.0 == FlatTabBar.gearLook }?.1, children: gearActions)
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [particles, gearMenu])])
     }
 
     private func showAnalytics() {
