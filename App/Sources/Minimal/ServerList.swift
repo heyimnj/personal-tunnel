@@ -11,6 +11,23 @@ import UIKit
 // MARK: - Spring
 
 /// A damped spring towards `target`, stepped by the display link.
+/// PTLab 2.58 (the owner: closing a subscription still drags; tried «снимок» and
+/// «гармошка»): how a subscription's servers leave as it closes. `live` — the rows
+/// themselves move (the app); the others put a picture of the rows in their place
+/// at the first frame, so nothing is laid out or made while it closes.
+enum CloseLook: String, CaseIterable {
+    case live, slide, fold
+    static let key = "pt.lab.closeLook"
+
+    static var current: CloseLook {
+        #if LAB
+        CloseLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .slide
+        #else
+        .live
+        #endif
+    }
+}
+
 struct DisclosureSpring {
     var value: CGFloat
     var velocity: CGFloat = 0
@@ -1212,6 +1229,17 @@ final class SurfaceView: UIView {
         shownProgress = -1
     }
 
+    /// PTLab 2.58: what the surface shows in `rect`, without its own plate (that keeps
+    /// changing colour as it closes, live under the picture).
+    func picture(of rect: CGRect) -> UIImageView {
+        plate.isHidden = true
+        let image = UIGraphicsImageRenderer(bounds: rect).image { context in layer.render(in: context.cgContext) }
+        plate.isHidden = false
+        let view = UIImageView(image: image)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
@@ -1393,6 +1421,9 @@ final class ServerListView: UIScrollView {
     /// is to where it will rest with the closing itself, from the first frame.
     private var pulls: [Int64: (start: CGFloat, end: CGFloat)] = [:]
     private var surfaces: [Int64: SurfaceView] = [:]
+    /// PTLab 2.58: a closing subscription's rows as a picture (`CloseLook`): its clip
+    /// ends at the moving edge; where it starts and how tall it was.
+    private var pictures: [Int64: (clip: UIView, picture: UIView, top: CGFloat, height: CGFloat, look: CloseLook)] = [:]
     private var rows: [String: ServerRowView] = [:]
     private var pool: [ServerRowView] = []
     private var link: CADisplayLink?
@@ -1551,6 +1582,7 @@ final class ServerListView: UIScrollView {
             spring.closeTime = 0
             spring.closeFrom = 1
             travel[id] = distance
+            takePicture(section, surface)
             let top = surface.frame.minY - adjustedContentInset.top
             anchors[id] = contentOffset.y > top ? (contentOffset.y, distance) : nil
             // Where the list will rest once it is closed: as long as it is then, no shorter
@@ -1565,11 +1597,54 @@ final class ServerListView: UIScrollView {
                 pulls[id] = nil
             }
         }
-        if open { pulls[id] = nil }
+        if open { pulls[id] = nil; dropPicture(id) }
         spring.target = open ? 1 : 0
         springs[id] = spring
         layoutList()
         startClock()
+    }
+
+    private func takePicture(_ section: Section, _ surface: SurfaceView) {
+        dropPicture(section.id)
+        let look = CloseLook.current
+        guard look != .live else { return }
+        let top = max(rowsTop(section), contentOffset.y - surface.frame.minY)
+        let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
+        guard bottom - top > 8 else { return }
+        let rect = CGRect(x: 0, y: top, width: surface.bounds.width, height: bottom - top)
+        let picture = surface.picture(of: rect)
+        let clip = UIView(frame: rect)
+        clip.isUserInteractionEnabled = false
+        clip.clipsToBounds = true
+        picture.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
+        picture.frame = clip.bounds
+        clip.addSubview(picture)
+        surface.addSubview(clip)
+        pictures[section.id] = (clip, picture, top, rect.height, look)
+    }
+
+    private func dropPicture(_ id: Int64) {
+        pictures[id]?.clip.removeFromSuperview()
+        pictures[id] = nil
+    }
+
+    /// The picture follows the edge: slid up under the head, or folded towards it.
+    private func placePicture(_ id: Int64, _ surface: SurfaceView) {
+        guard let item = pictures[id] else { return }
+        let left = max(0, min(item.height, surface.bounds.height - item.top))
+        guard left > 0.5, (springs[id]?.target ?? 0) < 0.5 else { dropPicture(id); return }
+        item.clip.frame = CGRect(x: 0, y: item.top, width: surface.bounds.width, height: left)
+        let part = left / item.height
+        switch item.look {
+        case .fold:
+            item.picture.transform = CGAffineTransform(scaleX: 1, y: max(0.001, part))
+            item.picture.layer.position = CGPoint(x: surface.bounds.width / 2, y: 0)
+            item.picture.alpha = 0.35 + 0.65 * part
+        default:
+            item.picture.transform = .identity
+            item.picture.frame.origin = CGPoint(x: 0, y: left - item.height)
+            item.picture.alpha = 0.5 + 0.5 * part
+        }
     }
 
     func reconfigureHeaders() {
@@ -1626,6 +1701,7 @@ final class ServerListView: UIScrollView {
     }
 
     private func finishAll() {
+        for id in Array(pictures.keys) { dropPicture(id) }
         for (id, spring) in springs {
             springs[id] = DisclosureSpring(spring.target)
             travel[id] = nil
@@ -1783,6 +1859,7 @@ final class ServerListView: UIScrollView {
                     surface.filters.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
                 }
             }
+            if pictures[section.id] != nil { placePicture(section.id, surface) }
             y += height + Self.gap
         }
         var height = max(0, y - Self.gap) + 24
@@ -1830,7 +1907,7 @@ final class ServerListView: UIScrollView {
                 continue
             }
             let revealed = frame.height - Self.headerHeight
-            guard revealed > 0.5 else { continue }
+            guard revealed > 0.5, pictures[section.id] == nil else { continue }
             let top0 = rowsTop(section)
             let firstTop = visible.minY - frame.minY - top0
             let lastBottom = min(visible.maxY - frame.minY, frame.height) - top0

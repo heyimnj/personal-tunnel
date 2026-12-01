@@ -15,6 +15,8 @@ final class LabHomeViewController: UIViewController {
     private let pressButton = UIButton(type: .system)
     /// 3.6.21: the analytics look under trial, and the long pretend session.
     private let analyticsButton = UIButton(type: .system)
+    /// 2.58: how a subscription closes (`CloseLook`).
+    private let closeButton = UIButton(type: .system)
     private let note = UILabel()
     private let button = LabPowerButton()
     private let canvas = GlyphCanvas()
@@ -68,8 +70,10 @@ final class LabHomeViewController: UIViewController {
         pressButton.contentHorizontalAlignment = .leading
         analyticsButton.showsMenuAsPrimaryAction = true
         analyticsButton.contentHorizontalAlignment = .leading
+        closeButton.showsMenuAsPrimaryAction = true
+        closeButton.contentHorizontalAlignment = .leading
 
-        for item in [variantButton, themeButton, slowButton, note, pressButton, analyticsButton, button, status, capsule, hint] as [UIView] {
+        for item in [variantButton, themeButton, slowButton, note, pressButton, analyticsButton, closeButton, button, status, capsule, hint] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
@@ -92,6 +96,9 @@ final class LabHomeViewController: UIViewController {
             analyticsButton.topAnchor.constraint(equalTo: pressButton.bottomAnchor, constant: 12),
             analyticsButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 17),
             analyticsButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
+            closeButton.topAnchor.constraint(equalTo: analyticsButton.bottomAnchor, constant: 12),
+            closeButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 17),
+            closeButton.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20),
 
             button.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             button.centerYAnchor.constraint(equalTo: guide.centerYAnchor, constant: -60),
@@ -128,6 +135,7 @@ final class LabHomeViewController: UIViewController {
         showVariant()
         showPress()
         showAnalytics()
+        showClose()
         showTheme()
         showSlow()
     }
@@ -232,6 +240,39 @@ final class LabHomeViewController: UIViewController {
         })
         button.style = current
         capsule.style = current
+    }
+
+    private func showClose() {
+        let current = CloseLook.current
+        func name(_ look: CloseLook) -> String {
+            switch look {
+            case .live: return "как в 3.10.9"
+            case .slide: return "снимок"
+            case .fold: return "гармошка"
+            }
+        }
+        func note(_ look: CloseLook) -> String {
+            switch look {
+            case .live: return "Сами строки уезжают под заголовок, как в приложении"
+            case .slide: return "Строки сразу заменяются картинкой; она уезжает вверх под заголовок, нижние подписки подтягиваются"
+            case .fold: return "Картинка строк сжимается к заголовку, как гармошка, и бледнеет"
+            }
+        }
+        var title = AttributedString("Закрытие подписки: " + name(current) + "  ▾")
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        var config = UIButton.Configuration.plain()
+        config.attributedTitle = title
+        config.subtitle = note(current) + ". Смахните это окно и закройте подписку на «Серверах»"
+        config.titleLineBreakMode = .byWordWrapping
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 3, bottom: 0, trailing: 0)
+        config.titlePadding = 3
+        closeButton.configuration = config
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: [CloseLook.slide, .fold, .live].map { look in
+            UIAction(title: name(look).prefix(1).uppercased() + name(look).dropFirst(), subtitle: note(look), state: look == current ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(look.rawValue, forKey: CloseLook.key)
+                self?.showClose()
+            }
+        })
     }
 
     private func showAnalytics() {
