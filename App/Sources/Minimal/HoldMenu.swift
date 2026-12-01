@@ -244,7 +244,9 @@ final class HoldMenuView: UIView {
         lifted = holder
         liftedFrom = start
         liftedSource = view
-        row.alpha = 0
+        // 3.11.3 (the owner: the top server's own card showed behind its lifted one): hidden,
+        // not made clear — the list sets its rows' alpha as it lays them out.
+        row.isHidden = true
         hiddenRow = row
         let dark = traitCollection.userInterfaceStyle == .dark
         let rise = UIViewPropertyAnimator(duration: 0.42, timingParameters: UISpringTimingParameters(dampingRatio: 0.78, initialVelocity: .zero))
@@ -305,7 +307,7 @@ final class HoldMenuView: UIView {
         back.addCompletion { [weak self, weak holder] _ in
             follow.stop()
             holder?.isHidden = true
-            self?.hiddenRow?.alpha = 1
+            self?.hiddenRow?.isHidden = false
             self?.removeFromSuperview()
         }
         back.startAnimation()
@@ -465,7 +467,7 @@ final class HoldMenuView: UIView {
             self.stretch.transform = CGAffineTransform(scaleX: 1, y: 0.12)
         }
         // The row is shown again when the card has settled onto it (`settleServerCard`).
-        if liftedFrom == nil { hiddenRow?.alpha = 1 }
+        if liftedFrom == nil { hiddenRow?.isHidden = false }
         let serverCard = liftedFrom.flatMap { from in lifted.map { ($0, from) } }
         if let pair = serverCard { settleServerCard(pair.0, to: pair.1) }
         shrink.addCompletion { [weak self] _ in
