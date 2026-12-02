@@ -515,6 +515,7 @@
 "Нет сохранённой конфигурации. Откройте Personal Tunnel и выберите сервер." = "No saved configuration. Open Personal Tunnel and choose a server.";
 "[mem] занято %@ МиБ, пик %@ МиБ, доступно %@ МиБ" = "[mem] used %@ MiB, peak %@ MiB, available %@ MiB";
 "[mem] занято %@ МиБ, пик %@ МиБ" = "[mem] used %@ MiB, peak %@ MiB";
+"[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ" = "[cpu] %@ min: CPU %@ s, traffic ↓%@ MB ↑%@ MB";
 "ядро не передало параметры TUN" = "the core did not pass the TUN options";
 "не найден файловый дескриптор TUN" = "TUN file descriptor not found";
 "система не применила настройки туннеля за 20 с" = "the system did not apply the tunnel settings within 20 s";

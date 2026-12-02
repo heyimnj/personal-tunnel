@@ -78,6 +78,7 @@ final class TunnelTextTests: XCTestCase {
             "Нет сохранённой конфигурации. Откройте Personal Tunnel и выберите сервер.": "No saved configuration.",
             "[mem] занято %@ МиБ, пик %@ МиБ, доступно %@ МиБ": "[mem] used %@ MiB, peak %@ MiB, available %@ MiB",
             "[mem] занято %@ МиБ, пик %@ МиБ": "[mem] used %@ MiB, peak %@ MiB",
+            "[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ": "[cpu] %@ min: CPU %@ s, traffic ↓%@ MB ↑%@ MB",
             "SSH-агент недоступен": "SSH agent not available",
             "SSH недоступен": "SSH not available",
             "<адрес>": "<address>",
@@ -95,6 +96,8 @@ final class TunnelTextTests: XCTestCase {
         XCTAssertEqual(TunnelText.localize("2026-11-14T01:02:03Z [mem] занято 34.9 МиБ, пик 35.9 МиБ, доступно 15.1 МиБ"),
                        "2026-11-14T01:02:03Z [mem] used 34.9 MiB, peak 35.9 MiB, available 15.1 MiB")
         XCTAssertEqual(TunnelText.localize("[mem] занято 34.9 МиБ, пик 35.9 МиБ"), "[mem] used 34.9 MiB, peak 35.9 MiB")
+        XCTAssertEqual(TunnelText.localize("2026-12-02T10:00:00Z [cpu] за 60 мин: процессор 12.3 с, трафик ↓150.2 МБ ↑3.1 МБ"),
+                       "2026-12-02T10:00:00Z [cpu] 60 min: CPU 12.3 s, traffic ↓150.2 MB ↑3.1 MB")
         XCTAssertEqual(TunnelText.localize("start service: SSH-агент недоступен; SSH недоступен"), "start service: SSH agent not available; SSH not available")
         XCTAssertEqual(TunnelText.localize("dial tcp <адрес>:443: i/o timeout"), "dial tcp <address>:443: i/o timeout")
         // The core's own English lines pass untouched.

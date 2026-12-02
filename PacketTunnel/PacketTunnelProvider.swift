@@ -55,6 +55,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var earlyTrafficTimer: DispatchSourceTimer?
     /// 3.6.21: what the session's earlier core instances counted (see `TrafficCarry`).
     private var carry = TrafficCarry(started: 0)
+    /// 3.12.1: where the last `[cpu]` line left off — time, processor seconds, traffic.
+    private var usageMark: (date: Date, cpu: Double, down: Int64, up: Int64)?
 
     // MARK: Lifecycle
 
@@ -435,6 +437,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         memoryLogged = nil
         memoryStored = nil
         memoryStartedAt = Date()
+        usageMark = nil
+        noteUsage()
         sampleMemory()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         // 3.1.6: once a minute with a generous leeway, so the system can fold the
@@ -443,6 +447,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         timer.schedule(deadline: .now() + 120, repeating: 120, leeway: .seconds(60))
         timer.setEventHandler { [weak self] in
             self?.sampleMemory()
+            self?.noteUsage()
             self?.endDiagnosticLogIfDue()
         }
         timer.resume()
@@ -484,6 +489,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } catch {
             log("подробный отчёт: \(error.localizedDescription)", level: .warn)
         }
+    }
+
+    /// 3.12.1 (battery): once an hour, on the memory timer (no wake-up of its own),
+    /// the extension's processor time and traffic since the last line, in its log.
+    private func noteUsage() {
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return }
+        func seconds(_ value: timeval) -> Double { Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000 }
+        let cpu = seconds(usage.ru_utime) + seconds(usage.ru_stime)
+        let total = commandServer?.trafficTotal()
+        let down = carry.down + (total?.downlink ?? 0)
+        let up = carry.up + (total?.uplink ?? 0)
+        let now = Date()
+        guard let mark = usageMark else {
+            usageMark = (now, cpu, down, up)
+            return
+        }
+        let minutes = now.timeIntervalSince(mark.date) / 60
+        guard minutes >= 59 else { return }
+        event(UsageSpan(minutes: minutes, cpuSeconds: max(cpu - mark.cpu, 0), down: down - mark.down, up: up - mark.up).line)
+        usageMark = (now, cpu, down, up)
     }
 
     /// `phys_footprint` is what the system holds against the extension's limit.

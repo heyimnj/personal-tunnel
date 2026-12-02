@@ -21,6 +21,13 @@ final class TunnelHealthTests: XCTestCase {
         XCTAssertEqual(MemorySample(used: 1, peak: 2, available: 0).line, "[mem] занято 1.0 МиБ, пик 2.0 МиБ")
     }
 
+    /// 3.12.1: the extension's hourly line — processor time and traffic.
+    func testUsageSpanLine() {
+        let span = UsageSpan(minutes: 60.4, cpuSeconds: 12.34, down: 150_249_000, up: 3_100_000)
+        XCTAssertEqual(span.line, "[cpu] за 60 мин: процессор 12.3 с, трафик ↓150.2 МБ ↑3.1 МБ")
+        XCTAssertEqual(UsageSpan(minutes: 61, cpuSeconds: 0, down: -5, up: 0).line, "[cpu] за 61 мин: процессор 0.0 с, трафик ↓0.0 МБ ↑0.0 МБ")
+    }
+
     /// 3.0.6: memory is sampled every 15 s but written only when it moves.
     func testMemoryLineIsWrittenWhenItMoves() {
         let start = Date(timeIntervalSince1970: 1_000)

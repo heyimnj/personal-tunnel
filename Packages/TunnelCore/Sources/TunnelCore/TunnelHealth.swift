@@ -40,6 +40,30 @@ public struct MemorySample: Codable, Equatable, Sendable {
     public static func decode(_ data: Data?) -> MemorySample? { data.flatMap { try? JSONDecoder().decode(MemorySample.self, from: $0) } }
 }
 
+/// 3.12.1 (the owner: 25–47 % of the battery a day in the background, ≤7 % before):
+/// what the extension spent over the last hour or so — processor time and traffic —
+/// written to its own log, so a day shows whether it burns the processor for
+/// nothing or the drain follows the traffic.
+public struct UsageSpan: Equatable, Sendable {
+    public var minutes: Double
+    /// User and system processor time of the extension, seconds.
+    public var cpuSeconds: Double
+    public var down: Int64
+    public var up: Int64
+
+    public init(minutes: Double, cpuSeconds: Double, down: Int64, up: Int64) {
+        self.minutes = minutes; self.cpuSeconds = cpuSeconds; self.down = down; self.up = up
+    }
+
+    /// `[cpu] за 60 мин: процессор 12.3 с, трафик ↓150.2 МБ ↑3.1 МБ`
+    public var line: String {
+        func mb(_ bytes: Int64) -> String { String(format: "%.1f", Double(max(bytes, 0)) / 1_000_000) }
+        // The same text as in `TunnelText.formats`.
+        return CoreText.f("[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ",
+                          String(format: "%.0f", minutes), String(format: "%.1f", cpuSeconds), mb(down), mb(up))
+    }
+}
+
 /// The extension's own short log in the shared container. It outlives the
 /// extension, unlike the core's log, which lives in its memory.
 public enum TunnelEvents {

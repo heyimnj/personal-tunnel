@@ -43,7 +43,7 @@ new file mode 100644
 index 0000000..29dc4b3
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx.go
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,81 @@
 +package trafficcontrol
 +
 +import "sort"
@@ -65,8 +65,9 @@ index 0000000..29dc4b3
 +}
 +
 +// evictedSitesLimitLx bounds the entries kept by site (a few hundred bytes each):
-+// past it a route's traffic is kept without its site, never dropped.
-+const evictedSitesLimitLx = 2000
++// past it a route's traffic is kept without its site, never dropped. 300 (was 2000):
++// the extension sat at its memory limit (Personal Tunnel 3.12.1, battery).
++const evictedSitesLimitLx = 300
 +
 +func siteLx(metadata *TrackerMetadata) string {
 +	if metadata.Metadata.Domain != "" {

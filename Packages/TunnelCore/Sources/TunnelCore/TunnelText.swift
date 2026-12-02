@@ -41,6 +41,7 @@ public enum TunnelText {
         "Нет сохранённой конфигурации. Откройте Personal Tunnel и выберите сервер.",
         "[mem] занято %@ МиБ, пик %@ МиБ, доступно %@ МиБ",
         "[mem] занято %@ МиБ, пик %@ МиБ",
+        "[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ",
     ]
 
     /// Texts that come back inside other lines: the platform's errors, which the
