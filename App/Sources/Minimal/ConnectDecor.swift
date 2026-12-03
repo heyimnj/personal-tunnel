@@ -16,7 +16,8 @@ final class ConnectDecor: UIView {
         #if LAB
         Look(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .both
         #else
-        .plain
+        // 3.13 (the owner, after PTLab 2.72): the water and the rim light together.
+        .both
         #endif
     }
 

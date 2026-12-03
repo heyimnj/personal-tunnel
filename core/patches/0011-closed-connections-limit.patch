@@ -1,0 +1,17 @@
+diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
+index ae0c7cd..a8eebc1 100644
+--- a/common/trafficcontrol/manager.go
++++ b/common/trafficcontrol/manager.go
+@@ -27,7 +27,11 @@ type ConnectionEvent struct {
+ 	ClosedAt time.Time
+ }
+ 
+-const closedConnectionsLimit = 1000
++// lx (Personal Tunnel 3.13): 1000 closed connections with their whole metadata held
++// megabytes of heap in an iOS extension capped near 50 MiB, so Go collected
++// almost without pause (battery). Their traffic is kept by route and site
++// (manager_evicted_lx.go), so a shorter list loses only old rows of the list.
++const closedConnectionsLimit = 200
+ 
+ var (
+ 	_ adapter.ConnectionTracker = (*Manager)(nil)

@@ -697,7 +697,7 @@ final class TimelineBarsView: UIView {
     var buckets: [TrafficTimeline.Bucket] = [] { didSet { if buckets != oldValue { setNeedsDisplay() } } }
     /// 3.6.21 (unified look): the columns' own colours, and the places where a long
     /// quiet spell was joined into one break.
-    var downTint: UIColor = TimelineBarsView.downColor { didSet { setNeedsDisplay() } }
+    var downTint: UIColor = TimelineBarsView.downColor { didSet { if downTint != oldValue { setNeedsDisplay() } } }
     var upTint: UIColor { get { upTintStored ?? Self.upColor } set { upTintStored = newValue; setNeedsDisplay() } }
     private var upTintStored: UIColor?
     var gaps: Set<Int> = [] { didSet { if gaps != oldValue { setNeedsDisplay() } } }
@@ -808,7 +808,7 @@ final class HourBarsView: UIView, BackdropTinted {
     }
 
     var hours: [Hour] = [] { didSet { if hours != oldValue { setNeedsDisplay() } } }
-    var color: UIColor = AnalyticsLook.Calm.down { didSet { setNeedsDisplay() } }
+    var color: UIColor = AnalyticsLook.Calm.down { didSet { if color != oldValue { setNeedsDisplay() } } }
     /// The height a full column stands for, at least.
     var minimumPeak: Int64 = 60_000_000 { didSet { if minimumPeak != oldValue { setNeedsDisplay() } } }
     /// Columns the card has room for; a short session fills them from the left.
@@ -855,9 +855,7 @@ final class HourBarsView: UIView, BackdropTinted {
         context.restoreGState()
         let peak = max(minimumPeak, hours.map(\.bytes).max() ?? 1)
         let tint = color.resolvedColor(with: traitCollection)
-        let clock = DateFormatter()
-        clock.locale = Language.locale
-        clock.dateFormat = self.width >= 3600 ? "HH" : "HH:mm"
+        let clock = Language.dates(self.width >= 3600 ? "HH" : "HH:mm")
         let font = Theme.digits(Theme.font(.caption2).pointSize, .regular)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection)]
         var calendar = Calendar.current
@@ -1578,7 +1576,14 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         var routesHead: UIView = small(L("Маршруты за сеанс"))
         let routesChevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.footnote, .semibold))))
         routesChevron.tintColor = .tertiaryLabel
-        routesHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [small(L("Маршруты за сеанс")), UIView(), routesChevron])
+        let routesTitle = small(L("Маршруты за сеанс"))
+        routesHead = UIStackView(.horizontal, spacing: 8, alignment: .center, [routesTitle, UIView(), routesChevron])
+        // 3.13 (the owner: the rings too small, an empty band over the title): the card's
+        // spare height went to the title row (its spacer hugs as loosely as the rings), so
+        // the title sank and the rings stayed small. The row is as tall as its title now;
+        // the rings take the rest, square.
+        routesTitle.setContentHuggingPriority(.required, for: .vertical)
+        routesHead.heightAnchor.constraint(equalTo: routesTitle.heightAnchor).isActive = true
         for item in [routesHead, routesBody] as [UIView] { routes.stack.addArrangedSubview(item) }
 
         // PTLab 2.35 (the owner): «Куда уходит трафик» opens from the routes card, as the
@@ -2051,9 +2056,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         timelineBars.buckets = buckets
         let minutes = Lf("%@ мин", "\(width / 60)")
 
-        let clock = DateFormatter()
-        clock.locale = Language.locale
-        clock.dateFormat = "HH:mm"
+        let clock = Language.dates("HH:mm")
         // With a break the axis is not even: its right end is the last column's end.
         let end = joined.gaps.isEmpty ? start + Int64(slots) * width : (buckets.last.map { $0.start + width } ?? start)
         let times = [start, start + (end - start) / 2, end].map { clock.string(from: Date(timeIntervalSince1970: TimeInterval($0))) }
@@ -2105,9 +2108,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         hourBars.color = calm ? fainter(Theme.accent) : downTint
         hourBars.slots = scale == .day ? 24 : max(12, hours.count)
         hourBars.hours = hours
-        let clock = DateFormatter()
-        clock.locale = Language.locale
-        clock.dateFormat = "HH:mm"
+        let clock = Language.dates("HH:mm")
         if let busiest = hours.max(by: { $0.bytes < $1.bytes }), busiest.bytes > 0 {
             let at = clock.string(from: Date(timeIntervalSince1970: TimeInterval(busiest.start)))
             sessionPeak.showText(Lf("больше всего %@", at + " · " + Format.bytes(busiest.bytes)))
@@ -2175,9 +2176,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             length = Lf("%@ ч %@ мин", "\(minutes / 60)", "\(minutes % 60)")
         }
         let ended = Date(timeIntervalSince1970: TimeInterval(session.ended))
-        let clock = DateFormatter()
-        clock.locale = Language.locale
-        clock.dateFormat = "HH:mm"
+        let clock = Language.dates("HH:mm")
         let calendar = Calendar.current
         let when: String
         if calendar.isDateInToday(ended) {
@@ -2185,9 +2184,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         } else if calendar.isDateInYesterday(ended) {
             when = Lf("вчера, %@", clock.string(from: ended))
         } else {
-            let day = DateFormatter()
-            day.locale = Language.locale
-            day.setLocalizedDateFormatFromTemplate("d MMM")
+            let day = Language.dates("d MMM", template: true)
             when = day.string(from: ended)
         }
         return length + " · " + when

@@ -29,6 +29,22 @@ enum Language {
     /// Dates and numbers in the interface language.
     static var locale: Locale { Locale(identifier: code == "ru" ? "ru_RU" : "en_US") }
 
+    /// 3.13 (optimisation): a date formatter in the interface language, made once per
+    /// format and language. A `DateFormatter` is costly to make, and analytics made
+    /// several every second while shown. `template`: a localized template («d MMM»),
+    /// otherwise a fixed format («HH:mm»). Main thread only.
+    static func dates(_ format: String, template: Bool = false) -> DateFormatter {
+        let key = "\(code)|\(template ? "t" : "f")|\(format)"
+        if let made = formatters[key] { return made }
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        if template { formatter.setLocalizedDateFormatFromTemplate(format) } else { formatter.dateFormat = format }
+        formatters[key] = formatter
+        return formatter
+    }
+
+    private static var formatters: [String: DateFormatter] = [:]
+
     static func text(_ key: String) -> String {
         table?.localizedString(forKey: key, value: key, table: nil) ?? key
     }

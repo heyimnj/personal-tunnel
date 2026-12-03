@@ -618,7 +618,17 @@ final class CoreClient {
                     sessionRoutes[route, default: 0] += delta
                     if let site, !site.isEmpty { addSite(site, delta, route) }
                 }
-                if item.closedAt == 0 { routeOf[id] = route; siteOf[id] = site } else { routeOf[id] = nil; siteOf[id] = nil }
+                if item.closedAt == 0 {
+                    routeOf[id] = route
+                    siteOf[id] = site
+                } else {
+                    // 3.13 (optimisation): a closed connection is done with — its count
+                    // went too (it was kept for every connection of a long session). Sent
+                    // again, it is in a new stream's snapshot, which counts afresh.
+                    routeOf[id] = nil
+                    siteOf[id] = nil
+                    counted[id] = nil
+                }
             } else {
                 let delta = event.uplinkDelta + event.downlinkDelta
                 guard delta > 0 else { continue }

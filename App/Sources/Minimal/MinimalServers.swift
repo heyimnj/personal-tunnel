@@ -1332,9 +1332,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// «Активна до 12.12.2026 (30 дней)», «… (сегодня)», or «Истекла 12.12.2026».
     static func expiryText(_ info: SubscriptionInfo, now: Date = Date()) -> String? {
         guard let expires = info.expiresAt else { return nil }
-        let formatter = DateFormatter()
-        formatter.locale = Language.locale
-        formatter.setLocalizedDateFormatFromTemplate("ddMMyyyy")
+        let formatter = Language.dates("ddMMyyyy", template: true)
         let date = formatter.string(from: expires)
         guard expires > now else { return Lf("Истекла %@", date) }
         let calendar = Calendar.current

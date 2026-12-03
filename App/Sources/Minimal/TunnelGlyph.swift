@@ -119,10 +119,19 @@ final class TunnelGlyph: UIView {
     private var finishing = false
     private var finishToken = 0
     private var archLayers: [CAShapeLayer] = []
-    /// PTLab 2.71 (the owner: yellow over the plate's green water «is awful»): the
-    /// stretch's colour — yellow as always, green with the water.
-    var runnerColour: UIColor = .systemYellow {
-        didSet { render() }
+    /// The stretch's colour (yellow, as since 3.6.14 beta 1).
+    private let runnerColour: UIColor = .systemYellow
+    /// 3.13 (the owner, after PTLab 2.72: «the green water and the light round the rim
+    /// together, but without the coloured mark»): the plate shows the state, so the
+    /// mark keeps its plain colour in every state — no stretch along it, no green or
+    /// red, nothing drained off it going down. Only its shape moves.
+    var plain = false {
+        didSet {
+            guard plain != oldValue else { return }
+            if plain { endWipe() }
+            setTint(for: look, snap: true)
+            render()
+        }
     }
 
     /// PTLab 2.64 (the owner: the yellow going down «clumsy, not in our style»): what
@@ -243,7 +252,7 @@ final class TunnelGlyph: UIView {
             }
         }
         let stopLook = Self.stopLook
-        if next == .stopping, previous != .stopping, stopLook != .shipped, !still, tintSet {
+        if next == .stopping, previous != .stopping, stopLook != .shipped, !plain, !still, tintSet {
             beginStop(stopLook)
         } else if next != .stopping, next != .off {
             endWipe()
@@ -251,9 +260,9 @@ final class TunnelGlyph: UIView {
         setTint(for: next, snap: still || !tintSet || (wipeStart != nil && next == .stopping))
         tintSet = true
         if finishing { endFinish() }
-        let yellowStop = stopLook == .shipped
-        runnerShown.target = (next == .connecting || (next == .stopping && yellowStop)) && !UIAccessibility.isReduceMotionEnabled ? 1 : 0
-        if next == .off, previous == .stopping, Self.finishesIntoGap, !still, runnerShown.x > 0.5, finishRun() {
+        let yellowStop = stopLook == .shipped && !plain
+        runnerShown.target = !plain && (next == .connecting || (next == .stopping && yellowStop)) && !UIAccessibility.isReduceMotionEnabled ? 1 : 0
+        if next == .off, previous == .stopping, Self.finishesIntoGap, !plain, !still, runnerShown.x > 0.5, finishRun() {
             runnerShown.target = 1
         }
         stemYellow.target = next == .stopping && yellowStop ? 1 : 0
@@ -378,7 +387,7 @@ final class TunnelGlyph: UIView {
 
     private func setTint(for look: Look, snap: Bool) {
         let colour: UIColor
-        switch look {
+        switch plain ? Look.off : look {
         case .off: colour = .label
         // 3.6.14 beta 1: the mark keeps its plain colour; the yellow runs along it.
         case .connecting, .stopping: colour = .label

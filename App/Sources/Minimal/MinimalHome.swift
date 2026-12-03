@@ -956,9 +956,8 @@ final class MinimalConnectionView: UIView {
                 setNeedsLayout()
             }
         }
-        // 2.71: with the plate's water the stretch along the mark is green, not yellow.
-        let water = ConnectDecor.look == .liquid || ConnectDecor.look == .both
-        power.runnerColour = water ? .systemGreen : .systemYellow
+        // 3.13 (the owner): with the plate's water the mark stays plain — the plate shows the state.
+        power.plain = ConnectDecor.look == .liquid || ConnectDecor.look == .both
         power.show(look, animated: animated)
         decor.show(look, animated: animated)
     }
