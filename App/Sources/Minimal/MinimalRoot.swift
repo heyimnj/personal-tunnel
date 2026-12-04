@@ -299,7 +299,7 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
     }
 
     /// The page's own scrolling view: the view itself, or the first one in it.
-    private static func scrollView(in page: UIViewController) -> UIScrollView? {
+    static func scrollView(in page: UIViewController) -> UIScrollView? {
         if let scroll = page.view as? UIScrollView { return scroll }
         var queue: [UIView] = [page.view]
         while !queue.isEmpty {

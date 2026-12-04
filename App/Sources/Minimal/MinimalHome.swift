@@ -181,6 +181,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         pager.addSubview(connection)
         analyticsNavigation.delegate = self
         backSwipe = BackSwipe.install(on: analyticsNavigation, delegate: false)
+        // 3.13 (the owner: no swipe back from diagnostics to the log): iOS's own check of
+        // its back swipe refused it here (the bar hidden at the root, a delegate of our
+        // own); ours lets it begin whenever there is a page to go back to.
+        analyticsNavigation.interactivePopGestureRecognizer?.delegate = popGate
+        popGate.navigation = analyticsNavigation
         analyticsNavigation.setNavigationBarHidden(true, animated: false)
         // The wallpaper shows through analytics too.
         analyticsNavigation.view.backgroundColor = .clear
@@ -714,14 +719,24 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// tap while the list is still on its way up goes to the connection page at
     /// once; the list finishes its way up under the leaving page.
     func reselect() {
+        // 3.13 (the owner: from diagnostics a tap went to analytics, not back to the log):
+        // a page opened from analytics is treated as Settings treats its pages — not at its
+        // top, it goes up first; at its top, one page back, not to the root.
         if analyticsNavigation.viewControllers.count > 1 {
-            analyticsNavigation.popToRootViewController(animated: true)
+            if let page = analyticsNavigation.topViewController, let scroll = MinimalRootViewController.scrollView(in: page),
+               scroll.contentOffset.y > -scroll.adjustedContentInset.top + 1, !scroll.isSpringingToTop {
+                scroll.springToTop()
+            } else {
+                analyticsNavigation.popViewController(animated: true)
+            }
         } else if page == 1, !analytics.isAtTop, !analytics.isScrollingToTop {
             analytics.scrollToTop()
         } else if page == 1 {
             go(to: 0, animated: true, byTap: true)
         }
     }
+
+    private let popGate = BackPopGate()
 
     /// The touch-down watcher never takes a touch from anyone.
     func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
@@ -1008,4 +1023,16 @@ final class MinimalConnectionView: UIView {
         delay.text = text
         delay.isHidden = text == nil
     }
+}
+
+/// 3.13: lets iOS's back swipe begin whenever there is a page to go back to and no
+/// move is running (iOS's own check refused it from diagnostics).
+final class BackPopGate: NSObject, UIGestureRecognizerDelegate {
+    weak var navigation: UINavigationController?
+
+    func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
+        guard let navigation else { return false }
+        return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+    }
+
 }

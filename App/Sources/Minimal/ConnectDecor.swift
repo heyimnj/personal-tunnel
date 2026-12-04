@@ -21,28 +21,29 @@ final class ConnectDecor: UIView {
         #endif
     }
 
-    private let water = CAShapeLayer()
+    /// 3.13 (the owner: the water and the light sometimes jumped the moment the tunnel came
+    /// up): both run in Core Animation now, on the render server — the busy moment of the
+    /// connection on the main thread no longer stalls the water (it was drawn frame by
+    /// frame there). The water is a wide wave that slides sideways (its surface sways)
+    /// and rises or falls on a spring.
+    private let wave = CAShapeLayer()
     private let waterClip = CALayer()
     private let sweep = CAGradientLayer()
     private let sweepRing = CAShapeLayer()
     private let litRing = CAShapeLayer()
-    private var link: CADisplayLink?
-    private var lastTick: CFTimeInterval = 0
-    /// The water's level, 0 empty … 1 full, and its speed (a soft spring).
-    private var level: CGFloat = 0
-    private var speed: CGFloat = 0
+    /// Where the water is going, 0 empty … 1 full (above 1: the surface is out of sight).
     private var target: CGFloat = 0
-    /// How much the surface sways (more while it moves).
-    private var sway: CGFloat = 0
-    private var phase: CGFloat = 0
     private var state: TunnelGlyph.Look = .off
     private var colour = UIColor.systemGreen
+    private static let amplitude: CGFloat = 3.2
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         waterClip.masksToBounds = true
-        waterClip.addSublayer(water)
+        wave.anchorPoint = .zero
+        wave.isHidden = true
+        waterClip.addSublayer(wave)
         layer.addSublayer(waterClip)
         sweep.type = .conic
         sweep.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -60,7 +61,7 @@ final class ConnectDecor: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    deinit { link?.invalidate() }
+    private var laidSize: CGSize = .zero
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -69,7 +70,6 @@ final class ConnectDecor: UIView {
         let side = min(bounds.width, bounds.height)
         waterClip.frame = bounds
         waterClip.cornerRadius = side / 2
-        water.frame = bounds
         sweep.frame = bounds
         sweepRing.frame = bounds
         litRing.frame = bounds
@@ -78,8 +78,34 @@ final class ConnectDecor: UIView {
         sweepRing.lineWidth = 2.2
         litRing.path = ring
         litRing.lineWidth = 2
+        if bounds.size != laidSize {
+            laidSize = bounds.size
+            wave.path = Self.wavePath(width: bounds.width, height: bounds.height)
+            wave.bounds = CGRect(x: 0, y: 0, width: bounds.width * 2, height: bounds.height * 1.3)
+            wave.position = CGPoint(x: 0, y: surface(for: target))
+        }
         CATransaction.commit()
-        drawWater()
+    }
+
+    /// One wave a width long, twice over (it slides by one width and starts again), the
+    /// crests at the top of its layer, filled down below the button.
+    private static func wavePath(width: CGFloat, height: CGFloat) -> CGPath {
+        let path = UIBezierPath()
+        let a = amplitude
+        path.move(to: CGPoint(x: 0, y: height * 1.3))
+        var x: CGFloat = 0
+        while x <= width * 2 {
+            path.addLine(to: CGPoint(x: x, y: a + sin(x / width * 2 * .pi) * a))
+            x += 3
+        }
+        path.addLine(to: CGPoint(x: width * 2, y: height * 1.3))
+        path.close()
+        return path.cgPath
+    }
+
+    /// The wave layer's top for a level (its crests a little above the surface).
+    private func surface(for level: CGFloat) -> CGFloat {
+        bounds.height * (1 - min(1.1, level)) - Self.amplitude
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -96,18 +122,18 @@ final class ConnectDecor: UIView {
         restyle()
         let liquid = look == .liquid || look == .both
         let rim = look == .rim || look == .both
+        let still = !animated || UIAccessibility.isReduceMotionEnabled || window == nil
         // The water: rising while connecting (most of the way, then waiting), full when up.
+        let level: CGFloat
         switch next {
-        case .connecting: target = liquid ? 0.62 : 0
-        case .on, .failing: target = liquid ? 1.08 : 0
-        case .off, .stopping: target = 0
+        case .connecting: level = liquid ? 0.62 : 0
+        case .on, .failing: level = liquid ? 1.08 : 0
+        case .off, .stopping: level = 0
         }
-        let still = !animated || UIAccessibility.isReduceMotionEnabled
-        if still {
-            level = target
-            speed = 0
-        }
-        // The light round the rim while connecting; the rim lit once up.
+        if level != target || still { moveWater(to: level, slow: next == .connecting, still: still) }
+        // The light round the rim while connecting. 3.13 (the owner: it jumped from one
+        // side to the other as the tunnel came up): it goes out where it is when the
+        // tunnel is up — its turn is taken away only once it is out of sight.
         let running = rim && next == .connecting && !still
         if running, sweep.animation(forKey: "sweep") == nil {
             let turn = CABasicAnimation(keyPath: "transform.rotation.z")
@@ -118,12 +144,59 @@ final class ConnectDecor: UIView {
             sweep.add(turn, forKey: "sweep")
         }
         fade(sweep, to: running ? 1 : 0, still: still)
-        if !running, sweep.opacity == 0 { sweep.removeAnimation(forKey: "sweep") }
+        if still, !running { sweep.removeAnimation(forKey: "sweep") }
         // 2.71 (the owner): no green rim once connected.
         fade(litRing, to: 0, still: still)
-        drawWater()
-        if !still { start() }
     }
+
+    /// The water to `level` on a soft spring (slower on its way up while connecting),
+    /// from wherever it shows now; the surface sways while it moves.
+    private func moveWater(to level: CGFloat, slow: Bool, still: Bool) {
+        target = level
+        guard bounds.height > 0 else { return }
+        let to = surface(for: level)
+        let from = wave.presentation()?.position.y ?? wave.position.y
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        wave.position = CGPoint(x: 0, y: to)
+        CATransaction.commit()
+        wave.isHidden = level <= 0.001 && still
+        guard !still else {
+            wave.removeAllAnimations()
+            return
+        }
+        wave.isHidden = false
+        let omega: CGFloat = slow ? 2.6 : 4.2
+        let rise = CASpringAnimation(keyPath: "position.y")
+        rise.fromValue = from
+        rise.toValue = to
+        rise.mass = 1
+        rise.stiffness = omega * omega
+        rise.damping = 2 * 0.85 * omega
+        rise.duration = rise.settlingDuration
+        let token = UUID()
+        moveToken = token
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            // Settled out of sight (full or empty): the sway stops — nothing moves while
+            // the tunnel stands. Waiting half full, it sways on (a stop would jump).
+            guard let self, self.moveToken == token, self.target >= 1 || self.target <= 0.001 else { return }
+            self.wave.removeAnimation(forKey: "sway")
+            if self.target <= 0.001 { self.wave.isHidden = true }
+        }
+        wave.add(rise, forKey: "rise")
+        CATransaction.commit()
+        if wave.animation(forKey: "sway") == nil {
+            let sway = CABasicAnimation(keyPath: "transform.translation.x")
+            sway.fromValue = 0
+            sway.toValue = -bounds.width
+            sway.duration = 1.85
+            sway.repeatCount = .infinity
+            wave.add(sway, forKey: "sway")
+        }
+    }
+
+    private var moveToken = UUID()
 
     private func fade(_ layer: CALayer, to value: Float, still: Bool) {
         guard layer.opacity != value else { return }
@@ -155,91 +228,26 @@ final class ConnectDecor: UIView {
         let resolved = colour.resolvedColor(with: traitCollection)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        water.fillColor = resolved.withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.26 : 0.22).cgColor
-        let light = traitCollection.userInterfaceStyle == .dark ? UIColor.white : UIColor.white
+        wave.fillColor = resolved.withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.26 : 0.22).cgColor
+        // 3.13 (the owner): the light a little quieter (0.95 → 0.85).
+        let light = UIColor.white
         sweep.colors = [light.withAlphaComponent(0).cgColor, light.withAlphaComponent(0).cgColor,
-                        light.withAlphaComponent(0.95).cgColor, light.withAlphaComponent(0).cgColor]
+                        light.withAlphaComponent(0.85).cgColor, light.withAlphaComponent(0).cgColor]
         sweep.locations = [0, 0.62, 0.86, 1]
         litRing.strokeColor = resolved.cgColor
         CATransaction.commit()
     }
 
-    // MARK: The water
-
-    private func start() {
-        guard link == nil, window != nil else { return }
-        let link = CADisplayLink(target: ConnectDecorTicker(self), selector: #selector(ConnectDecorTicker.tick))
-        link.add(to: .main, forMode: .common)
-        self.link = link
-        lastTick = CACurrentMediaTime()
-    }
-
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil {
-            link?.invalidate()
-            link = nil
-        } else if abs(level - target) > 0.002 {
-            start()
+        // Back on screen (another tab, the background): the water stands where it should.
+        if window != nil, wave.animation(forKey: "rise") == nil {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            wave.position = CGPoint(x: 0, y: surface(for: target))
+            wave.isHidden = target <= 0.001
+            CATransaction.commit()
         }
-    }
-
-    fileprivate func tick() {
-        let now = CACurrentMediaTime()
-        let dt = CGFloat(min(0.05, max(0, now - lastTick)))
-        lastTick = now
-        // Rising slowly while connecting, quicker the last part and when draining.
-        let omega: CGFloat = state == .connecting ? 2.6 : 4.2
-        var left = dt
-        while left > 0 {
-            let h = min(left, 1 / 240)
-            speed += (omega * omega * (target - level) - 2 * 0.85 * omega * speed) * h
-            level += speed * h
-            left -= h
-        }
-        phase += dt * 3.4
-        // The surface sways while the water moves, and calms down after.
-        let wanted = min(1, abs(speed) * 1.6 + (abs(target - level) > 0.01 ? 0.35 : 0))
-        sway += (wanted - sway) * min(1, dt * 4)
-        drawWater()
-        if abs(level - target) < 0.002, abs(speed) < 0.002, sway < 0.02 {
-            level = target
-            sway = 0
-            drawWater()
-            link?.invalidate()
-            link = nil
-        }
-    }
-
-    private func drawWater() {
-        let height = bounds.height, width = bounds.width
-        guard width > 0 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
-        guard level > 0.001 else {
-            water.path = nil
-            return
-        }
-        let surface = height * (1 - min(1.1, level))
-        let amplitude = 4.5 * sway
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: 0, y: height))
-        var x: CGFloat = 0
-        while x <= width {
-            let y = surface + sin(x / width * 2 * .pi * 1.2 + phase) * amplitude + sin(x / width * 2 * .pi * 0.6 - phase * 0.7) * amplitude * 0.5
-            path.addLine(to: CGPoint(x: x, y: y))
-            x += 4
-        }
-        path.addLine(to: CGPoint(x: width, y: height))
-        path.close()
-        water.path = path.cgPath
     }
 }
 
-/// The display link's target, weak to the view.
-private final class ConnectDecorTicker: NSObject {
-    weak var owner: ConnectDecor?
-    init(_ owner: ConnectDecor) { self.owner = owner }
-    @objc func tick() { owner?.tick() }
-}
