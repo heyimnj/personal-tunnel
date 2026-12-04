@@ -26,46 +26,6 @@ final class ConnectDecor: UIView {
     /// connection on the main thread no longer stalls the water (it was drawn frame by
     /// frame there). The water is a wide wave that slides sideways (its surface sways)
     /// and rises or falls on a spring.
-    /// PTLab 2.75 (the owner: green water may not go with a red or dark red background):
-    /// the water's colour. Red whenever the server does not answer.
-    enum Water: String, CaseIterable {
-        /// The accent while connecting, flowing into green once up.
-        case accentThenGreen
-        /// The accent all the time.
-        case accent
-        /// A green with grey in it, quieter on coloured backgrounds.
-        case muted
-        /// Green, as in 3.13.
-        case green
-    }
-
-    static let waterKey = "pt.lab.waterColour"
-
-    static var water: Water {
-        #if LAB
-        Water(rawValue: UserDefaults.standard.string(forKey: waterKey) ?? "") ?? .accentThenGreen
-        #else
-        .green
-        #endif
-    }
-
-    /// The water's colour for a state.
-    private static func waterColour(_ state: TunnelGlyph.Look) -> UIColor {
-        if state == .failing { return .systemRed }
-        switch water {
-        case .green: return .systemGreen
-        case .accent: return Theme.accent
-        case .accentThenGreen: return state == .connecting ? Theme.accent : .systemGreen
-        case .muted:
-            return UIColor { traits in
-                var g = (r: CGFloat(0), g: CGFloat(0), b: CGFloat(0), a: CGFloat(0))
-                UIColor.systemGreen.resolvedColor(with: traits).getRed(&g.r, green: &g.g, blue: &g.b, alpha: &g.a)
-                let grey: CGFloat = traits.userInterfaceStyle == .dark ? 0.62 : 0.5
-                return UIColor(red: g.r * 0.5 + grey * 0.5, green: g.g * 0.5 + grey * 0.5, blue: g.b * 0.5 + grey * 0.5, alpha: 1)
-            }
-        }
-    }
-
     private let wave = CAShapeLayer()
     private let waterClip = CALayer()
     private let sweep = CAGradientLayer()
@@ -158,11 +118,11 @@ final class ConnectDecor: UIView {
         state = next
         isHidden = look == .plain
         guard look != .plain else { return }
-        colour = Self.waterColour(next)
-        let still = !animated || UIAccessibility.isReduceMotionEnabled || window == nil
-        restyle(animated: !still)
+        colour = next == .failing ? .systemRed : .systemGreen
+        restyle()
         let liquid = look == .liquid || look == .both
         let rim = look == .rim || look == .both
+        let still = !animated || UIAccessibility.isReduceMotionEnabled || window == nil
         // The water: rising while connecting (most of the way, then waiting), full when up.
         let level: CGFloat
         switch next {
@@ -264,21 +224,11 @@ final class ConnectDecor: UIView {
         CATransaction.commit()
     }
 
-    private func restyle(animated: Bool = false) {
+    private func restyle() {
         let resolved = colour.resolvedColor(with: traitCollection)
-        let fill = resolved.withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.26 : 0.22).cgColor
-        // PTLab 2.75: a change of colour (the accent into green) flows, not jumps.
-        if animated, let old = wave.presentation()?.fillColor ?? wave.fillColor, old != fill {
-            let flow = CABasicAnimation(keyPath: "fillColor")
-            flow.fromValue = old
-            flow.toValue = fill
-            flow.duration = 0.7
-            flow.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            wave.add(flow, forKey: "flow")
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        wave.fillColor = fill
+        wave.fillColor = resolved.withAlphaComponent(traitCollection.userInterfaceStyle == .dark ? 0.26 : 0.22).cgColor
         // 3.13 (the owner): the light a little quieter (0.95 → 0.85).
         let light = UIColor.white
         sweep.colors = [light.withAlphaComponent(0).cgColor, light.withAlphaComponent(0).cgColor,

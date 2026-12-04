@@ -338,19 +338,6 @@ final class LabHomeViewController: UIViewController {
             }
         }
         let plateMenu = UIMenu(title: "Плашка кнопки подключения", subtitle: plates.first { $0.0 == ConnectDecor.look }?.1, children: plateActions)
-        // 2.75 (the owner: green water may not go with a red background).
-        let waters: [(ConnectDecor.Water, String, String)] = [
-            (.accentThenGreen, "1 · Акцент → зелёный", "Пока подключается — акцентного цвета, подключено — перетекает в зелёный"),
-            (.accent, "2 · Всегда акцент", "Акцентного цвета и после подключения"),
-            (.muted, "3 · Приглушённый зелёный", "Зелёный пополам с серым — тише на цветном фоне"),
-            (.green, "4 · Зелёный, как в 3.13", "Как в приложении"),
-        ]
-        let waterMenu = UIMenu(title: "Цвет воды в кнопке", subtitle: waters.first { $0.0 == ConnectDecor.water }?.1, children: waters.map { water, title, note in
-            UIAction(title: title, subtitle: note, state: ConnectDecor.water == water ? .on : .off) { [weak self] _ in
-                UserDefaults.standard.set(water.rawValue, forKey: ConnectDecor.waterKey)
-                self?.showClose()
-            }
-        })
         // 2.70 (the owner chose «В. Плитки»).
         let tiles = UIAction(title: "Плитки в настройках", subtitle: "Подключение, Правила, DNS, Реклама и Подписки — плитками со значением; остальное списком",
                              state: MinimalSettingsViewController.tiles ? .on : .off) { [weak self] _ in
@@ -384,7 +371,7 @@ final class LabHomeViewController: UIViewController {
             self?.showClose()
         }
         let tilesMenu = UIMenu(title: "Стиль плиток в настройках", subtitle: tileLooks.first { $0.0 == SettingsLook.current }?.1, children: tileActions + [chips])
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {
