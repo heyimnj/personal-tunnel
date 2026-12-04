@@ -334,7 +334,7 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
 /// The switch «Сортировать по имени» on a card, the note and the first caption.
 private final class TopHeader: UICollectionReusableView {
     static let id = "top"
-    let byName = UISwitch()
+    let byName = AccentSwitch()
     var onByName: ((Bool) -> Void)?
     private static let note = L("Закреплённые серверы остаются сверху. Ручной порядок сохраняется при выборе сервера. Перетаскивание включает ручной порядок.")
 

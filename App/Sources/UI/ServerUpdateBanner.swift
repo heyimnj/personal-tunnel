@@ -55,7 +55,7 @@ final class ServerUpdateBanner: UIView {
         configuration.title = title
         configuration.cornerStyle = .capsule
         configuration.baseBackgroundColor = filled ? Theme.accent : nil
-        configuration.baseForegroundColor = filled ? .white : Theme.text
+        configuration.baseForegroundColor = filled ? Theme.onAccent : Theme.text
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes

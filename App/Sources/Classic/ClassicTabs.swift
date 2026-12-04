@@ -302,7 +302,7 @@ final class ClassicManageViewController: ClassicPage {
             self?.rebuild()
         }, for: .editingDidEndOnExit)
         content.addArrangedSubview(field)
-        let toggle = UISwitch()
+        let toggle = AccentSwitch()
         toggle.addTactileToggle()
         toggle.isOn = Prefs.arrangement.byName
         toggle.onTintColor = Theme.accent
@@ -411,7 +411,7 @@ final class ClassicSettingsViewController: ClassicPage {
     }
 
     private func toggle(_ title: String, _ get: Bool, _ set: @escaping (Bool) -> Void) -> UIView {
-        let control = UISwitch()
+        let control = AccentSwitch()
         control.addTactileToggle()
         control.isOn = get
         control.onTintColor = Theme.accent

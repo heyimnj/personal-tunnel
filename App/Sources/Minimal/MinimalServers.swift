@@ -576,7 +576,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         plusButton.transform = closing ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
         guard var config = plusButton.configuration else { return }
         config.baseBackgroundColor = closing ? UIColor.tertiarySystemFill : Theme.accent
-        config.baseForegroundColor = closing ? .label : .white
+        config.baseForegroundColor = closing ? .label : Theme.onAccent
         plusButton.configuration = config
         plusButton.accessibilityLabel = closing ? L("Отменить выбор") : L("Добавить")
     }

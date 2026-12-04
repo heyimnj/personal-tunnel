@@ -323,7 +323,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             cell.selectionStyle = .default
         case let .toggle(title, get, set):
             content.text = title
-            let toggle = UISwitch()
+            let toggle = AccentSwitch()
             toggle.addTactileToggle()
             toggle.isOn = get()
             toggle.onTintColor = Theme.accent

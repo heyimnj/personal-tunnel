@@ -573,7 +573,7 @@ final class ServerOrderViewController: UITableViewController {
         tableView.isEditing = true
         tableView.allowsSelectionDuringEditing = true
         view.tintColor = Theme.accent
-        let toggle = UISwitch()
+        let toggle = AccentSwitch()
         toggle.addTactileToggle()
         toggle.isOn = Prefs.arrangement.byName
         toggle.onTintColor = Theme.accent

@@ -33,14 +33,15 @@ enum Theme {
     /// mint…), by the accent's own lightness in each theme.
     static var onAccent: UIColor {
         let accent = accent
-        return UIColor { traits in
-            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-            accent.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
-            func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-            let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-            // Where black on the accent reads better than white (contrast 1.05/0.05 vs …).
-            return luminance > 0.40 ? UIColor(white: 0.08, alpha: 1) : .white
-        }
+        return UIColor { traits in isLight(accent.resolvedColor(with: traits)) ? UIColor(white: 0.08, alpha: 1) : .white }
+    }
+
+    /// Whether dark reads better than white on this colour (relative luminance over 0.40).
+    static func isLight(_ colour: UIColor) -> Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) > 0.40
     }
 
     /// A colour of «Внешний вид» for both themes, or `fallback` where it has none.
@@ -863,5 +864,45 @@ enum Wallpaper {
         asset.register(picture(dark: false), with: UITraitCollection(userInterfaceStyle: .light))
         asset.register(picture(dark: true), with: UITraitCollection(userInterfaceStyle: .dark))
         return asset.image(with: UITraitCollection.current)
+    }
+}
+
+/// 3.13 beta 3 (the owner: with a white accent a switch that is on was a white thumb on a
+/// white track): the app's switches — on the accent, and on a light accent the thumb of a
+/// switch that is on is dark. Off, the thumb is the system's.
+final class AccentSwitch: UISwitch {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        onTintColor = Theme.accent
+        addTarget(self, action: #selector(refreshThumb), for: .valueChanged)
+        refreshThumb()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override var isOn: Bool {
+        didSet { refreshThumb() }
+    }
+
+    override var onTintColor: UIColor? {
+        didSet { refreshThumb() }
+    }
+
+    override func setOn(_ on: Bool, animated: Bool) {
+        super.setOn(on, animated: animated)
+        refreshThumb()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        refreshThumb()
+    }
+
+    @objc private func refreshThumb() {
+        let track = (onTintColor ?? Theme.accent).resolvedColor(with: traitCollection)
+        let dark = isOn && Theme.isLight(track)
+        let thumb: UIColor? = dark ? UIColor(white: 0.1, alpha: 1) : nil
+        if thumbTintColor != thumb { thumbTintColor = thumb }
     }
 }

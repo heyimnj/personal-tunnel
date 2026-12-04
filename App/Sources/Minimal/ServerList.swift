@@ -1058,7 +1058,7 @@ final class FilterBar: UIScrollView {
         configuration.cornerStyle = .capsule
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
         configuration.baseBackgroundColor = on ? Theme.accent : UIColor.label.withAlphaComponent(0.06)
-        configuration.baseForegroundColor = on ? .white : .label
+        configuration.baseForegroundColor = on ? Theme.onAccent : .label
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
             attributes.font = Theme.font(14, .semibold)
