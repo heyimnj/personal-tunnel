@@ -59,7 +59,7 @@ final class MinimalSettingsViewController: FormViewController {
             wallpaper = nil
             tableView.backgroundView = nil
             tableView.backgroundColor = SettingsLook.outlinePage
-        case .solid, .dashboard, .console, .accent:
+        case .solid, .dashboard, .accent, .list, .summary, .sections:
             wallpaper?.removeFromSuperview()
             wallpaper = nil
             tableView.backgroundView = nil
@@ -98,12 +98,71 @@ final class MinimalSettingsViewController: FormViewController {
             SettingsTile(symbol: "lock", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
             SettingsTile(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
         ]
+        if look.quiet { return buildQuiet(look, security: security, subscriptions: subscriptionsValue) }
         let chips = SettingsLook.chips
         let width = max(200, tableView.bounds.width - 40)
         let restHeight = SettingsRestView.height(rest, width: width, look: look, chips: chips)
         var sections = [FormSection([.plain(height: SettingsTilesView.height) { SettingsTilesView(tiles, look: look) }])]
         if !security.isEmpty { sections.append(FormSection(security)) }
         sections.append(FormSection([.plain(height: restHeight) { SettingsRestView(rest, look: look, chips: chips, version: AboutViewController.version) }]))
+        return sections
+    }
+
+    /// PTLab 2.74: А (a flat list in groups), В (a summary card and a list) or Е (the
+    /// groups behind a switch) — every page in its group, nothing as tiles.
+    private func buildQuiet(_ look: SettingsLook, security: [FormRow], subscriptions: String) -> [FormSection] {
+        let network: [SettingsTile] = [
+            SettingsTile(symbol: "wifi", title: L("Подключение"), value: "Kill switch", state: Prefs.killSwitch) { [weak self] in
+                self?.push(NetworkSettingsViewController(.connection))
+            },
+            SettingsTile(symbol: "shield.lefthalf.filled", title: L("Блокировка рекламы"), value: Prefs.adBlocking ? L("включена") : L("выключена"),
+                         state: Prefs.adBlocking) { [weak self] in self?.push(AdBlockViewController()) },
+            SettingsTile(symbol: "network", title: "DNS", value: DNSViewController.currentTitle) { [weak self] in self?.push(DNSViewController()) },
+            SettingsTile(symbol: "arrow.triangle.branch", title: L("Правила"),
+                         value: Format.plural(Prefs.ruleGroups.count, L("группа"), L("группы"), L("групп"))) { [weak self] in self?.push(RulesViewController()) },
+        ]
+        let data: [SettingsTile] = [
+            SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptions) { [weak self] in self?.push(SubscriptionsViewController()) },
+            SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
+        ]
+        let app: [SettingsTile] = [
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+            SettingsTile(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
+            SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
+            SettingsTile(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
+        ]
+        let groups = [(L("Сеть"), network), (L("Данные"), data), (L("Приложение"), app)]
+        var sections: [FormSection] = []
+        func add(_ items: [SettingsTile], header: String?, card: Bool, leader: Bool = false, icons: Bool = true) {
+            let height = SettingsQuietList.height(items, header: header, card: card)
+            sections.append(FormSection([.plain(height: height) { SettingsQuietList(items, header: header, card: card, leader: leader, icons: icons) }]))
+        }
+        switch look {
+        case .summary:
+            add(network + [data[0]], header: nil, card: true, leader: true, icons: false)
+            add([data[1]] + app, header: L("Ещё"), card: false)
+        case .sections:
+            let index = min(max(SettingsLook.section, 0), groups.count - 1)
+            sections.append(FormSection([.plain(height: SettingsSegments.height) {
+                SettingsSegments(groups.map(\.0), selected: index) { [weak self] chosen in
+                    SettingsLook.section = chosen
+                    Haptics.tap()
+                    self?.rebuild()
+                }
+            }]))
+            add(groups[index].1, header: nil, card: true)
+        default:
+            for (title, items) in groups { add(items, header: title, card: false) }
+        }
+        if !security.isEmpty { sections.append(FormSection(security)) }
+        let version = AboutViewController.version
+        sections.append(FormSection([.plain(height: 30) {
+            let label = UILabel(version, font: Theme.font(12.5), color: .tertiaryLabel)
+            let box = UIView()
+            box.addSubview(label)
+            label.pin(to: box, insets: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4))
+            return box
+        }]))
         return sections
     }
 
@@ -154,13 +213,16 @@ struct SettingsTile {
     let title: String
     let value: String
     var wide = false
+    /// PTLab 2.74: on or off (a green or grey dot before the value), nil where it has no state.
+    var state: Bool?
     let action: () -> Void
 
-    init(symbol: String, title: String, value: String = "", wide: Bool = false, action: @escaping () -> Void) {
+    init(symbol: String, title: String, value: String = "", wide: Bool = false, state: Bool? = nil, action: @escaping () -> Void) {
         self.symbol = symbol
         self.title = title
         self.value = value
         self.wide = wide
+        self.state = state
         self.action = action
     }
 }
@@ -178,9 +240,13 @@ enum SettingsLook: String {
     /// The value first, large (the state at a glance), the name small over it, a dot
     /// of the state; the rest as chips.
     case dashboard
-    /// The app's monospaced side: no plates, a thin outline, names in capitals, values
-    /// in the accent as «kill switch: on»; the rest as «› …» lines.
-    case console
+    /// PTLab 2.74 (the owner chose А, В and Е of the mock-ups): a flat list in three
+    /// groups by what they do (network, data, the app), the value on the right in grey.
+    case list
+    /// A quiet summary card on top (name ···· value), a plain list under it.
+    case summary
+    /// A switch «Сеть · Данные · Приложение» on top; under it only that group.
+    case sections
     /// Each tile tinted with the accent, its sign in the accent; the rest a quiet list
     /// with lines between, no plates.
     case accent
@@ -191,7 +257,7 @@ enum SettingsLook: String {
 
     static var current: SettingsLook {
         #if LAB
-        SettingsLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .glass
+        SettingsLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .list
         #else
         .glass
         #endif
@@ -206,7 +272,16 @@ enum SettingsLook: String {
     }
 
     /// The rest drawn this look's own way (not the list or the chips switch).
-    var restOwn: Bool { self == .solid || self == .dashboard || self == .console || self == .accent }
+    var restOwn: Bool { self == .solid || self == .dashboard || self == .accent }
+
+    /// А, В, Е: the whole page is quiet lists, no tiles.
+    var quiet: Bool { self == .list || self == .summary || self == .sections }
+
+    /// The quiet looks' card: barely off the background.
+    static let quietCard = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.055) : UIColor.black.withAlphaComponent(0.035) }
+
+    /// Е: the group shown (0 network, 1 data, 2 the app).
+    static var section = 0
 
     /// The tiles' corner.
     var radius: CGFloat {
@@ -214,7 +289,7 @@ enum SettingsLook: String {
         case .glass: return 24
         case .outline, .solid, .accent: return 18
         case .dashboard: return 20
-        case .console: return 6
+        case .list, .summary, .sections: return 18
         }
     }
 
@@ -248,15 +323,10 @@ enum SettingsLook: String {
             control.backgroundColor = Theme.accent.withAlphaComponent(0.13)
             control.layer.cornerRadius = radius
             control.layer.cornerCurve = .continuous
-        case .console:
+        case .list, .summary, .sections:
+            control.backgroundColor = Self.quietCard
             control.layer.cornerRadius = radius
-            control.layer.borderWidth = 1
-            control.layer.borderColor = UIColor.label.withAlphaComponent(0.22).resolvedColor(with: control.traitCollection).cgColor
-            if #available(iOS 17.0, *) {
-                control.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: UIView, _: UITraitCollection) in
-                    view.layer.borderColor = UIColor.label.withAlphaComponent(0.22).resolvedColor(with: view.traitCollection).cgColor
-                }
-            }
+            control.layer.cornerCurve = .continuous
         }
     }
 
@@ -288,9 +358,8 @@ enum SettingsLook: String {
             icon.tintColor = .secondaryLabel
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
-        case .console:
-            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))
-            icon.tintColor = Theme.accent
+        case .list, .summary, .sections:
+            icon.tintColor = .secondaryLabel
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
         case .accent:
@@ -300,8 +369,6 @@ enum SettingsLook: String {
         }
     }
 
-    /// `console`: «Kill switch включён» → «kill switch: включён».
-    static func consoleValue(_ value: String) -> String { value.lowercased() }
 }
 
 /// A tappable plate: haptic tap, the action.
@@ -375,14 +442,6 @@ final class SettingsTilesView: UIView {
             value.adjustsFontSizeToFitWidth = true
             value.minimumScaleFactor = 0.7
             texts = UIStackView(.vertical, spacing: 3, alignment: .leading, [title, value])
-        case .console:
-            title.text = tile.title.uppercased()
-            title.font = Theme.fixedMono(12.5, .semibold)
-            value.text = "> " + SettingsLook.consoleValue(tile.value)
-            value.font = Theme.fixedMono(11.5)
-            value.textColor = Theme.accent
-            value.adjustsFontSizeToFitWidth = true
-            value.minimumScaleFactor = 0.75
         default:
             break
         }
@@ -436,8 +495,10 @@ final class SettingsRestView: UIView {
         case .solid:
             let lines = CGFloat((items.count + 2) / 3)
             return lines * gridHeight + (lines - 1) * 10 + tail
-        case .console, .accent:
+        case .accent:
             return CGFloat(items.count) * rowHeight + tail
+        case .list, .summary, .sections:
+            return 0
         case .dashboard:
             return height(items, width: width, look: .glass, chips: true)
         case .glass, .outline:
@@ -464,14 +525,14 @@ final class SettingsRestView: UIView {
     init(_ items: [SettingsTile], look: SettingsLook, chips: Bool, version: String) {
         let chips = look == .dashboard ? true : (look.restOwn ? false : chips)
         chipsMode = chips
-        footer = UILabel(version, font: look == .console ? Theme.fixedMono(11.5) : Theme.font(12.5), color: .tertiaryLabel)
+        footer = UILabel(version, font: Theme.font(12.5), color: .tertiaryLabel)
         var made: [TapControl] = []
         super.init(frame: .zero)
         if look == .solid {
             buildGrid(items)
             return
         }
-        if look == .console || look == .accent {
+        if look == .accent {
             buildLines(items, look: look)
             return
         }
@@ -567,18 +628,13 @@ final class SettingsRestView: UIView {
         stack.pin(to: self, insets: .zero)
     }
 
-    /// `console`: «› Внешний вид» in the monospaced font, dotted lines between;
     /// `accent`: the sign in the accent, a hairline between, no plates.
     private func buildLines(_ items: [SettingsTile], look: SettingsLook) {
         var rows: [UIView] = []
         for (index, item) in items.enumerated() {
             let control = settingsControl(item.title, value: nil, action: item.action)
             let line: UIStackView
-            if look == .console {
-                let mark = UILabel("›", font: Theme.fixedMono(16, .semibold), color: Theme.accent)
-                let label = UILabel(item.title.lowercased(), font: Theme.fixedMono(15))
-                line = UIStackView(.horizontal, spacing: 10, alignment: .center, [mark, label, UIView()])
-            } else {
+            do {
                 let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
                 icon.tintColor = Theme.accent
                 icon.contentMode = .center
@@ -593,12 +649,12 @@ final class SettingsRestView: UIView {
             line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 8))
             control.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
             if index < items.count - 1 {
-                let rule = DottedRule(dotted: look == .console)
+                let rule = DottedRule(dotted: false)
                 rule.isUserInteractionEnabled = false
                 control.addSubview(rule)
                 rule.translatesAutoresizingMaskIntoConstraints = false
                 NSLayoutConstraint.activate([
-                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: look == .console ? 4 : 40),
+                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 40),
                     rule.trailingAnchor.constraint(equalTo: control.trailingAnchor),
                     rule.bottomAnchor.constraint(equalTo: control.bottomAnchor),
                     rule.heightAnchor.constraint(equalToConstant: 1),
@@ -1191,7 +1247,7 @@ final class FontImporter: NSObject, UIDocumentPickerDelegate {
     }
 }
 
-/// A line under a row of the settings' rest: dotted (`console`) or a hairline.
+/// A line under a row of the settings: dotted or a hairline.
 private final class DottedRule: UIView {
     private let line = CAShapeLayer()
     private let dotted: Bool
@@ -1216,4 +1272,152 @@ private final class DottedRule: UIView {
         line.path = path.cgPath
         line.strokeColor = UIColor.separator.withAlphaComponent(dotted ? 0.9 : 1).resolvedColor(with: traitCollection).cgColor
     }
+}
+
+/// PTLab 2.74: a quiet list of settings pages — a small grey header, rows with the value
+/// on the right (a dot of the state before it), hairlines between; on a card barely off
+/// the background (`card`), or straight on the page. `leader`: dots run from the name to
+/// the value, as in a summary.
+final class SettingsQuietList: UIView {
+    static let rowHeight: CGFloat = 46
+    static let headerHeight: CGFloat = 30
+
+    static func height(_ items: [SettingsTile], header: String?, card: Bool) -> CGFloat {
+        (header == nil ? 0 : headerHeight) + CGFloat(items.count) * rowHeight + (card ? 8 : 0)
+    }
+
+    init(_ items: [SettingsTile], header: String?, card: Bool, leader: Bool, icons: Bool) {
+        super.init(frame: .zero)
+        var views: [UIView] = []
+        if let header {
+            let label = UILabel(header, font: Theme.font(12.5, .medium), color: .secondaryLabel)
+            let box = UIView()
+            box.addSubview(label)
+            label.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                label.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 4),
+                label.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -6),
+                box.heightAnchor.constraint(equalToConstant: Self.headerHeight),
+            ])
+            views.append(box)
+        }
+        let rows = UIStackView(.vertical, spacing: 0, alignment: .fill, items.enumerated().map { index, item in
+            Self.row(item, leader: leader, icons: icons, rule: index < items.count - 1)
+        })
+        if card {
+            let plate = UIView()
+            plate.backgroundColor = SettingsLook.quietCard
+            plate.layer.cornerRadius = 18
+            plate.layer.cornerCurve = .continuous
+            plate.addSubview(rows)
+            rows.pin(to: plate, insets: UIEdgeInsets(top: 4, left: 12, bottom: 4, right: 12))
+            views.append(plate)
+        } else {
+            views.append(rows)
+        }
+        let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func row(_ item: SettingsTile, leader: Bool, icons: Bool, rule: Bool) -> UIView {
+        let control = settingsControl(item.title, value: item.value.isEmpty ? nil : item.value, action: item.action)
+        var parts: [UIView] = []
+        if icons {
+            let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .regular)))
+            icon.tintColor = .secondaryLabel
+            icon.contentMode = .center
+            icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+            parts.append(icon)
+        }
+        let name = UILabel(item.title, font: Theme.font(16))
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        name.setContentHuggingPriority(.required, for: .horizontal)
+        parts.append(name)
+        if leader {
+            // Dots from the name to the value, cut where they meet it.
+            let dots = UILabel(String(repeating: " ·", count: 80), font: Theme.font(13), color: .quaternaryLabel)
+            dots.lineBreakMode = .byClipping
+            dots.setContentCompressionResistancePriority(.fittingSizeLevel, for: .horizontal)
+            dots.setContentHuggingPriority(.fittingSizeLevel, for: .horizontal)
+            parts.append(dots)
+        } else {
+            parts.append(UIView())
+        }
+        if !item.value.isEmpty || item.state != nil {
+            let value = UILabel(item.value, font: Theme.font(13.5), color: .secondaryLabel)
+            value.lineBreakMode = .byTruncatingTail
+            value.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            if let on = item.state {
+                let dot = UIView()
+                dot.backgroundColor = on ? .systemGreen : .tertiaryLabel
+                dot.layer.cornerRadius = 3.5
+                NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 7), dot.heightAnchor.constraint(equalToConstant: 7)])
+                parts.append(UIStackView(.horizontal, spacing: 6, alignment: .center, [dot, value]))
+            } else {
+                parts.append(value)
+            }
+        }
+        if !leader {
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
+            chevron.tintColor = .tertiaryLabel
+            chevron.setContentHuggingPriority(.required, for: .horizontal)
+            parts.append(chevron)
+        }
+        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, parts)
+        line.isUserInteractionEnabled = false
+        control.addSubview(line)
+        line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4))
+        control.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
+        if rule {
+            let hairline = DottedRule(dotted: false)
+            hairline.isUserInteractionEnabled = false
+            control.addSubview(hairline)
+            hairline.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                hairline.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: icons ? 38 : 4),
+                hairline.trailingAnchor.constraint(equalTo: control.trailingAnchor),
+                hairline.bottomAnchor.constraint(equalTo: control.bottomAnchor),
+                hairline.heightAnchor.constraint(equalToConstant: 1),
+            ])
+        }
+        return control
+    }
+}
+
+/// PTLab 2.74 (Е): the groups' switch over their list, quiet as the card under it.
+final class SettingsSegments: UIView {
+    static let height: CGFloat = 50
+
+    private let onChoose: (Int) -> Void
+
+    init(_ titles: [String], selected: Int, onChoose: @escaping (Int) -> Void) {
+        self.onChoose = onChoose
+        super.init(frame: .zero)
+        let control = UISegmentedControl(items: titles)
+        control.selectedSegmentIndex = selected
+        control.backgroundColor = SettingsLook.quietCard
+        control.selectedSegmentTintColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.16) : .white }
+        control.setTitleTextAttributes([.font: Theme.font(13.5), .foregroundColor: UIColor.secondaryLabel], for: .normal)
+        control.setTitleTextAttributes([.font: Theme.font(13.5, .medium), .foregroundColor: UIColor.label], for: .selected)
+        control.addAction(UIAction { [weak self, weak control] _ in
+            guard let control else { return }
+            self?.onChoose(control.selectedSegmentIndex)
+        }, for: .valueChanged)
+        addSubview(control)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            control.leadingAnchor.constraint(equalTo: leadingAnchor),
+            control.trailingAnchor.constraint(equalTo: trailingAnchor),
+            control.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            control.heightAnchor.constraint(equalToConstant: 36),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
 }
