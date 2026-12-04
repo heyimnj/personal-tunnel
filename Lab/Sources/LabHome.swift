@@ -338,6 +338,20 @@ final class LabHomeViewController: UIViewController {
             }
         }
         let plateMenu = UIMenu(title: "Плашка кнопки подключения", subtitle: plates.first { $0.0 == ConnectDecor.look }?.1, children: plateActions)
+        // 2.75 (the owner: green water may not go with a red background).
+        let waters: [(ConnectDecor.Water, String, String)] = [
+            (.accentThenGreen, "1 · Акцент → зелёный", "Пока подключается — акцентного цвета, подключено — перетекает в зелёный"),
+            (.accent, "2 · Всегда акцент", "Акцентного цвета и после подключения"),
+            (.muted, "3 · Приглушённый зелёный", "Зелёный пополам с серым — тише на цветном фоне"),
+            (.green, "4 · Зелёный, как в 3.13", "Как в приложении"),
+            (.grey, "5 · Серый", "Нейтральный — сочетается с любым фоном"),
+        ]
+        let waterMenu = UIMenu(title: "Цвет воды в кнопке", subtitle: waters.first { $0.0 == ConnectDecor.water }?.1, children: waters.map { water, title, note in
+            UIAction(title: title, subtitle: note, state: ConnectDecor.water == water ? .on : .off) { [weak self] _ in
+                UserDefaults.standard.set(water.rawValue, forKey: ConnectDecor.waterKey)
+                self?.showClose()
+            }
+        })
         // 2.70 (the owner chose «В. Плитки»).
         let tiles = UIAction(title: "Плитки в настройках", subtitle: "Подключение, Правила, DNS, Реклама и Подписки — плитками со значением; остальное списком",
                              state: MinimalSettingsViewController.tiles ? .on : .off) { [weak self] _ in
@@ -356,6 +370,12 @@ final class LabHomeViewController: UIViewController {
             (.list, "А · Ровный список", "Без плиток: три раздела (сеть, данные, приложение), значение справа серым"),
             (.summary, "В · Сводка и список", "Сверху тихая карточка «имя ···· значение», ниже обычный список"),
             (.sections, "Е · Разделы вкладками", "Переключатель «Сеть · Данные · Приложение», под ним только пункты раздела"),
+            // 2.75 (the owner chose 1–5 of the forms' mock-ups).
+            (.glyphs, "Ф1 · Знаки без плашек", "Карточки форм; серые знаки без квадратов, значение справа"),
+            (.twoLine, "Ф2 · Две строки", "Под названием серым — что выбрано внутри; без стрелок"),
+            (.hero, "Ф3 · Шапка-сводка", "Сверху карточка: подписка, что включено, таблетки; ниже группы"),
+            (.groupHead, "Ф4 · Заголовок внутри группы", "Имя группы — первая строка карточки с одним квадратом; у строк значков нет"),
+            (.pills, "Ф5 · Состояние таблеткой", "У Kill switch и рекламы — квадрат и таблетка «вкл/выкл»; у остальных серый знак"),
         ]
         let tileActions = tileLooks.map { look, title, note in
             UIAction(title: title, subtitle: note, state: SettingsLook.current == look ? .on : .off) { [weak self] _ in
@@ -371,7 +391,7 @@ final class LabHomeViewController: UIViewController {
             self?.showClose()
         }
         let tilesMenu = UIMenu(title: "Стиль плиток в настройках", subtitle: tileLooks.first { $0.0 == SettingsLook.current }?.1, children: tileActions + [chips])
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, stopMenu, back, particles, gearMenu])])
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {

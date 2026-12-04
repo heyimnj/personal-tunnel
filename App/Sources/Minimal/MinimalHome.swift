@@ -186,6 +186,15 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         // own); ours lets it begin whenever there is a page to go back to.
         analyticsNavigation.interactivePopGestureRecognizer?.delegate = popGate
         popGate.navigation = analyticsNavigation
+        // PTLab 2.75 (the owner: back from diagnostics only from the edge): iOS 26's swipe
+        // from anywhere on the page refused to begin for the same reason; the gate decides
+        // only whether it begins, the rest (the page's scrolling) stays iOS's.
+        if #available(iOS 26.0, *), let content = analyticsNavigation.interactiveContentPopGestureRecognizer {
+            contentGate.navigation = analyticsNavigation
+            contentGate.original = content.delegate
+            contentGate.directional = true
+            content.delegate = contentGate
+        }
         analyticsNavigation.setNavigationBarHidden(true, animated: false)
         // The wallpaper shows through analytics too.
         analyticsNavigation.view.backgroundColor = .clear
@@ -737,6 +746,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     }
 
     private let popGate = BackPopGate()
+    private let contentGate = BackPopGate()
 
     /// The touch-down watcher never takes a touch from anyone.
     func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
@@ -1029,10 +1039,26 @@ final class MinimalConnectionView: UIView {
 /// move is running (iOS's own check refused it from diagnostics).
 final class BackPopGate: NSObject, UIGestureRecognizerDelegate {
     weak var navigation: UINavigationController?
+    /// iOS's own delegate of the gesture: everything but the start is handed to it.
+    weak var original: UIGestureRecognizerDelegate?
+    /// Only a finger going right (the swipe from anywhere on the page).
+    var directional = false
 
-    func gestureRecognizerShouldBegin(_: UIGestureRecognizer) -> Bool {
-        guard let navigation else { return false }
-        return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else { return false }
+        guard directional, let pan = gesture as? UIPanGestureRecognizer else { return true }
+        let velocity = pan.velocity(in: navigation.view)
+        return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        if super.responds(to: selector) { return true }
+        return original?.responds(to: selector) ?? false
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        if let original, original.responds(to: selector) { return original }
+        return super.forwardingTarget(for: selector)
     }
 
 }

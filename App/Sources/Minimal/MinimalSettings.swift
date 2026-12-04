@@ -59,7 +59,7 @@ final class MinimalSettingsViewController: FormViewController {
             wallpaper = nil
             tableView.backgroundView = nil
             tableView.backgroundColor = SettingsLook.outlinePage
-        case .solid, .dashboard, .accent, .list, .summary, .sections:
+        case .solid, .dashboard, .accent, .list, .summary, .sections, .glyphs, .twoLine, .hero, .groupHead, .pills:
             wallpaper?.removeFromSuperview()
             wallpaper = nil
             tableView.backgroundView = nil
@@ -133,6 +133,11 @@ final class MinimalSettingsViewController: FormViewController {
         ]
         let groups = [(L("Сеть"), network), (L("Данные"), data), (L("Приложение"), app)]
         var sections: [FormSection] = []
+        func card(_ items: [SettingsTile], header: (String, String)? = nil) {
+            let style = look
+            let height = SettingsFormCard.height(items, style: style, header: header != nil)
+            sections.append(FormSection([.plain(height: height) { SettingsFormCard(items, style: style, header: header) }]))
+        }
         func add(_ items: [SettingsTile], header: String?, card: Bool, leader: Bool = false, icons: Bool = true) {
             let height = SettingsQuietList.height(items, header: header, card: card)
             sections.append(FormSection([.plain(height: height) { SettingsQuietList(items, header: header, card: card, leader: leader, icons: icons) }]))
@@ -151,6 +156,29 @@ final class MinimalSettingsViewController: FormViewController {
                 }
             }]))
             add(groups[index].1, header: nil, card: true)
+        case .glyphs, .twoLine, .pills:
+            for (_, items) in groups { card(items) }
+        case .hero:
+            let both = Prefs.killSwitch && Prefs.adBlocking
+            let summary: String
+            if both {
+                summary = L("Kill switch и блокировка рекламы включены")
+            } else if Prefs.killSwitch {
+                summary = L("Kill switch включён")
+            } else if Prefs.adBlocking {
+                summary = L("Блокировка рекламы включена")
+            } else {
+                summary = L("Kill switch и блокировка рекламы выключены")
+            }
+            let chips = ["DNS " + DNSViewController.currentTitle, network[3].value]
+            sections.append(FormSection([.plain(height: SettingsFormHero.height) {
+                SettingsFormHero(top: subscriptions, title: summary, chips: chips) { [weak self] in self?.push(SubscriptionsViewController()) }
+            }]))
+            card(network + data)
+            card(app)
+        case .groupHead:
+            let signs = ["globe", "tray.full", "square.grid.2x2"]
+            for (index, group) in groups.enumerated() { card(group.1, header: (signs[index], group.0)) }
         default:
             for (title, items) in groups { add(items, header: title, card: false) }
         }
@@ -250,6 +278,17 @@ enum SettingsLook: String {
     /// Each tile tinted with the accent, its sign in the accent; the rest a quiet list
     /// with lines between, no plates.
     case accent
+    /// PTLab 2.75 (the owner chose 1–5 of the forms' mock-ups): the form's cards made the
+    /// app's own. 1: grey signs with no squares, the value on the right.
+    case glyphs
+    /// 2: the state in grey under the name; no chevrons.
+    case twoLine
+    /// 3: a summary card on top (subscription, what is on, chips), plain groups under it.
+    case hero
+    /// 4: the group's name as the card's first row with one square sign; rows without signs.
+    case groupHead
+    /// 5: rows with a state get the square sign and a green or grey pill; the rest a grey sign.
+    case pills
 
     static let key = "pt.lab.tileStyle"
     /// The rest as chips in a few lines (mock-up 3), not a list.
@@ -275,7 +314,10 @@ enum SettingsLook: String {
     var restOwn: Bool { self == .solid || self == .dashboard || self == .accent }
 
     /// А, В, Е: the whole page is quiet lists, no tiles.
-    var quiet: Bool { self == .list || self == .summary || self == .sections }
+    var quiet: Bool { self == .list || self == .summary || self == .sections || form }
+
+    /// 1–5 of the forms' mock-ups: cards of the form's colour.
+    var form: Bool { [.glyphs, .twoLine, .hero, .groupHead, .pills].contains(self) }
 
     /// The quiet looks' card: barely off the background.
     static let quietCard = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.055) : UIColor.black.withAlphaComponent(0.035) }
@@ -290,6 +332,7 @@ enum SettingsLook: String {
         case .outline, .solid, .accent: return 18
         case .dashboard: return 20
         case .list, .summary, .sections: return 18
+        case .glyphs, .twoLine, .hero, .groupHead, .pills: return 20
         }
     }
 
@@ -321,6 +364,10 @@ enum SettingsLook: String {
             control.layer.cornerCurve = .continuous
         case .accent:
             control.backgroundColor = Theme.accent.withAlphaComponent(0.13)
+            control.layer.cornerRadius = radius
+            control.layer.cornerCurve = .continuous
+        case .glyphs, .twoLine, .hero, .groupHead, .pills:
+            control.backgroundColor = FormViewController.cellColor
             control.layer.cornerRadius = radius
             control.layer.cornerCurve = .continuous
         case .list, .summary, .sections:
@@ -358,7 +405,7 @@ enum SettingsLook: String {
             icon.tintColor = .secondaryLabel
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
-        case .list, .summary, .sections:
+        case .list, .summary, .sections, .glyphs, .twoLine, .hero, .groupHead, .pills:
             icon.tintColor = .secondaryLabel
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
@@ -497,7 +544,7 @@ final class SettingsRestView: UIView {
             return lines * gridHeight + (lines - 1) * 10 + tail
         case .accent:
             return CGFloat(items.count) * rowHeight + tail
-        case .list, .summary, .sections:
+        case .list, .summary, .sections, .glyphs, .twoLine, .hero, .groupHead, .pills:
             return 0
         case .dashboard:
             return height(items, width: width, look: .glass, chips: true)
@@ -1416,6 +1463,196 @@ final class SettingsSegments: UIView {
             control.topAnchor.constraint(equalTo: topAnchor, constant: 4),
             control.heightAnchor.constraint(equalToConstant: 36),
         ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// PTLab 2.75 (forms 1, 2, 4, 5): one group as a card of the form's colour.
+final class SettingsFormCard: UIView {
+    static func rowHeight(_ style: SettingsLook) -> CGFloat { style == .twoLine ? 60 : 50 }
+    static let headerHeight: CGFloat = 40
+
+    static func height(_ items: [SettingsTile], style: SettingsLook, header: Bool) -> CGFloat {
+        (header ? headerHeight : 0) + CGFloat(items.count) * rowHeight(style) + 12
+    }
+
+    init(_ items: [SettingsTile], style: SettingsLook, header: (String, String)?) {
+        super.init(frame: .zero)
+        let plate = UIView()
+        plate.backgroundColor = FormViewController.cellColor
+        plate.layer.cornerRadius = 20
+        plate.layer.cornerCurve = .continuous
+        plate.clipsToBounds = true
+        addSubview(plate)
+        plate.pin(to: self, insets: UIEdgeInsets(top: 0, left: 0, bottom: 12, right: 0))
+        var views: [UIView] = []
+        if let header {
+            let (symbol, title) = header
+            let sign = UIImageView(image: FormViewController.icon(symbol))
+            sign.contentMode = .scaleAspectFit
+            NSLayoutConstraint.activate([sign.widthAnchor.constraint(equalToConstant: 22), sign.heightAnchor.constraint(equalToConstant: 22)])
+            let label = UILabel(title, font: Theme.font(13, .medium), color: .secondaryLabel)
+            let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [sign, label, UIView()])
+            let box = UIView()
+            box.addSubview(line)
+            line.pin(to: box, insets: UIEdgeInsets(top: 10, left: 0, bottom: 0, right: 0))
+            box.heightAnchor.constraint(equalToConstant: Self.headerHeight).isActive = true
+            views.append(box)
+        }
+        for (index, item) in items.enumerated() {
+            views.append(Self.row(item, style: style, rule: index < items.count - 1, header: header != nil))
+        }
+        let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
+        plate.addSubview(stack)
+        stack.pin(to: plate, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14))
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func glyph(_ symbol: String, width: CGFloat) -> UIView {
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)))
+        icon.tintColor = .secondaryLabel
+        icon.contentMode = .center
+        icon.widthAnchor.constraint(equalToConstant: width).isActive = true
+        return icon
+    }
+
+    private static func chevron() -> UIView {
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        chevron.tintColor = .tertiaryLabel
+        chevron.setContentHuggingPriority(.required, for: .horizontal)
+        return chevron
+    }
+
+    /// The value in grey, a dot of the state before it where it has one.
+    private static func value(_ item: SettingsTile) -> UIView? {
+        let text = item.state.map { $0 ? L("вкл") : L("выкл") } ?? item.value
+        guard !text.isEmpty else { return nil }
+        let label = UILabel(text, font: Theme.font(14), color: .secondaryLabel)
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        guard let on = item.state else { return label }
+        let dot = UIView()
+        dot.backgroundColor = on ? .systemGreen : .tertiaryLabel
+        dot.layer.cornerRadius = 3.5
+        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 7), dot.heightAnchor.constraint(equalToConstant: 7)])
+        return UIStackView(.horizontal, spacing: 6, alignment: .center, [dot, label])
+    }
+
+    /// 5: «вкл» in green on a pale green, «выкл» in grey.
+    private static func pill(_ on: Bool) -> UIView {
+        let label = UILabel(on ? L("вкл") : L("выкл"), font: Theme.font(12.5, .medium), color: on ? .systemGreen : .secondaryLabel)
+        let box = UIView()
+        box.backgroundColor = on ? UIColor.systemGreen.withAlphaComponent(0.16) : UIColor.secondaryLabel.withAlphaComponent(0.14)
+        box.layer.cornerRadius = 11
+        box.addSubview(label)
+        label.pin(to: box, insets: UIEdgeInsets(top: 3, left: 10, bottom: 3, right: 10))
+        box.setContentHuggingPriority(.required, for: .horizontal)
+        box.setContentCompressionResistancePriority(.required, for: .horizontal)
+        return box
+    }
+
+    private static func row(_ item: SettingsTile, style: SettingsLook, rule: Bool, header: Bool) -> UIView {
+        let control = settingsControl(item.title, value: item.value.isEmpty ? nil : item.value, action: item.action)
+        let name = UILabel(item.title, font: Theme.font(17))
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        name.setContentHuggingPriority(.required, for: .horizontal)
+        var parts: [UIView] = []
+        var inset: CGFloat = 0
+        switch style {
+        case .twoLine:
+            parts.append(glyph(item.symbol, width: 24))
+            inset = 36
+            var lines: [UIView] = [name]
+            let note = item.state.map { on -> String in
+                item.symbol == "wifi" ? "Kill switch " + (on ? L("включён") : L("выключен")) : (on ? L("включена") : L("выключена"))
+            } ?? item.value
+            if !note.isEmpty {
+                let sub = UILabel(note, font: Theme.font(13), color: .secondaryLabel)
+                sub.lineBreakMode = .byTruncatingTail
+                lines.append(sub)
+            }
+            parts.append(UIStackView(.vertical, spacing: 2, alignment: .leading, lines))
+            parts.append(UIView())
+        case .pills where item.state != nil:
+            let square = UIImageView(image: FormViewController.icon(item.symbol))
+            square.setContentHuggingPriority(.required, for: .horizontal)
+            parts += [square, name, UIView(), pill(item.state ?? false)]
+            inset = 41
+        case .pills:
+            parts += [glyph(item.symbol, width: 29), name, UIView()]
+            if let value = value(item) { parts.append(value) }
+            parts.append(chevron())
+            inset = 41
+        case .groupHead:
+            parts += [name, UIView()]
+            if let value = value(item) { parts.append(value) }
+            parts.append(chevron())
+        case .hero:
+            parts += [glyph(item.symbol, width: 24), name, UIView(), chevron()]
+            inset = 36
+        default:
+            parts += [glyph(item.symbol, width: 24), name, UIView()]
+            if let value = value(item) { parts.append(value) }
+            parts.append(chevron())
+            inset = 36
+        }
+        let line = UIStackView(.horizontal, spacing: 12, alignment: .center, parts)
+        line.isUserInteractionEnabled = false
+        control.addSubview(line)
+        line.pin(to: control, insets: .zero)
+        control.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
+        if rule {
+            let hairline = DottedRule(dotted: false)
+            hairline.isUserInteractionEnabled = false
+            control.addSubview(hairline)
+            hairline.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                hairline.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: inset),
+                hairline.trailingAnchor.constraint(equalTo: control.trailingAnchor, constant: 14),
+                hairline.bottomAnchor.constraint(equalTo: control.bottomAnchor),
+                hairline.heightAnchor.constraint(equalToConstant: 1),
+            ])
+        }
+        return control
+    }
+}
+
+/// PTLab 2.75 (form 3): the summary card — the subscription, what is on, chips.
+final class SettingsFormHero: UIView {
+    static let height: CGFloat = 132
+
+    init(top: String, title: String, chips: [String], action: @escaping () -> Void) {
+        super.init(frame: .zero)
+        let control = settingsControl(title, value: top, action: action)
+        control.backgroundColor = FormViewController.cellColor
+        control.layer.cornerRadius = 24
+        control.layer.cornerCurve = .continuous
+        addSubview(control)
+        control.pin(to: self, insets: UIEdgeInsets(top: 0, left: 0, bottom: 12, right: 0))
+        let small = UILabel(top, font: Theme.font(13), color: .secondaryLabel)
+        let big = UILabel(title, font: Theme.font(18, .semibold))
+        big.adjustsFontSizeToFitWidth = true
+        big.minimumScaleFactor = 0.75
+        let pills = UIStackView(.horizontal, spacing: 6, alignment: .center, chips.filter { !$0.isEmpty }.map { text in
+            let label = UILabel(text, font: Theme.font(12.5), color: .label)
+            label.lineBreakMode = .byTruncatingTail
+            let box = UIView()
+            box.backgroundColor = UIColor.label.withAlphaComponent(0.07)
+            box.layer.cornerRadius = 12
+            box.addSubview(label)
+            label.pin(to: box, insets: UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10))
+            return box
+        } + [UIView()])
+        let stack = UIStackView(.vertical, spacing: 6, alignment: .fill, [small, big, pills])
+        stack.setCustomSpacing(12, after: big)
+        stack.isUserInteractionEnabled = false
+        control.addSubview(stack)
+        stack.pin(to: control, insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
     }
 
     @available(*, unavailable)
