@@ -348,6 +348,11 @@ final class LabHomeViewController: UIViewController {
         let tileLooks: [(SettingsLook, String, String)] = [
             (.glass, "1 · Стекло, как Главная", "Обои Главной; плитки и строки — прозрачные плашки с контуром"),
             (.outline, "4 · Контурный", "Почти белый фон; плитки только с контуром, значок в бледном кружке"),
+            // 2.73 (the owner: «more variants»).
+            (.solid, "5 · Сплошной", "Карточки цвета фона карточек, значок на квадрате акцента; остальное — мини-плитки по три"),
+            (.dashboard, "6 · Панель", "Сначала значение крупно, имя мелко сверху, точка состояния; остальное — таблетками"),
+            (.console, "7 · Консоль", "Моноширинный шрифт, тонкий контур, значения акцентом; остальное — строки «›»"),
+            (.accent, "8 · Акцентный", "Плитки подкрашены акцентом, значки акцентом; остальное — тихий список с линиями"),
         ]
         let tileActions = tileLooks.map { look, title, note in
             UIAction(title: title, subtitle: note, state: SettingsLook.current == look ? .on : .off) { [weak self] _ in

@@ -28,6 +28,21 @@ enum Theme {
         return light == dark ? light : UIColor { $0.userInterfaceStyle == .dark ? dark : light }
     }
 
+    /// 3.13 (the owner: with a white accent some icons were lost — white on white): what
+    /// is drawn on the accent — white, or nearly black on a light accent (white, lemon,
+    /// mint…), by the accent's own lightness in each theme.
+    static var onAccent: UIColor {
+        let accent = accent
+        return UIColor { traits in
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+            accent.resolvedColor(with: traits).getRed(&r, green: &g, blue: &b, alpha: &a)
+            func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+            // Where black on the accent reads better than white (contrast 1.05/0.05 vs …).
+            return luminance > 0.40 ? UIColor(white: 0.08, alpha: 1) : .white
+        }
+    }
+
     /// A colour of «Внешний вид» for both themes, or `fallback` where it has none.
     private static func themed(_ hex: (Bool) -> String?, _ fallback: UIColor) -> UIColor {
         let light = UIColor(hex: hex(false))

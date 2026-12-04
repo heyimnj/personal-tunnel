@@ -246,7 +246,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         var config = UIButton.Configuration.filled()
         config.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: size > 50 ? 22 : 18, weight: .bold))
         config.baseBackgroundColor = Theme.accent
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = Theme.onAccent
         config.cornerStyle = .capsule
         plusButton.configuration = config
         plusButton.accessibilityLabel = L("Добавить")
@@ -444,7 +444,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         var plusConfig = UIButton.Configuration.filled()
         plusConfig.image = UIImage(systemName: "plus", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .bold))
         plusConfig.baseBackgroundColor = Theme.accent
-        plusConfig.baseForegroundColor = .white
+        plusConfig.baseForegroundColor = Theme.onAccent
         plusConfig.cornerStyle = .capsule
         plusButton.configuration = plusConfig
         plusButton.accessibilityLabel = L("Добавить")

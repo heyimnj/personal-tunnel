@@ -59,6 +59,11 @@ final class MinimalSettingsViewController: FormViewController {
             wallpaper = nil
             tableView.backgroundView = nil
             tableView.backgroundColor = SettingsLook.outlinePage
+        case .solid, .dashboard, .console, .accent:
+            wallpaper?.removeFromSuperview()
+            wallpaper = nil
+            tableView.backgroundView = nil
+            tableView.backgroundColor = Theme.background
         }
     }
 
@@ -167,6 +172,18 @@ enum SettingsLook: String {
     case glass
     /// A near-white page; tiles only outlined, the sign in a pale circle of the accent.
     case outline
+    /// PTLab 2.73 (the owner: «more variants»): solid cards, each sign on a square of
+    /// the accent; the rest as small tiles three to a row, not a list.
+    case solid
+    /// The value first, large (the state at a glance), the name small over it, a dot
+    /// of the state; the rest as chips.
+    case dashboard
+    /// The app's monospaced side: no plates, a thin outline, names in capitals, values
+    /// in the accent as «kill switch: on»; the rest as «› …» lines.
+    case console
+    /// Each tile tinted with the accent, its sign in the accent; the rest a quiet list
+    /// with lines between, no plates.
+    case accent
 
     static let key = "pt.lab.tileStyle"
     /// The rest as chips in a few lines (mock-up 3), not a list.
@@ -186,6 +203,19 @@ enum SettingsLook: String {
         #else
         false
         #endif
+    }
+
+    /// The rest drawn this look's own way (not the list or the chips switch).
+    var restOwn: Bool { self == .solid || self == .dashboard || self == .console || self == .accent }
+
+    /// The tiles' corner.
+    var radius: CGFloat {
+        switch self {
+        case .glass: return 24
+        case .outline, .solid, .accent: return 18
+        case .dashboard: return 20
+        case .console: return 6
+        }
     }
 
     static let outlineEdge = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.14) : UIColor(red: 0.89, green: 0.9, blue: 0.92, alpha: 1) }
@@ -210,6 +240,23 @@ enum SettingsLook: String {
                     view.layer.borderColor = Self.outlineEdge.resolvedColor(with: view.traitCollection).cgColor
                 }
             }
+        case .solid, .dashboard:
+            control.backgroundColor = Theme.card
+            control.layer.cornerRadius = radius
+            control.layer.cornerCurve = .continuous
+        case .accent:
+            control.backgroundColor = Theme.accent.withAlphaComponent(0.13)
+            control.layer.cornerRadius = radius
+            control.layer.cornerCurve = .continuous
+        case .console:
+            control.layer.cornerRadius = radius
+            control.layer.borderWidth = 1
+            control.layer.borderColor = UIColor.label.withAlphaComponent(0.22).resolvedColor(with: control.traitCollection).cgColor
+            if #available(iOS 17.0, *) {
+                control.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: UIView, _: UITraitCollection) in
+                    view.layer.borderColor = UIColor.label.withAlphaComponent(0.22).resolvedColor(with: view.traitCollection).cgColor
+                }
+            }
         }
     }
 
@@ -232,8 +279,29 @@ enum SettingsLook: String {
             icon.pin(to: circle)
             NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 34), circle.heightAnchor.constraint(equalToConstant: 34)])
             return circle
+        case .solid:
+            // The form's square of the accent (its sign white or dark by the accent).
+            let square = UIImageView(image: FormViewController.icon(symbol))
+            square.setContentHuggingPriority(.required, for: .horizontal)
+            return square
+        case .dashboard:
+            icon.tintColor = .secondaryLabel
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            return icon
+        case .console:
+            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .regular))
+            icon.tintColor = Theme.accent
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            return icon
+        case .accent:
+            icon.tintColor = Theme.accent
+            icon.setContentHuggingPriority(.required, for: .horizontal)
+            return icon
         }
     }
+
+    /// `console`: «Kill switch включён» → «kill switch: включён».
+    static func consoleValue(_ value: String) -> String { value.lowercased() }
 }
 
 /// A tappable plate: haptic tap, the action.
@@ -289,19 +357,48 @@ final class SettingsTilesView: UIView {
 
     private static func tile(_ tile: SettingsTile, look: SettingsLook) -> UIView {
         let control = settingsControl(tile.title, value: tile.value, action: tile.action)
-        look.plate(on: control, radius: look == .glass ? 24 : 18)
+        look.plate(on: control, radius: look.radius)
         let icon = look.sign(tile.symbol, size: look == .glass ? 20 : 16)
         let title = UILabel(tile.title, font: Theme.font(15.5, .semibold))
         title.adjustsFontSizeToFitWidth = true
         title.minimumScaleFactor = 0.8
         let value = UILabel(tile.value, font: Theme.font(12.5), color: .secondaryLabel)
         value.lineBreakMode = .byTruncatingTail
-        let texts = UIStackView(.vertical, spacing: 2, alignment: .leading, [title, value])
+        var texts = UIStackView(.vertical, spacing: 2, alignment: .leading, [title, value])
+        switch look {
+        case .dashboard:
+            // The value first, large; the name small over it.
+            title.font = Theme.font(12.5, .medium)
+            title.textColor = .secondaryLabel
+            value.font = Theme.font(tile.wide ? 16 : 17, .semibold)
+            value.textColor = Theme.text
+            value.adjustsFontSizeToFitWidth = true
+            value.minimumScaleFactor = 0.7
+            texts = UIStackView(.vertical, spacing: 3, alignment: .leading, [title, value])
+        case .console:
+            title.text = tile.title.uppercased()
+            title.font = Theme.fixedMono(12.5, .semibold)
+            value.text = "> " + SettingsLook.consoleValue(tile.value)
+            value.font = Theme.fixedMono(11.5)
+            value.textColor = Theme.accent
+            value.adjustsFontSizeToFitWidth = true
+            value.minimumScaleFactor = 0.75
+        default:
+            break
+        }
         let content: UIStackView
         if tile.wide {
             let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
             chevron.tintColor = .tertiaryLabel
             content = UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, texts, UIView(), chevron])
+        } else if look == .dashboard, let on = Self.state(of: tile) {
+            // A dot of the state beside the sign: green on, grey off.
+            let dot = UIView()
+            dot.backgroundColor = on ? .systemGreen : .tertiaryLabel
+            dot.layer.cornerRadius = 4
+            NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8)])
+            let top = UIStackView(.horizontal, spacing: 0, alignment: .center, [icon, UIView(), dot])
+            content = UIStackView(.vertical, spacing: 0, alignment: .fill, [top, UIView(), texts])
         } else {
             content = UIStackView(.vertical, spacing: 0, alignment: .leading, [icon, UIView(), texts])
         }
@@ -312,17 +409,40 @@ final class SettingsTilesView: UIView {
     }
 }
 
+extension SettingsTilesView {
+    /// `dashboard`: whether a tile's thing is on (Kill switch, ads blocked), nil where it has no state.
+    fileprivate static func state(of tile: SettingsTile) -> Bool? {
+        switch tile.symbol {
+        case "wifi": return Prefs.killSwitch
+        case "shield.lefthalf.filled": return Prefs.adBlocking
+        default: return nil
+        }
+    }
+}
+
 /// PTLab 2.72: the rest of the settings — a list (capsules in the glass look, quiet rows
 /// with grey signs when outlined) or chips in a few lines (mock-up 3); the version under it.
 final class SettingsRestView: UIView {
     static let rowHeight: CGFloat = 48
     static let chipHeight: CGFloat = 38
+    static let gridHeight: CGFloat = 76
     private var chips: [TapControl] = []
     private let chipsMode: Bool
     private let footer: UILabel
 
     static func height(_ items: [SettingsTile], width: CGFloat, look: SettingsLook, chips: Bool) -> CGFloat {
         let tail: CGFloat = 34
+        switch look {
+        case .solid:
+            let lines = CGFloat((items.count + 2) / 3)
+            return lines * gridHeight + (lines - 1) * 10 + tail
+        case .console, .accent:
+            return CGFloat(items.count) * rowHeight + tail
+        case .dashboard:
+            return height(items, width: width, look: .glass, chips: true)
+        case .glass, .outline:
+            break
+        }
         if !chips {
             let header: CGFloat = look == .outline ? 28 : 0
             let gap: CGFloat = look == .glass ? 8 : 0
@@ -342,10 +462,19 @@ final class SettingsRestView: UIView {
     }
 
     init(_ items: [SettingsTile], look: SettingsLook, chips: Bool, version: String) {
+        let chips = look == .dashboard ? true : (look.restOwn ? false : chips)
         chipsMode = chips
-        footer = UILabel(version, font: Theme.font(12.5), color: .tertiaryLabel)
+        footer = UILabel(version, font: look == .console ? Theme.fixedMono(11.5) : Theme.font(12.5), color: .tertiaryLabel)
         var made: [TapControl] = []
         super.init(frame: .zero)
+        if look == .solid {
+            buildGrid(items)
+            return
+        }
+        if look == .console || look == .accent {
+            buildLines(items, look: look)
+            return
+        }
         if chips {
             for item in items {
                 let control = settingsControl(item.title, value: nil, action: item.action)
@@ -398,6 +527,92 @@ final class SettingsRestView: UIView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    /// `solid`: small tiles three to a row — the sign on its square over the name.
+    private func buildGrid(_ items: [SettingsTile]) {
+        var lines: [UIView] = []
+        var index = 0
+        while index < items.count {
+            let cells: [UIView] = (0 ..< 3).map { offset in
+                guard index + offset < items.count else { return UIView() }
+                let item = items[index + offset]
+                let control = settingsControl(item.title, value: nil, action: item.action)
+                SettingsLook.solid.plate(on: control, radius: 16)
+                let sign = UIImageView(image: FormViewController.icon(item.symbol))
+                let label = UILabel(item.title, font: Theme.font(12.5, .medium), lines: 2)
+                label.textAlignment = .center
+                label.adjustsFontSizeToFitWidth = true
+                label.minimumScaleFactor = 0.8
+                let column = UIStackView(.vertical, spacing: 6, alignment: .center, [sign, label])
+                column.isUserInteractionEnabled = false
+                control.addSubview(column)
+                column.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    column.centerYAnchor.constraint(equalTo: control.centerYAnchor),
+                    column.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 6),
+                    column.trailingAnchor.constraint(equalTo: control.trailingAnchor, constant: -6),
+                ])
+                return control
+            }
+            let line = UIStackView(.horizontal, spacing: 10, alignment: .fill, cells)
+            line.distribution = .fillEqually
+            line.heightAnchor.constraint(equalToConstant: Self.gridHeight).isActive = true
+            lines.append(line)
+            index += 3
+        }
+        footer.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        lines.append(footer)
+        let stack = UIStackView(.vertical, spacing: 10, alignment: .fill, lines)
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
+
+    /// `console`: «› Внешний вид» in the monospaced font, dotted lines between;
+    /// `accent`: the sign in the accent, a hairline between, no plates.
+    private func buildLines(_ items: [SettingsTile], look: SettingsLook) {
+        var rows: [UIView] = []
+        for (index, item) in items.enumerated() {
+            let control = settingsControl(item.title, value: nil, action: item.action)
+            let line: UIStackView
+            if look == .console {
+                let mark = UILabel("›", font: Theme.fixedMono(16, .semibold), color: Theme.accent)
+                let label = UILabel(item.title.lowercased(), font: Theme.fixedMono(15))
+                line = UIStackView(.horizontal, spacing: 10, alignment: .center, [mark, label, UIView()])
+            } else {
+                let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
+                icon.tintColor = Theme.accent
+                icon.contentMode = .center
+                icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
+                let label = UILabel(item.title, font: Theme.font(16))
+                let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
+                chevron.tintColor = .tertiaryLabel
+                line = UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, label, UIView(), chevron])
+            }
+            line.isUserInteractionEnabled = false
+            control.addSubview(line)
+            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 8))
+            control.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
+            if index < items.count - 1 {
+                let rule = DottedRule(dotted: look == .console)
+                rule.isUserInteractionEnabled = false
+                control.addSubview(rule)
+                rule.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: look == .console ? 4 : 40),
+                    rule.trailingAnchor.constraint(equalTo: control.trailingAnchor),
+                    rule.bottomAnchor.constraint(equalTo: control.bottomAnchor),
+                    rule.heightAnchor.constraint(equalToConstant: 1),
+                ])
+            }
+            rows.append(control)
+        }
+        footer.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        rows.append(footer)
+        let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, rows)
+        stack.setCustomSpacing(8, after: rows[rows.count - 2])
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -629,7 +844,7 @@ class ColorsViewController: FormViewController {
         var config = UIButton.Configuration.filled()
         config.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold))
         config.baseBackgroundColor = Theme.accent
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = Theme.onAccent
         config.cornerStyle = .capsule
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in self?.save() })
         button.accessibilityLabel = L("Сохранить")
@@ -812,7 +1027,7 @@ final class BackgroundViewController: FormViewController {
         var config = UIButton.Configuration.filled()
         config.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold))
         config.baseBackgroundColor = Theme.accent
-        config.baseForegroundColor = .white
+        config.baseForegroundColor = Theme.onAccent
         config.cornerStyle = .capsule
         let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
             self?.owner?.save()
@@ -973,5 +1188,32 @@ final class FontImporter: NSObject, UIDocumentPickerDelegate {
         Prefs.fontName = (CTFontDescriptorCopyAttribute(first, kCTFontDisplayNameAttribute) as? String) ?? url.deletingPathExtension().lastPathComponent
         Prefs.fontFile = name
         done?()
+    }
+}
+
+/// A line under a row of the settings' rest: dotted (`console`) or a hairline.
+private final class DottedRule: UIView {
+    private let line = CAShapeLayer()
+    private let dotted: Bool
+
+    init(dotted: Bool) {
+        self.dotted = dotted
+        super.init(frame: .zero)
+        line.fillColor = nil
+        line.lineWidth = dotted ? 1 : 1 / UIScreen.main.scale
+        if dotted { line.lineDashPattern = [2, 3] }
+        layer.addSublayer(line)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 0, y: bounds.maxY - line.lineWidth / 2))
+        path.addLine(to: CGPoint(x: bounds.maxX, y: bounds.maxY - line.lineWidth / 2))
+        line.path = path.cgPath
+        line.strokeColor = UIColor.separator.withAlphaComponent(dotted ? 0.9 : 1).resolvedColor(with: traitCollection).cgColor
     }
 }

@@ -159,7 +159,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         let busy = checking || measuring || leakChecking
         var filled = UIButton.Configuration.filled()
         filled.baseBackgroundColor = Theme.accent
-        filled.baseForegroundColor = .white
+        filled.baseForegroundColor = Theme.onAccent
         filled.cornerStyle = .capsule
         // 3.10 (the owner): while anything runs — from here or from a small button —
         // the big one calls it off, as the ping button does.
