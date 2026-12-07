@@ -2325,15 +2325,12 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         if let subscription = library.activeSubscription, let node = library.activeNode {
             testing = App.shared.latency.isTesting(subscription.id, node.id)
             let name = App.shared.store.label(of: node, in: subscription).text
-            var caption = Lf("%@ до «%@»", kind, name)
-            // 3.6.21 (the owner): the connection's last delay stays shown when a
-            // later test fails; the failure is said under it.
+            let caption = Lf("%@ до «%@»", kind, name)
+            // 3.13.1 (the owner: «the server does not answer, and analytics shows a delay,
+            // not the error»): a failed test is shown as it is, in red
+            // (3.6.21 kept the old delay on top and the failure in a second line the
+            // tile cut off).
             var entry = App.shared.latency.entry(subscription.id, node.id)
-            if case let .failed(reason)? = entry?.result, let since = App.shared.tunnel.connectedSince.value,
-               let last = App.shared.latency.lastDelay(subscription.id, node.id), last.date >= since {
-                entry = last
-                caption += "\n" + Lf("последняя проверка: %@", reason.title)
-            }
             // 3.6.24 (the owner: the tile filled late after a launch): no test yet since
             // the launch — the connection's last delay, kept across launches.
             if entry == nil, let since = App.shared.tunnel.connectedSince.value,

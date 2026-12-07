@@ -1,5 +1,6 @@
 import Foundation
 import TunnelCore
+import UIKit
 
 /// The user's subscriptions and servers. One file in the shared container,
 /// written off the main thread; views observe `library`.
@@ -9,21 +10,79 @@ final class LibraryStore {
     private let queue = DispatchQueue(label: "personaltunnel.library", qos: .utility)
     private var labelCache: [Int64: (stamp: Int, labels: [String: ServerLabels.Label])] = [:]
 
+    /// 3.13.1 (the owner: «subscriptions vanish»): the file is there but could not be
+    /// read — iOS started the app (prewarm, the system) while the phone was locked, and
+    /// the file was closed until it is unlocked (`completeUnlessOpen`, now after the first unlock). The library then
+    /// showed empty («0 серверов») until a relaunch, and any change in between wrote that
+    /// empty library over the real one. Now nothing is written until it is read; it is
+    /// read again as soon as the phone is unlocked or the app comes forward.
+    private(set) var unread = false
+
     init(paths: SharedPaths?) {
         self.paths = paths
         var loaded = Library()
+        var unread = false
         if let paths {
             try? paths.prepare()
-            if let data = try? Data(contentsOf: paths.library), let value = try? JSONDecoder().decode(Library.self, from: data) {
+            switch Self.read(paths) {
+            case let .loaded(value):
                 loaded = value
-            } else if !Prefs.migratedFrom1x, let snapshot = LegacyDatabase.read(paths: paths) {
-                loaded = LibraryStore.migrate(snapshot)
+            case .unreadable:
+                unread = true
+            case .missing:
+                if !Prefs.migratedFrom1x, let snapshot = LegacyDatabase.read(paths: paths) {
+                    loaded = LibraryStore.migrate(snapshot)
+                }
             }
         }
-        Prefs.migratedFrom1x = true
+        if !unread { Prefs.migratedFrom1x = true }
+        self.unread = unread
         library = Observable(loaded)
-        if paths != nil, !loaded.subscriptions.isEmpty { save() }
+        if paths != nil, !unread, !loaded.subscriptions.isEmpty { save() }
+        if unread {
+            for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.willEnterForegroundNotification, UIApplication.didBecomeActiveNotification] {
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.readAgain() }
+            }
+        }
     }
+
+    private enum ReadResult {
+        case loaded(Library)
+        case missing
+        /// There, but closed (the phone locked) or not readable now.
+        case unreadable
+    }
+
+    private static func read(_ paths: SharedPaths) -> ReadResult {
+        let files = FileManager.default
+        guard files.fileExists(atPath: paths.library.path) else { return .missing }
+        guard let data = try? Data(contentsOf: paths.library) else { return .unreadable }
+        guard let value = try? JSONDecoder().decode(Library.self, from: data) else {
+            // Read, but not a library (cut short): kept aside, not written over.
+            let aside = paths.library.deletingLastPathComponent().appendingPathComponent("library-unreadable.json")
+            try? files.removeItem(at: aside)
+            try? files.moveItem(at: paths.library, to: aside)
+            return .missing
+        }
+        return .loaded(value)
+    }
+
+    /// The library was not readable at launch: read now (once it is, the changes made in
+    /// the meantime — none are saved — give way to it). True when it is read.
+    @discardableResult
+    func readAgain() -> Bool {
+        guard unread, let paths else { return !unread }
+        guard case let .loaded(value) = Self.read(paths) else { return false }
+        unread = false
+        Prefs.migratedFrom1x = true
+        labelCache = [:]
+        library.value = value
+        onRead?()
+        return true
+    }
+
+    /// Called once a library unreadable at launch has been read.
+    var onRead: (() -> Void)?
 
     private static func migrate(_ snapshot: LegacyDatabase.Snapshot) -> Library {
         let prefs = snapshot.preferences
@@ -49,6 +108,7 @@ final class LibraryStore {
     // MARK: Mutations
 
     func update(_ change: (inout Library) -> Void) {
+        if unread { readAgain() }
         var copy = library.value
         change(&copy)
         guard copy != library.value else { return }
@@ -57,14 +117,17 @@ final class LibraryStore {
     }
 
     private func save() {
-        guard let paths else { return }
+        guard let paths, !unread else { return }
         let snapshot = library.value
         queue.async {
             guard let data = try? JSONEncoder().encode(snapshot) else { return }
             try? data.write(to: paths.library, options: .atomic)
-            // 3.3 (PT-15): only the app reads the library, and only while unlocked;
-            // the tunnel's own file (tunnel.json) stays readable after the first unlock (On Demand).
-            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: paths.library.path)
+            // 3.3 (PT-15) closed the library while the phone was locked
+            // (`completeUnlessOpen`). 3.13.1: as the tunnel's own file (tunnel.json, the
+            // same servers and keys) — open after the first unlock: the scheduled update
+            // runs in the background at night, and a launch by iOS on a locked phone
+            // showed no subscriptions.
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: paths.library.path)
         }
     }
 
@@ -86,7 +149,7 @@ final class LibraryStore {
         }
         try? files.removeItem(at: paths.container.appendingPathComponent("configuration.json"))
         if files.fileExists(atPath: paths.library.path) {
-            try? files.setAttributes([.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: paths.library.path)
+            try? files.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: paths.library.path)
         }
         if let walker = files.enumerator(at: paths.working, includingPropertiesForKeys: nil) {
             for case let url as URL in walker where url.lastPathComponent == "configuration.json" {
@@ -105,6 +168,7 @@ final class LibraryStore {
     /// the configurations, the core's copies of them, the logs and crash reports.
     /// `done` runs on the main queue once the files are gone.
     func eraseAll(_ done: @escaping () -> Void) {
+        unread = false
         labelCache = [:]
         library.value = Library()
         guard let paths else { DispatchQueue.main.async(execute: done); return }
@@ -145,6 +209,7 @@ final class LibraryStore {
     /// Writes the configuration the tunnel should run. Returns its text.
     @discardableResult
     func writeActiveConfig() throws -> String {
+        if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
         let current = library.value
         guard let subscription = current.activeSubscription else {
             throw ImportError(L("Сначала добавьте сервер или подписку."))

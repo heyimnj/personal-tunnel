@@ -15,6 +15,16 @@ public enum SubscriptionSchedule {
         return updatedAt < lastOccurrence(of: hour, before: now, calendar: calendar)
     }
 
+    /// 3.13.1: when a subscription updated at `updatedAt` is next due (now, if it
+    /// already is) — the time asked of iOS for the update in the background.
+    public static func nextDue(updatedAt: Date?, now: Date = Date(), hour: Int, calendar: Calendar = .current) -> Date {
+        if isDue(updatedAt: updatedAt, now: now, hour: hour, calendar: calendar) { return now }
+        guard let updatedAt else { return now }
+        guard (0 ... 23).contains(hour) else { return updatedAt.addingTimeInterval(interval) }
+        let last = lastOccurrence(of: hour, before: now, calendar: calendar)
+        return calendar.date(byAdding: .day, value: 1, to: last) ?? now.addingTimeInterval(interval)
+    }
+
     /// The latest moment at `hour`:00 that is not after `now`.
     public static func lastOccurrence(of hour: Int, before now: Date, calendar: Calendar = .current) -> Date {
         let today = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: now) ?? now

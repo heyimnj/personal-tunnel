@@ -78,10 +78,17 @@ final class App {
         Prefs.seedKillSwitch(hasLegacyData: paths.map { FileManager.default.fileExists(atPath: $0.legacyDatabase.path) || FileManager.default.fileExists(atPath: $0.library.path) } ?? false)
         if let paths { LibraryStore.protectStoredData(paths) }
         store = LibraryStore(paths: paths)
+        store.onRead = { [weak self] in
+            guard let self else { return }
+            self.core.note(L("Подписки прочитаны после разблокировки."), level: 4)
+            self.connectionOrderChanged()
+            if self.tunnel.loaded.value, !self.refreshDue() { self.autoPing() }
+        }
         #if LAB
         LabData.seedIfEmpty(store)
         #endif
         if let paths { CoreClient.setUp(paths: paths) }
+        if store.unread { core.note(L("Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки."), level: 3) }
         tunnel.state.observe(self) { [weak self] state in
             guard let self else { return }
             self.connectionOrderChanged()
@@ -143,6 +150,7 @@ final class App {
         // 3.2.9: no status stream from the extension while nobody looks at it.
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.core.setInBackground(true)
+            BackgroundRefresh.schedule()
         }
         startAutoRefreshClock()
         tunnel.lastError.observe(self, fireNow: false) { [weak self] message in
@@ -204,7 +212,7 @@ final class App {
     /// every return any more).
     private func returnedToApp() {
         guard tunnel.loaded.value else { return }
-        refreshDue()
+        if !refreshDue() { refreshInfoIfOld() }
     }
 
     /// Subscriptions due by «Время обновления» (`SubscriptionSchedule`): at launch,
@@ -229,7 +237,77 @@ final class App {
 
     private var refreshDueWhenSettled = false
 
-    private func refreshStale() { refreshDue() }
+    /// 3.13.1: woken in the background (`BackgroundRefresh`): the subscriptions that are
+    /// due are fetched; `done` once they have finished (or 25 s on), true when all did.
+    func refreshInBackground(_ done: @escaping (Bool) -> Void) {
+        if store.unread { store.readAgain() }
+        guard Prefs.autoUpdateSubscriptions, !store.unread else { done(false); return }
+        let hour = Prefs.subscriptionUpdateHour
+        let due = library.subscriptions.filter { $0.isRemote && SubscriptionSchedule.isDue(updatedAt: $0.updatedAt, hour: hour) }
+        guard !due.isEmpty else { done(true); return }
+        core.note(Lf("Обновление подписок по расписанию в фоне: %@", "\(due.count)"), level: 4)
+        autoRefreshedAt = Date()
+        for subscription in due { refresh(subscription.id, automatic: true) }
+        let ids = Set(due.map(\.id))
+        let started = Date()
+        func check() {
+            if refreshing.value.isDisjoint(with: ids) {
+                let updated = due.allSatisfy { (library.subscription($0.id)?.updatedAt ?? .distantPast) > started }
+                done(updated)
+            } else if Date().timeIntervalSince(started) > 25 {
+                done(false)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: check)
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: check)
+    }
+
+    private func refreshStale() {
+        if !refreshDue() { refreshInfoIfOld() }
+    }
+
+    // MARK: 3.13.1 — the subscription's numbers (traffic used, days left)
+
+    /// The owner: «the data used and the time left are not updated and drift far from
+    /// the truth» — they came only with a whole update (once a day). Now, on return to
+    /// the app and every half hour while it is open, a subscription whose numbers are
+    /// older than this asks its panel again for them alone: the servers stay, nothing
+    /// is pinged.
+    static let infoAge: TimeInterval = 30 * 60
+    private var infoCheckedAt: [Int64: Date] = [:]
+    private var infoRefreshing: Set<Int64> = []
+
+    private func refreshInfoIfOld() {
+        guard !tunnel.state.value.isBusy else { return }
+        let now = Date()
+        for subscription in library.subscriptions where subscription.isRemote {
+            let last = max(infoCheckedAt[subscription.id] ?? .distantPast, subscription.updatedAt ?? .distantPast)
+            guard now.timeIntervalSince(last) >= Self.infoAge else { continue }
+            refreshInfo(subscription.id)
+        }
+    }
+
+    private func refreshInfo(_ id: Int64) {
+        guard let subscription = library.subscription(id), let url = subscription.url,
+              !refreshing.value.contains(id), !infoRefreshing.contains(id) else { return }
+        infoRefreshing.insert(id)
+        infoCheckedAt[id] = Date()
+        Task { @MainActor in
+            defer { self.infoRefreshing.remove(id) }
+            do {
+                let device = try subscription.sendsDeviceIdentity ? SubscriptionService.device(hwid: subscription.hwid(device: DeviceIdentity.current())) : nil
+                let fetched = try await SubscriptionService.fetch(url: url, device: device)
+                self.store.update { library in
+                    guard var current = library.subscription(id) else { return }
+                    current.info = fetched.info.keepingUsage(of: current.info)
+                    library.replace(current)
+                }
+            } catch {
+                self.core.note(Lf("«%@»: данные подписки (трафик, срок) не обновились: %@", subscription.name, error.localizedDescription), level: 4)
+            }
+        }
+    }
 
     private func startAutoRefreshClock() {
         autoRefreshTimer?.invalidate()
@@ -488,7 +566,7 @@ final class App {
                 self.store.update { library in
                     guard var current = library.subscription(id) else { return }
                     current.nodes = fetched.nodes
-                    current.info = fetched.info
+                    current.info = fetched.info.keepingUsage(of: current.info)
                     current.updatedAt = Date()
                     current.warnings = fetched.summary.map { [$0] } ?? []
                     library.replace(current)
@@ -679,6 +757,9 @@ final class App {
     /// «Автопинг»: every subscription when the app opens (at most every 3 minutes),
     /// one subscription after its update. A test already running is left alone.
     func autoPing(_ only: Subscription? = nil) {
+        // 3.13.1: not while the app runs unseen (a background update): every test is
+        // a connection, and the extension carries it with the VPN on.
+        guard UIApplication.shared.applicationState != .background else { return }
         guard Prefs.autoPing, tunnel.loaded.value, !tunnel.state.value.isBusy, tunnel.state.value != .connecting,
               !latency.progress.value.running else { return }
         if only == nil {

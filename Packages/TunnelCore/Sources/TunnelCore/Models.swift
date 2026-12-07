@@ -137,6 +137,20 @@ public struct SubscriptionInfo: Codable, Hashable, Sendable {
 
     /// A subscription with a traffic cap. Zero or absent totals mean unlimited.
     public var isLimited: Bool { (totalBytes ?? 0) > 0 }
+
+    /// The panel said nothing of the traffic and the date this time (another client
+    /// name answered, without the header): the last known numbers stay, not blanks.
+    public var hasUsage: Bool { uploadBytes != nil || downloadBytes != nil || totalBytes != nil || expiresAt != nil }
+
+    public func keepingUsage(of previous: SubscriptionInfo) -> SubscriptionInfo {
+        guard !hasUsage else { return self }
+        var merged = self
+        merged.uploadBytes = previous.uploadBytes
+        merged.downloadBytes = previous.downloadBytes
+        merged.totalBytes = previous.totalBytes
+        merged.expiresAt = previous.expiresAt
+        return merged
+    }
 }
 
 public struct Subscription: Codable, Hashable, Identifiable, Sendable {

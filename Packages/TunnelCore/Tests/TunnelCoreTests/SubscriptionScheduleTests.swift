@@ -33,4 +33,15 @@ final class SubscriptionScheduleTests: XCTestCase {
         // Not opened for days: due.
         XCTAssertTrue(SubscriptionSchedule.isDue(updatedAt: date(10, 9), now: date(17, 3), hour: 7, calendar: calendar))
     }
+
+    func testNextDue() {
+        // At 2:00, updated at 6:30 today: next due tomorrow at 2:00.
+        XCTAssertEqual(SubscriptionSchedule.nextDue(updatedAt: date(17, 6, 30), now: date(17, 9), hour: 2, calendar: calendar), date(18, 2))
+        // Updated yesterday at 3:00, now 1:30: due today at 2:00.
+        XCTAssertEqual(SubscriptionSchedule.nextDue(updatedAt: date(16, 3), now: date(17, 1, 30), hour: 2, calendar: calendar), date(17, 2))
+        // Already due: now.
+        XCTAssertEqual(SubscriptionSchedule.nextDue(updatedAt: date(16, 1), now: date(17, 3), hour: 2, calendar: calendar), date(17, 3))
+        // Every 24 hours: a day after the update.
+        XCTAssertEqual(SubscriptionSchedule.nextDue(updatedAt: date(17, 1), now: date(17, 9), hour: SubscriptionSchedule.everyDay, calendar: calendar), date(18, 1))
+    }
 }

@@ -1002,3 +1002,9 @@
 "Kill switch и блокировка рекламы выключены" = "Kill switch and ad blocking are off";
 "Kill switch включён" = "Kill switch is on";
 "Блокировка рекламы включена" = "Ad blocking is on";
+"Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова." = "Subscriptions are not read yet: unlock the phone and try again.";
+"Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки." = "Subscriptions could not be read at launch (the phone was locked): they will be read once it is unlocked.";
+"Подписки прочитаны после разблокировки." = "Subscriptions read after unlocking.";
+"«%@»: данные подписки (трафик, срок) не обновились: %@" = "“%@”: the subscription's numbers (traffic, expiry) were not updated: %@";
+"Фоновое обновление подписок не запланировано: %@" = "Background subscription update not scheduled: %@";
+"Обновление подписок по расписанию в фоне: %@" = "Scheduled subscription update in the background: %@";
