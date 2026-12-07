@@ -57,6 +57,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var carry = TrafficCarry(started: 0)
     /// 3.12.1: where the last `[cpu]` line left off — time, processor seconds, traffic.
     private var usageMark: (date: Date, cpu: Double, down: Int64, up: Int64)?
+    /// 3.13.1 (battery): the last ten minutes of samples (every two minutes), for `idleBurn`.
+    private var recentUsage: [(date: Date, cpu: Double, bytes: Int64)] = []
+    private var burnRestartedAt: Date?
 
     // MARK: Lifecycle
 
@@ -506,10 +509,45 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             usageMark = (now, cpu, down, up)
             return
         }
+        recentUsage.append((now, cpu, down + up))
+        recentUsage.removeAll { now.timeIntervalSince($0.date) > 11 * 60 }
+        idleBurn(now: now)
         let minutes = now.timeIntervalSince(mark.date) / 60
         guard minutes >= 59 else { return }
         event(UsageSpan(minutes: minutes, cpuSeconds: max(cpu - mark.cpu, 0), down: down - mark.down, up: up - mark.up).line)
+        #if TUNNEL_XRAY
+        event("[go] " + PtbridgeRuntimeStats())
+        #endif
         usageMark = (now, cpu, down, up)
+    }
+
+    /// 3.13.1 (the owner's log: about 1100 s of processor an hour all night with almost
+    /// no traffic, the memory at its ceiling — Go collecting without a pause): when
+    /// the last ten minutes took more than a fifth of the processor (120 s) while
+    /// under 2 MB went through, the core is started again in place (the VPN stays up,
+    /// nothing is going through anyway), at most once an hour; the log says so.
+    private func idleBurn(now: Date) {
+        guard let first = recentUsage.first, let last = recentUsage.last else { return }
+        let span = last.date.timeIntervalSince(first.date)
+        guard span >= 8 * 60 else { return }
+        let cpu = last.cpu - first.cpu
+        let bytes = last.bytes - first.bytes
+        guard cpu > 120 * span / 600, bytes < 2_000_000 else { return }
+        if let restarted = burnRestartedAt, now.timeIntervalSince(restarted) < 3600 { return }
+        burnRestartedAt = now
+        var line = CoreText.f("[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново",
+                              String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
+        #if TUNNEL_XRAY
+        line += " (" + PtbridgeRuntimeStats() + ")"
+        #endif
+        event(line)
+        log(line, level: .warn)
+        do {
+            try reload()
+        } catch {
+            log(CoreText.f("перезапуск ядра: %@", error.localizedDescription), level: .warn)
+        }
+        recentUsage.removeAll()
     }
 
     /// `phys_footprint` is what the system holds against the extension's limit.

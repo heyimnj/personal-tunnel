@@ -110,3 +110,12 @@ func TestSetGCPercent(t *testing.T) {
 	}
 	FreeMemory()
 }
+
+func TestRuntimeStats(t *testing.T) {
+	text := RuntimeStats()
+	for _, part := range []string{"gc=", "heap=", "sys=", "limit=", "gccpu=", "goroutines="} {
+		if !strings.Contains(text, part) {
+			t.Fatalf("%q has no %q", text, part)
+		}
+	}
+}
