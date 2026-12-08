@@ -29,7 +29,8 @@ final class ConnectDecor: UIView {
     /// PTLab 2.75 (the owner: green water may not go with a red or dark red background):
     /// the water's colour. Red whenever the server does not answer.
     enum Water: String, CaseIterable {
-        /// The accent while connecting, flowing into green once up.
+        /// The accent while connecting and going down, flowing into green once up
+        /// (the owner's choice, 08.12).
         case accentThenGreen
         /// The accent all the time.
         case accent
@@ -47,7 +48,8 @@ final class ConnectDecor: UIView {
         #if LAB
         Water(rawValue: UserDefaults.standard.string(forKey: waterKey) ?? "") ?? .accentThenGreen
         #else
-        .green
+        // 3.13.1 (the owner chose 1 of PTLab 2.75's colours).
+        .accentThenGreen
         #endif
     }
 
@@ -58,7 +60,9 @@ final class ConnectDecor: UIView {
         case .green: return .systemGreen
         case .grey: return .systemGray
         case .accent: return Theme.accent
-        case .accentThenGreen: return state == .connecting ? Theme.accent : .systemGreen
+        // 3.13.1 (the owner chose 1): the accent while connecting and while going down
+        // (the water drains in the accent), green only once up.
+        case .accentThenGreen: return state == .on ? .systemGreen : Theme.accent
         case .muted:
             return UIColor { traits in
                 var g = (r: CGFloat(0), g: CGFloat(0), b: CGFloat(0), a: CGFloat(0))
