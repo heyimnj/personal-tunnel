@@ -36,11 +36,15 @@ enum Theme {
         return UIColor { traits in isLight(accent.resolvedColor(with: traits)) ? UIColor(white: 0.08, alpha: 1) : .white }
     }
 
-    /// 3.13.1 (the owner: a white accent on a white background — the servers' count, the
+    /// PTLab 2.77 (the owner: a white accent on a white background — the servers' count, the
     /// ping button's label and the tab bar's signs were white on white): the accent where
     /// it is drawn as text, a sign or an outline on the background — the accent itself, or
     /// the text colour when the two barely differ (contrast under 1.8 : 1) in that theme.
     static var accentInk: UIColor {
+        // PTLab 2.77 (the owner: visual changes go to PTLab first): the app keeps the accent.
+        #if !LAB
+        return accent
+        #else
         let accent = accent
         let background = background
         let text = text
@@ -48,6 +52,7 @@ enum Theme {
             let colour = accent.resolvedColor(with: traits)
             return contrast(colour, background.resolvedColor(with: traits)) < 1.8 ? text.resolvedColor(with: traits) : colour
         }
+        #endif
     }
 
     /// WCAG contrast ratio of two colours (1…21).
