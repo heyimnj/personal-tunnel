@@ -37,7 +37,7 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
-        view.tintColor = Theme.accent
+        view.tintColor = Theme.accentInk
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
 
@@ -460,7 +460,7 @@ private final class GroupHeader: UICollectionReusableView {
         let apply = {
             self.chevron.transform = open ? CGAffineTransform(rotationAngle: .pi - 0.0001) : .identity
             self.countPill.backgroundColor = open ? Theme.accent.withAlphaComponent(0.14) : UIColor.label.withAlphaComponent(0.06)
-            self.count.textColor = open ? Theme.accent : .secondaryLabel
+            self.count.textColor = open ? Theme.accentInk : .secondaryLabel
         }
         if animated, !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.beginFromCurrentState], animations: apply)
@@ -581,7 +581,7 @@ private final class OrderCell: UICollectionViewCell {
     func setPinned(_ pinned: Bool, action: @escaping () -> Void) {
         onPin = action
         pin.setImage(UIImage(systemName: pinned ? "pin.fill" : "pin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
-        pin.tintColor = pinned ? Theme.accent : .tertiaryLabel
+        pin.tintColor = pinned ? Theme.accentInk : .tertiaryLabel
         pinBack.backgroundColor = pinned ? Theme.accent.withAlphaComponent(0.14) : .clear
         pin.accessibilityLabel = pinned ? L("Открепить") : L("Закрепить")
         accessibilityTraits = pinned ? [.selected] : []

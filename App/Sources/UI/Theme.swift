@@ -36,6 +36,33 @@ enum Theme {
         return UIColor { traits in isLight(accent.resolvedColor(with: traits)) ? UIColor(white: 0.08, alpha: 1) : .white }
     }
 
+    /// 3.13.1 (the owner: a white accent on a white background — the servers' count, the
+    /// ping button's label and the tab bar's signs were white on white): the accent where
+    /// it is drawn as text, a sign or an outline on the background — the accent itself, or
+    /// the text colour when the two barely differ (contrast under 1.8 : 1) in that theme.
+    static var accentInk: UIColor {
+        let accent = accent
+        let background = background
+        let text = text
+        return UIColor { traits in
+            let colour = accent.resolvedColor(with: traits)
+            return contrast(colour, background.resolvedColor(with: traits)) < 1.8 ? text.resolvedColor(with: traits) : colour
+        }
+    }
+
+    /// WCAG contrast ratio of two colours (1…21).
+    static func contrast(_ first: UIColor, _ second: UIColor) -> CGFloat {
+        let a = luminance(first), b = luminance(second)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    static func luminance(_ colour: UIColor) -> CGFloat {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        func linear(_ c: CGFloat) -> CGFloat { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(max(0, min(1, r))) + 0.7152 * linear(max(0, min(1, g))) + 0.0722 * linear(max(0, min(1, b)))
+    }
+
     /// Whether dark reads better than white on this colour (relative luminance over 0.40).
     static func isLight(_ colour: UIColor) -> Bool {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0

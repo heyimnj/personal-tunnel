@@ -388,7 +388,7 @@ enum SettingsLook: String {
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
         case .outline:
-            icon.tintColor = Theme.accent
+            icon.tintColor = Theme.accentInk
             let circle = UIView()
             circle.backgroundColor = Theme.accent.withAlphaComponent(0.1)
             circle.layer.cornerRadius = 17
@@ -410,7 +410,7 @@ enum SettingsLook: String {
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
         case .accent:
-            icon.tintColor = Theme.accent
+            icon.tintColor = Theme.accentInk
             icon.setContentHuggingPriority(.required, for: .horizontal)
             return icon
         }
@@ -588,7 +588,7 @@ final class SettingsRestView: UIView {
                 let control = settingsControl(item.title, value: nil, action: item.action)
                 look.plate(on: control, radius: Self.chipHeight / 2)
                 let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
-                icon.tintColor = look == .glass ? .label : Theme.accent
+                icon.tintColor = look == .glass ? .label : Theme.accentInk
                 let label = UILabel(item.title, font: Theme.font(14))
                 let line = UIStackView(.horizontal, spacing: 7, alignment: .center, [icon, label])
                 line.isUserInteractionEnabled = false
@@ -683,7 +683,7 @@ final class SettingsRestView: UIView {
             let line: UIStackView
             do {
                 let icon = UIImageView(image: UIImage(systemName: item.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
-                icon.tintColor = Theme.accent
+                icon.tintColor = Theme.accentInk
                 icon.contentMode = .center
                 icon.widthAnchor.constraint(equalToConstant: 24).isActive = true
                 let label = UILabel(item.title, font: Theme.font(16))

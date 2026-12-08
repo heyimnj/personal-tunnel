@@ -185,7 +185,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemGroupedBackground
-        view.tintColor = Theme.accent
+        view.tintColor = Theme.accentInk
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
         Haptics.prepare()
@@ -702,11 +702,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func show(_ progress: LatencyProgress) {
         guard !selecting else { return }
         if progress.running {
-            pingButton.show(symbol: "stop.fill", title: L("Стоп"), tint: Theme.accent, detail: "\(progress.done)/\(progress.total)",
+            pingButton.show(symbol: "stop.fill", title: L("Стоп"), tint: Theme.accentInk, detail: "\(progress.done)/\(progress.total)",
                             progress: progress.total > 0 ? Double(progress.done) / Double(progress.total) : 0)
             pingButton.accessibilityLabel = L("Остановить проверку")
         } else {
-            pingButton.show(symbol: "waveform.path.ecg", title: L("Пинг"), tint: Theme.accent, detail: nil, progress: nil)
+            pingButton.show(symbol: "waveform.path.ecg", title: L("Пинг"), tint: Theme.accentInk, detail: nil, progress: nil)
             pingButton.accessibilityLabel = L("Проверить пинг")
         }
         subtitle.text = listSummary
@@ -716,7 +716,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             break
         case .bottom:
             pingItem.show(symbol: progress.running ? "stop.fill" : "waveform.path.ecg",
-                          title: progress.running ? "\(progress.done)/\(progress.total)" : L("Пинг"), tint: Theme.accent)
+                          title: progress.running ? "\(progress.done)/\(progress.total)" : L("Пинг"), tint: Theme.accentInk)
             pingItem.accessibilityLabel = progress.running ? L("Остановить проверку") : L("Проверить пинг")
             if progress.running {
                 fillBar(CGFloat(fraction))
@@ -825,7 +825,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             self?.search.resignFirstResponder()
         })
         hide.accessibilityLabel = L("Скрыть клавиатуру")
-        hide.tintColor = Theme.accent
+        hide.tintColor = Theme.accentInk
         accessory.items = [UIBarButtonItem(systemItem: .flexibleSpace), hide]
         accessory.sizeToFit()
         search.inputAccessoryView = accessory
@@ -1731,11 +1731,11 @@ final class PingDial: UIControl {
         backgroundColor = Theme.accent.withAlphaComponent(0.12)
         layer.cornerRadius = Self.side / 2
         icon.contentMode = .center
-        icon.tintColor = Theme.accent
+        icon.tintColor = Theme.accentInk
         icon.isUserInteractionEnabled = false
         addSubview(icon)
         ring.fillColor = nil
-        ring.strokeColor = Theme.accent.cgColor
+        ring.strokeColor = Theme.accentInk.cgColor
         ring.lineWidth = 2
         ring.lineCap = .round
         ring.strokeEnd = 0

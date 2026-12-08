@@ -1371,9 +1371,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         title.textAlignment = .center
         let more = UIButton(type: .system)
         more.setImage(UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .bold)), for: .normal)
-        more.tintColor = Theme.accent
+        more.tintColor = Theme.accentInk
         // 3.9 (the owner: «…» stayed red after the accent changed).
-        Prefs.appearanceChanged.observe(more) { [weak more] in more?.tintColor = Theme.accent }
+        Prefs.appearanceChanged.observe(more) { [weak more] in more?.tintColor = Theme.accentInk }
         more.showsMenuAsPrimaryAction = true
         more.menu = UIMenu(children: [UIAction(title: L("Сбросить статистику")) { _ in App.shared.core.resetStatistics() }])
         let moreGlass = GlassView()
@@ -2907,7 +2907,7 @@ private final class SiteTrafficCell: UITableViewCell {
         dot.backgroundColor = color
         name.showText(site)
         route.showText(via)
-        route.textColor = direct ? .secondaryLabel : Theme.accent
+        route.textColor = direct ? .secondaryLabel : Theme.accentInk
         bytes.showText(Format.bytes(value))
         share.showText(part >= 0.01 ? "\(Int((part * 100).rounded())) %" : "< 1 %")
         bar.progressTintColor = color

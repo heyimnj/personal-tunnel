@@ -54,9 +54,9 @@ final class ModernDiagnosticsViewController: UIViewController {
         super.traitCollectionDidChange(previous)
         // Layer colours are fixed values: the frames follow the theme here.
         copyButton?.layer.borderColor = UIColor.label.resolvedColor(with: traitCollection).cgColor
-        checkButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
-        speedButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
-        leakButton.layer.borderColor = Theme.accent.resolvedColor(with: traitCollection).cgColor
+        checkButton.layer.borderColor = Theme.accentInk.resolvedColor(with: traitCollection).cgColor
+        speedButton.layer.borderColor = Theme.accentInk.resolvedColor(with: traitCollection).cgColor
+        leakButton.layer.borderColor = Theme.accentInk.resolvedColor(with: traitCollection).cgColor
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -175,7 +175,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             var label = AttributedString(text)
             label.font = Theme.font(.footnote, .semibold)
             plain.attributedTitle = label
-            plain.baseForegroundColor = Theme.accent
+            plain.baseForegroundColor = Theme.accentInk
             button.configuration = plain
             button.isEnabled = !busy
         }

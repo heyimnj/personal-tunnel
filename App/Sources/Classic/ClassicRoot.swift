@@ -88,7 +88,7 @@ final class ClassicRootViewController: UIViewController {
         for (offset, tab) in tabs.enumerated() {
             let active = offset == next
             tab.control.backgroundColor = active ? Theme.accent.withAlphaComponent(0.14) : .clear
-            tab.number.textColor = active ? Theme.accent : .secondaryLabel
+            tab.number.textColor = active ? Theme.accentInk : .secondaryLabel
             tab.title.font = Theme.fixed(11, active ? .semibold : .regular)
         }
     }
@@ -304,12 +304,12 @@ final class ClassicHomeViewController: UIViewController {
         }
         folderConfig.titleLineBreakMode = .byTruncatingTail
         folder.configuration = folderConfig
-        folder.tintColor = Theme.accent
+        folder.tintColor = Theme.accentInk
         folder.contentHorizontalAlignment = .leading
         folder.addAction(UIAction { [weak self] _ in self?.present(ClassicSubscriptionsSheet.wrapped(), animated: true) }, for: .touchUpInside)
         let refresh = UIButton(type: .system)
         refresh.setImage(UIImage(systemName: "arrow.clockwise", withConfiguration: UIImage.SymbolConfiguration(textStyle: .body)), for: .normal)
-        refresh.tintColor = Theme.accent
+        refresh.tintColor = Theme.accentInk
         refresh.isEnabled = !app.latency.progress.value.running
         refresh.accessibilityLabel = L("Обновить пинг")
         refresh.addAction(UIAction { _ in if let subscription = App.shared.library.activeSubscription { App.shared.ping([subscription]) } }, for: .touchUpInside)
@@ -317,7 +317,7 @@ final class ClassicHomeViewController: UIViewController {
         let check = UIButton(type: .system)
         check.setTitle(L("Проверка соединения и журнал"), for: .normal)
         check.titleLabel?.font = Theme.font(.body)
-        check.tintColor = Theme.accent
+        check.tintColor = Theme.accentInk
         check.contentHorizontalAlignment = .leading
         check.addAction(UIAction { [weak self] _ in
             let root = DiagnosticsViewController()
@@ -414,7 +414,7 @@ private final class ClassicModeCard: UIView {
             Classic.text(title, 15, .semibold, .white), Classic.text(subtitle, 9, .medium, UIColor.white.withAlphaComponent(0.45), tracking: 0.5),
         ])
         let right = UIStackView(.vertical, spacing: 2, alignment: .trailing, [
-            Classic.text(ping, 13, .semibold, Theme.accent), Classic.text("BEST", 9, .semibold, .white, tracking: 0.6),
+            Classic.text(ping, 13, .semibold, Theme.accentInk), Classic.text("BEST", 9, .semibold, .white, tracking: 0.6),
         ])
         right.setContentHuggingPriority(.required, for: .horizontal)
         right.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -438,7 +438,7 @@ private final class ClassicLocationRow: TapControl {
         name.lineBreakMode = .byTruncatingTail
         let texts = UIStackView(.vertical, spacing: 2, alignment: .leading, [name, Classic.text(meta, 9, .medium, .secondaryLabel, tracking: 0.3)])
         if !limited {
-            let note = Classic.text(L("ЛИМИТ НЕ УКАЗАН"), 10, .medium, Theme.accent)
+            let note = Classic.text(L("ЛИМИТ НЕ УКАЗАН"), 10, .medium, Theme.accentInk)
             texts.addArrangedSubview(note)
             texts.setCustomSpacing(6, after: texts.arrangedSubviews[1])
         }
@@ -497,7 +497,7 @@ final class ClassicSubscriptionsSheet: ClassicPage {
         content.spacing = 0
         let close = ClassicRow({ () -> UIView in
             let icon = UIImageView(image: UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-            icon.tintColor = Theme.accent
+            icon.tintColor = Theme.accentInk
             icon.contentMode = .center
             return icon
         }()) { [weak self] in self?.dismiss(animated: true) }
@@ -513,7 +513,7 @@ final class ClassicSubscriptionsSheet: ClassicPage {
         title.minimumScaleFactor = 0.8
         content.addArrangedSubview(UIStackView(.horizontal, spacing: 12, alignment: .bottom, [
             UIStackView(.vertical, spacing: 5, alignment: .leading, [
-                UIStackView(.horizontal, spacing: 7, alignment: .center, [Classic.micro("01", Theme.accent), dash, Classic.micro(L("ПОДКЛЮЧЕНИЕ / ПОДПИСКИ"))]),
+                UIStackView(.horizontal, spacing: 7, alignment: .center, [Classic.micro("01", Theme.accentInk), dash, Classic.micro(L("ПОДКЛЮЧЕНИЕ / ПОДПИСКИ"))]),
                 title, Classic.text(L("Сохранённые профили на этом устройстве"), 11, .medium, .secondaryLabel),
             ]), UIView(), close,
         ]))
@@ -521,7 +521,7 @@ final class ClassicSubscriptionsSheet: ClassicPage {
         content.addArrangedSubview(Classic.rule())
         let visible = library.subscriptions.filter { !$0.nodes.isEmpty }
         let count = UIStackView(.horizontal, spacing: 8, alignment: .center, [
-            Classic.micro(L("ДОБАВЛЕННЫЕ ПОДПИСКИ"), Theme.text), UIView(), Classic.micro(String(format: "%02d", visible.count), Theme.accent),
+            Classic.micro(L("ДОБАВЛЕННЫЕ ПОДПИСКИ"), Theme.text), UIView(), Classic.micro(String(format: "%02d", visible.count), Theme.accentInk),
         ])
         count.heightAnchor.constraint(equalToConstant: 36).isActive = true
         content.setCustomSpacing(18, after: content.arrangedSubviews[1])
@@ -535,7 +535,7 @@ final class ClassicSubscriptionsSheet: ClassicPage {
         let dark = traitCollection.userInterfaceStyle == .dark
         for subscription in visible {
             let isActive = subscription.id == active
-            let tile = Classic.mono("URL", 10, isActive ? Theme.accent : Theme.text, weight: .bold)
+            let tile = Classic.mono("URL", 10, isActive ? Theme.accentInk : Theme.text, weight: .bold)
             tile.textAlignment = .center
             tile.backgroundColor = dark ? .tertiarySystemBackground : (isActive ? Theme.text : UIColor.white.withAlphaComponent(0.72))
             tile.translatesAutoresizingMaskIntoConstraints = false
@@ -545,9 +545,9 @@ final class ClassicSubscriptionsSheet: ClassicPage {
             let name = Classic.text(subscription.name, 13, .semibold)
             name.lineBreakMode = .byTruncatingTail
             var titleViews: [UIView] = [name]
-            if isActive { titleViews.append(Classic.micro(L("АКТИВНА"), Theme.accent)) }
+            if isActive { titleViews.append(Classic.micro(L("АКТИВНА"), Theme.accentInk)) }
             let mark = UIImageView(image: UIImage(systemName: isActive ? "checkmark" : "arrow.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)))
-            mark.tintColor = isActive ? Theme.accent : .secondaryLabel
+            mark.tintColor = isActive ? Theme.accentInk : .secondaryLabel
             mark.setContentHuggingPriority(.required, for: .horizontal)
             let detailLabel = Classic.text(detail, 10, .regular, .secondaryLabel)
             detailLabel.lineBreakMode = .byTruncatingTail
@@ -562,7 +562,7 @@ final class ClassicSubscriptionsSheet: ClassicPage {
                 self?.dismiss(animated: true)
             }
             control.layer.borderWidth = 1
-            control.layer.borderColor = (isActive ? Theme.accent : Theme.line).cgColor
+            control.layer.borderColor = (isActive ? Theme.accentInk : Theme.line).cgColor
             control.backgroundColor = isActive ? Theme.accent.withAlphaComponent(0.16) : (dark ? .secondarySystemBackground : UIColor.white.withAlphaComponent(0.72))
             list.addArrangedSubview(control)
         }

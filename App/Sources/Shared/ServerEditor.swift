@@ -42,7 +42,7 @@ final class ServerEditorViewController: FormViewController {
         save.accessibilityLabel = L("Сохранить")
         if #available(iOS 26.0, *) {
             save.style = .prominent
-            save.tintColor = Theme.accent
+            save.tintColor = Theme.accentInk
         }
         if dismissesItself { navigationItem.leftBarButtonItem = close }
         navigationItem.rightBarButtonItem = save
@@ -219,7 +219,7 @@ final class GroupEditorViewController: FormViewController {
         save.accessibilityLabel = L("Сохранить")
         if #available(iOS 26.0, *) {
             save.style = .prominent
-            save.tintColor = Theme.accent
+            save.tintColor = Theme.accentInk
         }
         navigationItem.leftBarButtonItem = close
         navigationItem.rightBarButtonItem = save

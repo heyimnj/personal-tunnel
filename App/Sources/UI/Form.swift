@@ -246,11 +246,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         tableView.backgroundColor = Theme.background
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
-        view.tintColor = Theme.accent
+        view.tintColor = Theme.accentInk
         rebuild()
         Prefs.appearanceChanged.observe(self) { [weak self] in
             self?.tableView.backgroundColor = Theme.background
-            self?.view.tintColor = Theme.accent
+            self?.view.tintColor = Theme.accentInk
             self?.rebuild()
         }
     }
@@ -444,7 +444,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             slider.minimumValue = 0.05
             slider.maximumValue = 1
             slider.value = Float(get())
-            slider.minimumTrackTintColor = Theme.accent
+            slider.minimumTrackTintColor = Theme.accentInk
             slider.addAction(UIAction { [weak slider] _ in set(Double(slider?.value ?? 1)) }, for: .touchUpInside)
             let stack = UIStackView(.vertical, spacing: 6, alignment: .fill, [label, slider])
             cell.contentView.addSubview(stack)
@@ -582,7 +582,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             picker.selectedColor = get()
             picker.supportsAlpha = false
             picker.delegate = self
-            picker.view.tintColor = Theme.accent
+            picker.view.tintColor = Theme.accentInk
             present(picker, animated: true)
         default: break
         }
@@ -702,7 +702,7 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
         picker.supportsAlpha = false
         picker.delegate = self
         // 3.10.2: its marks and selection in the accent, not the built-in red.
-        picker.view.tintColor = Theme.accent
+        picker.view.tintColor = Theme.accentInk
         modalPresentationStyle = .pageSheet
     }
 

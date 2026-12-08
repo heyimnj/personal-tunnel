@@ -47,7 +47,7 @@ final class DiagnosticsViewController: UIViewController {
             button.titleLabel?.font = Theme.font(20)
             button.titleLabel?.numberOfLines = 0
             button.contentHorizontalAlignment = .leading
-            button.tintColor = Theme.accent
+            button.tintColor = Theme.accentInk
             button.addTarget(self, action: selector, for: .touchUpInside)
             return button
         }
@@ -236,7 +236,7 @@ final class DiagnosticsViewController: UIViewController {
 final class ServiceLogViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate {
     private let table = UITableView(frame: .zero, style: .plain)
     private lazy var scrubber = ScrollScrubber(scrollView: table)
-    private let live = UILabel("LIVE", font: Theme.font(12, .bold), color: Theme.accent)
+    private let live = UILabel("LIVE", font: Theme.font(12, .bold), color: Theme.accentInk)
     private weak var liveDot: UIView?
     private let state = UILabel("STREAMING", font: Theme.font(12, .semibold), color: .secondaryLabel)
     /// 3.6.16 (the owner: from the analytics): the core's memory, a thin line over
@@ -405,7 +405,7 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
         let running = App.shared.tunnel.state.value.isOn
         state.text = !running ? "STOPPED" : (App.shared.core.logsPaused ? "PAUSED" : "STREAMING")
         live.text = running && !App.shared.core.logsPaused ? "LIVE" : "PAUSE"
-        live.textColor = Theme.accent
+        live.textColor = Theme.accentInk
         liveDot?.backgroundColor = Theme.accent
     }
 
@@ -572,7 +572,7 @@ final class ServerOrderViewController: UITableViewController {
         tableView.backgroundColor = Theme.background
         tableView.isEditing = true
         tableView.allowsSelectionDuringEditing = true
-        view.tintColor = Theme.accent
+        view.tintColor = Theme.accentInk
         let toggle = AccentSwitch()
         toggle.addTactileToggle()
         toggle.isOn = Prefs.arrangement.byName
@@ -636,7 +636,7 @@ final class ServerOrderViewController: UITableViewController {
         let pinned = Prefs.arrangement.isPinned(item.key)
         let pin = UIButton(type: .system)
         pin.setImage(UIImage(systemName: pinned ? "pin.fill" : "pin"), for: .normal)
-        pin.tintColor = Theme.accent
+        pin.tintColor = Theme.accentInk
         pin.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
         pin.addAction(UIAction { [weak self] _ in
             var next = Prefs.arrangement
@@ -900,7 +900,7 @@ final class AddSheetViewController: UIViewController, UIViewControllerTransition
         let control = TapControl()
         control.pressScale = 1
         let icon = UIImageView(image: UIImage(systemName: option.symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(.body, .medium))))
-        icon.tintColor = Theme.accent
+        icon.tintColor = Theme.accentInk
         icon.contentMode = .center
         icon.widthAnchor.constraint(equalToConstant: 26).isActive = true
         let title = UILabel(option.title, font: Theme.font(.body), lines: 0)

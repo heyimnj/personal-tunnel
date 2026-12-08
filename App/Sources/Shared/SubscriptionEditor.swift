@@ -40,7 +40,7 @@ final class SubscriptionEditorViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.backgroundColor = Theme.background
-        view.tintColor = Theme.accent
+        view.tintColor = Theme.accentInk
         tableView.keyboardDismissMode = .interactive
         // Reorder handles only on the servers (rows of section 2).
         tableView.isEditing = true
@@ -52,7 +52,7 @@ final class SubscriptionEditorViewController: UITableViewController {
         save.accessibilityLabel = L("Сохранить")
         if #available(iOS 26.0, *) {
             save.style = .prominent
-            save.tintColor = Theme.accent
+            save.tintColor = Theme.accentInk
         }
         navigationItem.leftBarButtonItem = close
         navigationItem.rightBarButtonItem = save
@@ -160,7 +160,7 @@ final class SubscriptionEditorViewController: UITableViewController {
             content.text = indexPath.row == 0 ? L("Упорядочить по имени") : L("Упорядочить по задержке")
             content.image = FormViewController.icon(indexPath.row == 0 ? "textformat.abc" : "speedometer")
             content.textProperties.font = Theme.font(17)
-            content.textProperties.color = Theme.accent
+            content.textProperties.color = Theme.accentInk
             cell.contentConfiguration = content
             cell.selectionStyle = .default
         default:
@@ -183,7 +183,7 @@ final class SubscriptionEditorViewController: UITableViewController {
             cell.contentView.viewWithTag(Self.pinTag)?.removeFromSuperview()
             if Prefs.arrangement.isPinned(Arrangement.server(subscriptionID, node.id)) {
                 let pin = UIImageView(image: UIImage(systemName: "pin.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-                pin.tintColor = Theme.accent
+                pin.tintColor = Theme.accentInk
                 pin.tag = Self.pinTag
                 pin.translatesAutoresizingMaskIntoConstraints = false
                 cell.contentView.addSubview(pin)

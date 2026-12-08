@@ -994,7 +994,7 @@ final class MinimalConnectionView: UIView {
             flag.isHidden = true
             mark.isHidden = false
             mark.image = UIImage(systemName: "plus.circle.fill")
-            mark.tintColor = Theme.accent
+            mark.tintColor = Theme.accentInk
             showDelay()
             return
         }

@@ -224,7 +224,7 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
         settings.tabBarItem.image = MinimalIcons.settings.withRenderingMode(.alwaysTemplate)
         settings.tabBarItem.title = labels ? L("Настройки") : nil
         settings.tabBarItem.accessibilityLabel = L("Настройки")
-        tabBar.tintColor = Theme.accent
+        tabBar.tintColor = Theme.accentInk
         let custom = !(Prefs.fontFile ?? "").isEmpty
         let attributes: [NSAttributedString.Key: Any]? = custom ? [.font: Theme.fixed(10, .medium)] : nil
         for item in [home.tabBarItem, settings.tabBarItem].compactMap({ $0 }) {
@@ -401,7 +401,7 @@ final class FlatTabBar: UIView {
                 configuration.attributedTitle = text
             }
             let chosen = index == selected
-            configuration.baseForegroundColor = chosen ? Theme.accent : UIColor.label.withAlphaComponent(0.55)
+            configuration.baseForegroundColor = chosen ? Theme.accentInk : UIColor.label.withAlphaComponent(0.55)
             configuration.contentInsets = .zero
             UIView.performWithoutAnimation {
                 button.configuration = configuration

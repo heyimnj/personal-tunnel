@@ -698,12 +698,12 @@ final class ServerRowView: SwipeRow {
         front.addSubview(card)
         host = card
         globe.tintColor = .label
-        check.tintColor = Theme.accent
+        check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
         // 3.1.12: a long name gives way (…) and the checkmark stays whole beside it.
         check.setContentCompressionResistancePriority(.required, for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        spinner.color = Theme.accent
+        spinner.color = Theme.accentInk
         spinner.hidesWhenStopped = true
         ping.textAlignment = .right
         // 3.6.16 (the owner: a jerk going into and out of a selection, with a
@@ -956,7 +956,7 @@ final class SubscriptionHeaderView: SwipeRow {
         layer.cornerRadius = 22
         layer.cornerCurve = .continuous
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        pin.tintColor = Theme.accent
+        pin.tintColor = Theme.accentInk
         pin.setContentHuggingPriority(.required, for: .horizontal)
         chevron.tintColor = .secondaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
@@ -1010,7 +1010,7 @@ final class SubscriptionHeaderView: SwipeRow {
     func show(progress: CGFloat) {
         chevron.transform = CGAffineTransform(rotationAngle: .pi * progress)
         countPill.backgroundColor = SurfaceView.blend(UIColor.label.withAlphaComponent(0.06), Theme.accent.withAlphaComponent(0.14), progress, traits: traitCollection)
-        count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accent, progress, traits: traitCollection)
+        count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accentInk, progress, traits: traitCollection)
     }
 }
 
@@ -1100,7 +1100,7 @@ enum SelectionMark {
         view.alpha = 1
         view.transform = .identity
         view.image = UIImage(systemName: selected ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3))
-        view.tintColor = selected ? Theme.accent : .secondaryLabel
+        view.tintColor = selected ? Theme.accentInk : .secondaryLabel
     }
 }
 

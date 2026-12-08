@@ -22,7 +22,7 @@ final class ServerUpdateBanner: UIView {
         glass.pin(to: self)
 
         let icon = UIImageView(image: UIImage(systemName: "arrow.triangle.2.circlepath"))
-        icon.tintColor = Theme.accent
+        icon.tintColor = Theme.accentInk
         icon.contentMode = .scaleAspectFit
         icon.setContentHuggingPriority(.required, for: .horizontal)
         icon.translatesAutoresizingMaskIntoConstraints = false

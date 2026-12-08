@@ -45,7 +45,7 @@ enum Classic {
             imageView.layer.borderColor = UIColor.separator.cgColor
             view = imageView
         } else {
-            let tile = UILabel("XX", font: Theme.fixedMono(9, .semibold), color: Theme.accent)
+            let tile = UILabel("XX", font: Theme.fixedMono(9, .semibold), color: Theme.accentInk)
             tile.textAlignment = .center
             tile.backgroundColor = Theme.panel
             view = tile

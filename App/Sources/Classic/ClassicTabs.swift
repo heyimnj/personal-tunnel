@@ -25,7 +25,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         view.backgroundColor = Theme.background
         // 1.5.0 `SheetScaffold`: kicker, 24 pt title, a 36 pt dark close square.
         let close = UIImageView(image: UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-        close.tintColor = Theme.accent
+        close.tintColor = Theme.accentInk
         close.contentMode = .center
         let closeBox = ClassicRow(close) { [weak self] in (self?.parent as? ClassicRootViewController)?.select(0) }
         closeBox.backgroundColor = Theme.panel
@@ -66,7 +66,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         search.autocorrectionType = .no
         search.leftView = { () -> UIView in
             let glass = UIImageView(image: UIImage(systemName: "magnifyingglass", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-            glass.tintColor = Theme.accent
+            glass.tintColor = Theme.accentInk
             glass.contentMode = .center
             glass.frame = CGRect(x: 0, y: 0, width: 34, height: 44)
             return glass
@@ -153,7 +153,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
             let active = offset == filter
             var views: [UIView] = [Classic.text(set.0, 10, active ? .semibold : .medium)]
             // 1.5.0 counted the unlimited, limited and favourite servers only.
-            if (1 ... 3).contains(offset) { views.append(Classic.micro(String(format: "%02d", set.1.count), active ? Theme.accent : .secondaryLabel)) }
+            if (1 ... 3).contains(offset) { views.append(Classic.micro(String(format: "%02d", set.1.count), active ? Theme.accentInk : .secondaryLabel)) }
             let label = UIStackView(.horizontal, spacing: 5, alignment: .center, views)
             let line = UIView()
             line.backgroundColor = active ? Theme.text : Theme.line.withAlphaComponent(0.55)
@@ -182,7 +182,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         rows = sets[filter].1.filter { needle.isEmpty || (labels[$0.id]?.text ?? $0.name).lowercased().contains(needle) || $0.name.lowercased().contains(needle) }
         heading.text = Lf("ЛОКАЦИИ / %@", "\(subscription.nodes.count)")
         groupKicker.text = "02 / " + subscription.name.uppercased()
-        groupKicker.textColor = Theme.accent
+        groupKicker.textColor = Theme.accentInk
         groupTitle.text = sets[filter].2
         groupCount.text = String(format: "%02d", rows.count)
         // 3.3 beta 3: the same servers in another order glide to their places.
@@ -234,7 +234,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         let favorite = Prefs.favorites.contains(node.id)
         let star = UIButton(type: .system)
         star.setImage(UIImage(systemName: favorite ? "star.fill" : "star", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)), for: .normal)
-        star.tintColor = favorite ? Theme.accent : .secondaryLabel
+        star.tintColor = favorite ? Theme.accentInk : .secondaryLabel
         let tag = node.id
         star.addAction(UIAction { [weak self] _ in
             var next = Prefs.favorites
@@ -245,7 +245,7 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         }, for: .touchUpInside)
         NSLayoutConstraint.activate([star.widthAnchor.constraint(equalToConstant: 34), star.heightAnchor.constraint(equalToConstant: 34)])
         let mark = UIImageView(image: UIImage(systemName: selected ? "checkmark" : "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)))
-        mark.tintColor = selected ? Theme.accent : .secondaryLabel
+        mark.tintColor = selected ? Theme.accentInk : .secondaryLabel
         mark.contentMode = .center
         mark.widthAnchor.constraint(equalToConstant: 24).isActive = true
         let name = UILabel(labels[node.id]?.text ?? node.name, font: Classic.rounded(13, .semibold))
@@ -253,9 +253,9 @@ final class ClassicServersViewController: UIViewController, UITableViewDataSourc
         name.minimumScaleFactor = 0.7
         let text = UIStackView(.vertical, spacing: 3, alignment: .leading, [
             name, Classic.text(node.facts.summary, 10, .regular, .secondaryLabel),
-            Classic.micro((subscription.info.isLimited ? L("Лимитный") : L("Безлимитный")).uppercased(), selected ? Theme.accent : .secondaryLabel),
+            Classic.micro((subscription.info.isLimited ? L("Лимитный") : L("Безлимитный")).uppercased(), selected ? Theme.accentInk : .secondaryLabel),
         ])
-        let number = Classic.micro(String(format: "%02d", indexPath.row + 1), selected ? Theme.accent : .secondaryLabel)
+        let number = Classic.micro(String(format: "%02d", indexPath.row + 1), selected ? Theme.accentInk : .secondaryLabel)
         number.widthAnchor.constraint(equalToConstant: 21).isActive = true
         let main = UIStackView(.horizontal, spacing: 10, alignment: .center, [number, Classic.flag(labels[node.id]?.countryCode, width: 31, height: 21), text, UIView(), ping])
         main.heightAnchor.constraint(greaterThanOrEqualToConstant: 61).isActive = true
@@ -372,7 +372,7 @@ final class ClassicManageViewController: ClassicPage {
             guard open else { continue }
             let labels = App.shared.store.labels(for: subscription)
             var lines: [UIView] = [Classic.body(Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов")) + L(" · обновлена ") + Format.ago(subscription.updatedAt), 13, .regular, .secondaryLabel)]
-            if library.activeSubscription?.id == id { lines.append(Classic.body(L("На главном экране"), 13, .regular, Theme.accent)) }
+            if library.activeSubscription?.id == id { lines.append(Classic.body(L("На главном экране"), 13, .regular, Theme.accentInk)) }
             // 3.3 beta 3: in the list's order, the connected server under the pinned ones.
             let nodes = Prefs.arrangement.sorted(subscription.nodes, key: { Arrangement.server(id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name },
                                                  lifted: App.shared.liftedServer)
@@ -395,7 +395,7 @@ final class ClassicManageViewController: ClassicPage {
 final class ClassicSettingsViewController: ClassicPage {
     private func option(_ title: String, selected: Bool, boxed: Bool = true, action: @escaping () -> Void) -> UIView {
         let mark = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)))
-        mark.tintColor = boxed ? Theme.accent : .label
+        mark.tintColor = boxed ? Theme.accentInk : .label
         mark.isHidden = !selected
         mark.setContentHuggingPriority(.required, for: .horizontal)
         let views: [UIView] = boxed ? [Classic.body(title, 16), UIView(), mark] : [Classic.body(title, 16), mark, UIView()]
@@ -429,7 +429,7 @@ final class ClassicSettingsViewController: ClassicPage {
         configuration.imagePlacement = .trailing
         configuration.imagePadding = 4
         configuration.contentInsets = .zero
-        configuration.baseForegroundColor = Theme.accent
+        configuration.baseForegroundColor = Theme.accentInk
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
             attributes.font = Theme.font(16)
