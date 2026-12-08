@@ -33,6 +33,12 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         swipe.pan.delegate = swipe
         swipe.pan.maximumNumberOfTouches = 1
         navigation.view.addGestureRecognizer(swipe.pan)
+        swipe.probe.addTarget(swipe, action: #selector(probed(_:)))
+        swipe.probe.delegate = swipe
+        swipe.probe.cancelsTouchesInView = false
+        swipe.probe.delaysTouchesBegan = false
+        swipe.probe.delaysTouchesEnded = false
+        navigation.view.addGestureRecognizer(swipe.probe)
         if delegate { navigation.delegate = swipe }
         swipe.refresh()
         return swipe
@@ -41,9 +47,11 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     /// PTLab 2.68 (the owner: only where iOS dims — back to analytics from the log): ours
     /// only for the way back to the first page; deeper, iOS's own as everywhere else.
     /// Called as the pages change (`willShow` / `didShow`).
+    /// PTLab 2.76 (the owner: in 2.75 neither diagnostics → log nor log → analytics went
+    /// back from the middle of the page): ours on every page with one to go back to.
     func refresh() {
         guard let navigation else { return }
-        let ours = navigation.viewControllers.count == 2
+        let ours = navigation.viewControllers.count >= 2
         pan.isEnabled = ours
         navigation.interactivePopGestureRecognizer?.isEnabled = !ours
         if #available(iOS 26.0, *) { navigation.interactiveContentPopGestureRecognizer?.isEnabled = !ours }
@@ -52,7 +60,9 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     /// For a delegate of its own to hand on (`navigationController(_:animationControllerFor:…)`):
     /// ours for a way back to the first page, iOS's for any other.
     func animator(for operation: UINavigationController.Operation, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        operation == .pop && to === navigation?.viewControllers.first ? self : nil
+        // Ours for our swipe (any depth) and for a way back to the first page; a tap on
+        // «back» deeper keeps iOS's move.
+        operation == .pop && (interaction != nil || to === navigation?.viewControllers.first) ? self : nil
     }
 
     // MARK: UINavigationControllerDelegate (when it is the delegate)
@@ -71,28 +81,99 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     // MARK: The swipe
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else { return false }
+        if gesture === probe { return true }
+        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else {
+            probeNote = "нет страницы для возврата или идёт переход"
+            return false
+        }
         let velocity = pan.velocity(in: navigation.view)
-        return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
+        let begins = velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
+        probeNote = begins ? "наш жест начался" : String(format: "наш жест не начался: скорость x %.0f, y %.0f", velocity.x, velocity.y)
+        return begins
+    }
+
+    // MARK: PTLab 2.76 — why a swipe to the right did not go back
+
+    /// Watches every touch with the page's own gestures (never takes one): a swipe to the
+    /// right that did not go back writes to the service log what took it instead.
+    private let probe = UIPanGestureRecognizer()
+    private var probeNote: String?
+    private var probeStart: (pages: Int, view: UIView?)?
+    private var probeRivals: Set<String> = []
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
+        gesture === probe
+    }
+
+    @objc private func probed(_ gesture: UIPanGestureRecognizer) {
+        guard let navigation else { return }
+        switch gesture.state {
+        case .began:
+            probeNote = probeNote ?? "наш жест не спрошен"
+            let point = gesture.location(in: navigation.view)
+            probeStart = (navigation.viewControllers.count, navigation.view.hitTest(point, with: nil))
+            probeRivals = []
+            noteRivals(from: probeStart?.view)
+        case .changed:
+            noteRivals(from: probeStart?.view)
+        case .ended, .cancelled:
+            defer { probeStart = nil; probeNote = nil }
+            guard let start = probeStart, start.pages > 1 else { return }
+            let move = gesture.translation(in: navigation.view)
+            guard move.x > 60, move.x > abs(move.y) * 1.5 else { return }
+            // Went back: nothing to say.
+            if navigation.viewControllers.count < start.pages || navigation.transitionCoordinator != nil { return }
+            let page = navigation.topViewController?.title ?? String(describing: type(of: navigation.topViewController as Any))
+            let rivals = probeRivals.isEmpty ? "никто" : probeRivals.sorted().joined(separator: ", ")
+            let edge = gesture.location(in: navigation.view).x - move.x
+            App.shared.core.note(String(format: "[свайп] вправо на «%@» с x=%.0f не стал «назад»: %@; жест взяли: %@", page, edge, probeNote ?? "—", rivals), level: 3)
+        default:
+            break
+        }
+    }
+
+    /// The gestures that have begun on the way from the touched view up to the window.
+    private func noteRivals(from view: UIView?) {
+        var current = view
+        while let view = current {
+            for other in view.gestureRecognizers ?? [] where other !== probe && other !== pan {
+                if other.state == .began || other.state == .changed || other.state == .ended {
+                    probeRivals.insert("\(type(of: other)) на \(type(of: view))")
+                }
+            }
+            current = view.superview
+        }
     }
 
     /// PTLab 2.68 (the owner: «only from the left edge»): a page's vertical scrolling took
     /// the touch first. Its pan now waits for ours, which gives up at once unless the
     /// finger goes right (`gestureRecognizerShouldBegin`).
+    /// PTLab 2.76: every drag on the page waits for ours (not only a scroll's), unless it
+    /// scrolls sideways and can still go left.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard gesture === pan, let scroll = other.view as? UIScrollView, other === scroll.panGestureRecognizer else { return false }
-        return scroll.contentSize.width <= scroll.bounds.width + 1
+        guard gesture === pan, other !== probe, other is UIPanGestureRecognizer,
+              let view = other.view, let root = navigation?.view, view.isDescendant(of: root) else { return false }
+        if let scroll = view as? UIScrollView, other === scroll.panGestureRecognizer, Self.canGoLeft(scroll) { return false }
+        return true
+    }
+
+    private static func canGoLeft(_ scroll: UIScrollView) -> Bool {
+        scroll.isScrollEnabled && scroll.contentSize.width > scroll.bounds.width + 1
+            && scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1
     }
 
     /// Not from something that scrolls sideways and can still go left (a chart's pages).
-    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gesture === probe { return true }
         var view = touch.view
         while let current = view, current !== navigation?.view {
-            if let scroll = current as? UIScrollView, scroll.isScrollEnabled,
-               scroll.contentSize.width > scroll.bounds.width + 1,
-               scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 { return false }
+            if let scroll = current as? UIScrollView, Self.canGoLeft(scroll) {
+                probeNote = "касание на прокрутке вбок (\(type(of: scroll)))"
+                return false
+            }
             view = current.superview
         }
+        probeNote = nil
         return true
     }
 
