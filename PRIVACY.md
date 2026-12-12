@@ -8,8 +8,10 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 ## Коротко
 
 - Нет аналитики, телеметрии, рекламы, учётных записей и своих серверов. Разработчик не получает ничего.
-- Приложение подключается только к адресам подписок, которые вы добавили, к вашим VPN-серверам, к `www.gstatic.com`
-  для проверки задержки и к выбранным резолверам DNS.
+- Само приложение подключается только к адресам подписок, которые вы добавили, к вашим VPN-серверам, к
+  `www.gstatic.com` для проверки задержки и к выбранным резолверам DNS.
+- Только по вашему нажатию в «Диагностике»: тест скорости — к `speed.cloudflare.com`, проверка утечек — к `bash.ws`,
+  `api6.ipify.org` и `ipwho.is`.
 - Перед каждым добавлением приложение показывает, что именно добавляется, и спрашивает про данные устройства.
 - Провайдер подписки может получить HWID (свой для каждой новой подписки), модель iPhone, а при необходимости версию
   iOS и язык. Это отключается.
@@ -25,29 +27,46 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 - Камера включается только для сканирования QR-кода, изображение не сохраняется. Face ID нужен только для
   блокировки приложения, если вы её включили, и проверяется самой iOS.
 
-## 2. Куда приложение подключается само
+## 2. Куда приложение подключается
 
-| Куда | Когда | Что уходит |
-|------|-------|------------|
-| Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | HTTP-запрос, заголовки — в разделе 3 |
-| Ваши VPN-серверы | когда VPN включён | трафик устройства по протоколу сервера |
-| Адреса ваших серверов напрямую | при проверке задержки (пинг): TCP-подключение, иногда TLS-рукопожатие с именем сервера | ничего, кроме самого подключения |
-| `www.gstatic.com/generate_204` через сервер | при проверке задержки; при «Автовыборе» — каждые 3 минуты, пока VPN включён | пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
-| `www.gstatic.com/generate_204` напрямую | по кнопке «Проверка соединения» | запрос `HEAD` |
+### Само, без отдельного нажатия
+
+| Куда | Когда | Что видит адресат |
+|------|-------|-------------------|
+| Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
+| Ваши VPN-серверы | когда VPN включён | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
+| Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде: TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
+| `www.gstatic.com/generate_204` через сервер | при проверке задержки; при «Автовыборе» — каждые 3 минуты, пока VPN включён | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
 | DNS-резолверы | пока VPN включён и при пинге | см. ниже |
+
+### Только по вашему нажатию в «Диагностике»
+
+| Куда | Когда | Что видит адресат |
+|------|-------|-------------------|
+| `www.gstatic.com/generate_204` | «Проверить соединение»: запрос через выбранный сервер и через системный маршрут | IP, с которого пришёл запрос (ваш и IP VPN-сервера), и пустой запрос `HEAD` |
+| `speed.cloudflare.com` | «Измерить скорость»: загрузка (до 90 МБ) и отдача (до 30 МБ), до 8 секунд в каждую сторону; идёт тем же путём, что и остальной трафик приложения (через туннель, если VPN включён) | IP, с которого пришёл запрос (IP VPN-сервера, если VPN включён), и объём данных. Принятые байты только считаются и не сохраняются |
+| `bash.ws` | «Проверить утечки», DNS: приложение получает у `bash.ws` случайный номер проверки, разрешает 8 выдуманных имён вида `1.<номер>.bash.ws` через системный DNS (DNS туннеля, если VPN включён) и забирает результат | IP, с которого пришли запросы, и адреса резолверов, которые разрешали эти имена, с их страной и сетью |
+| `api6.ipify.org` | «Проверить утечки», IPv6 | ваш адрес IPv6, если он доходит до сайтов |
+| `ipwho.is` | там же, только если адрес IPv6 есть: страна и сеть этого адреса | IP, с которого пришёл запрос, и сам адрес IPv6 (он передаётся в запросе) |
+
+Ссылка «Полный текст политики» открывает эту страницу на `github.com` в браузере — только по нажатию.
 
 **Пинг при включённом VPN.** Ядро приложения, которое проверяет задержку серверов, подключается к ним по физической сети
 (Wi-Fi, сотовая): так оно измеряет сам сервер, а в туннеле для этого нет никаких обходов. С kill switch iOS ничего не
-выпускает мимо туннеля, и тогда пинг идёт через него.
+выпускает мимо туннеля, и тогда пинг идёт через него. Сам по себе пинг не запускается: только по вашей команде.
 
-**DNS.** Имена сайтов разрешаются через резолвер 1.1.1.1 **через VPN-сервер**: по HTTPS и по TCP одновременно. Мимо
-туннеля разрешаются только адреса ваших серверов — по DNS over HTTPS через резолверы из настройки «DNS вне туннеля»
-(по умолчанию Cloudflare и Google; можно выбрать Cloudflare, Google, Quad9 или Яндекс). При включённом «Обходе
-российских сайтов» российские домены разрешаются через Яндекс, тоже по HTTPS. Провайдер интернета видит, что вы
-обращаетесь к этим резолверам, но не видит имён. Если сеть не пропускает DNS over HTTPS, те же резолверы
-спрашиваются обычным DNS — тогда провайдер видит имена серверов; DNS over HTTPS пробуется снова через 2 минуты.
+**DNS.** Имена сайтов, когда VPN включён, разрешаются **через VPN-сервер** резолвером из настройки «DNS» (по
+умолчанию Cloudflare 1.1.1.1; можно выбрать Google, Quad9, AdGuard или свой адрес): сначала обычным DNS по TCP, а если
+ответа нет — по HTTPS. Через VPN-сервер разрешаются и хосты подписок. Мимо туннеля разрешаются только адреса ваших
+серверов — по DNS over HTTPS через резолверы из настройки «DNS вне туннеля» (по умолчанию Cloudflare и Google; можно
+выбрать Cloudflare, Google, Quad9 или Яндекс). При включённом «Обходе российских сайтов» российские домены разрешаются
+через Яндекс, тоже по HTTPS. Провайдер интернета видит, что вы обращаетесь к этим резолверам, но не видит имён. Если
+сеть не пропускает DNS over HTTPS, те же резолверы спрашиваются обычным DNS — тогда провайдер видит имена серверов;
+DNS over HTTPS пробуется снова через 2 минуты.
 
-Сам по себе, без вашего действия или подключения VPN, приложение в сеть не выходит.
+Кроме запросов к адресам подписок, приложение без вашего действия или подключения VPN в сеть не выходит. Обновление
+по расписанию выключается в *Настройках → «Автообновление подписок»*; запрос свежих цифр трафика и срока идёт и без
+него, но только пока приложение открыто.
 
 ## 3. Что получает провайдер подписки
 
@@ -99,16 +118,18 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 
 | Что | Где | Защита | В бэкапе |
 |-----|-----|--------|----------|
-| Подписки (их адреса), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json` | файл открывается только при разблокированном iPhone | нет |
+| Подписки (их адреса, цифры трафика и срока от панели), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
 | Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
-| Журнал расширения | `PersonalTunnel/tunnel-events.log` | то же | нет |
+| Журнал расширения: последние 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час время процессора и трафик (`[cpu]`) и память среды Go (`[go]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
 | Журнал Xray-core, отчёты о падениях ядра (хранятся 7 дней) | `Library/Caches/…` в App Group | то же | нет |
 | Данные версии 1.x, если вы обновлялись с неё | App Group: `settings.db`, `configs/` — не удаляются при обновлении | то же | нет |
 | HWID | Keychain, «только на этом устройстве» | Keychain iOS | нет |
 | Настройки, избранное, порядок и фильтры серверов (без ключей) | настройки приложения (UserDefaults) | — | да |
 | «Мои сети» — названия ваших сетей Wi-Fi для автоподключения (3.2.11); приложение читает название текущей сети, только когда открыт этот экран или вы выключаете VPN, и никуда его не отправляет | настройки приложения (UserDefaults) | — | да |
 | Шрифт, который вы выбрали сами | папка приложения `Application Support/Fonts` | — | да |
-| Статистика трафика, результаты пинга, журнал ядра на экране | только в памяти, пропадают при закрытии приложения | — | — |
+| Последние результаты пинга (задержка и время проверки по названию сервера), чтобы плитка задержки не пустела после запуска | настройки приложения (UserDefaults), в резервную копию приложения не входят | — | да |
+| Трафик по времени (общие суммы раз в 2 минуты, до полутора суток), итог последнего сеанса (начало, конец, объём), суммы трафика при перезагрузке ядра; без адресов и сайтов | общие настройки приложения и расширения (App Group) | — | да |
+| Статистика по сайтам и маршрутам (сколько трафика ушло на каждый сайт и через какой сервер), список соединений, журнал ядра на экране | только в памяти, пропадают при закрытии приложения | — | — |
 
 Ключи хранятся в JSON без дополнительного шифрования, под защитой файлов iOS. Ядро больше не делает своих копий
 конфигурации (`configuration.json`), а сделанные прежними версиями удаляются при запуске. Ядра sing-box и Xray-core
@@ -118,14 +139,18 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 случайно созданы на этом устройстве и известны лишь приложению, и только напрямую к серверам проверки. Без
 kill switch этого порта нет.
 
-«Резервные копии» в настройках создают файл со всеми ключами — храните его как пароль. Временная копия удаляется сразу
-после сохранения. Восстановление из копии сначала спрашивает подтверждение. Ссылки, скопированные приложением, видны
+«Резервные копии» в настройках создают файл, только когда вы нажмёте «Сохранить копию в Файлы», и сохраняют его туда,
+куда вы укажете. В нём подписки, серверы со всеми ключами, правила и все настройки (в том числе «Мои сети») — без
+HWID, блокировки приложения, своего шрифта, пароля выхода для проверок и результатов пинга. Храните его как пароль.
+Временная копия удаляется сразу после сохранения. Восстановление из копии сначала спрашивает подтверждение и заменяет
+все подписки и настройки. Ссылки, скопированные приложением, видны
 только на этом iPhone (без Universal Clipboard) и пропадают из буфера через 2 минуты.
 
 **Как удалить всё.** *Настройки → Конфиденциальность → «Удалить все данные»*. VPN отключается, его настройка удаляется
 из iOS, стираются подписки и серверы, статистика, результаты пинга, журналы, отчёты о падениях, копии конфигурации,
 данные 1.x, временные файлы, HWID в Keychain и скопированная приложением ссылка, если она ещё в буфере. Настройки
-интерфейса и сети остаются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
+интерфейса и сети остаются, в том числе «Мои сети» и правила. Остаются и суммы трафика по времени и итог последнего
+сеанса (в них нет адресов): они заменяются при следующем подключении VPN. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
 стирает.
 
 ## 5. Журналы
@@ -133,8 +158,8 @@ kill switch этого порта нет.
 - Ядро пишет только предупреждения и ошибки. «Подробный журнал для диагностики» в меню «Журнала службы» включает
   запись каждого соединения на 30 минут и выключается сам, даже если приложение закрыто. «Подробный журнал» — каждый
   пакет, для разработки.
-- Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (запуски, остановки, память) хранится
-  в файле. Сами они никуда не отправляются.
+- Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (последние 200 строк: запуски, остановки,
+  память, раз в час — время процессора, трафик и память среды Go) хранится в файле. Сами они никуда не отправляются.
 - При копировании журнала, отчёта о падении или результата диагностики текст проходит через фильтр. Вырезаются:
   - ссылки серверов — все схемы, которые приложение понимает;
   - адреса подписок с путём или параметрами, токены после `Bearer`;
@@ -184,7 +209,7 @@ VPN прячет ваш трафик от провайдера интернет�
 
 ---
 
-Действует для **Personal Tunnel 3.2.1 (сборка 255)**. Дата: **16 ноября 2026 г.** При изменении
+Действует для **Personal Tunnel 3.13.1**. Дата: **12 декабря 2026 г.** При изменении
 поведения приложения политика обновляется вместе с ним.
 
 ---
@@ -197,8 +222,10 @@ app actually does with data. It is taken from the source code of this repository
 ## In short
 
 - No analytics, telemetry, ads, accounts or servers of its own. The developer receives nothing.
-- The app connects only to the subscription addresses you added, your VPN servers, `www.gstatic.com` for latency checks
-  and the DNS resolvers you chose.
+- By itself the app connects only to the subscription addresses you added, your VPN servers, `www.gstatic.com` for
+  latency checks and the DNS resolvers you chose.
+- Only when you tap it in “Diagnostics”: the speed test reaches `speed.cloudflare.com`, the leak test `bash.ws`,
+  `api6.ipify.org` and `ipwho.is`.
 - Before anything is added, the app shows what it is and asks about device data.
 - A subscription provider may get an HWID (its own for each new subscription), the iPhone model and, if needed, the
   iOS version and language. This can be turned off.
@@ -214,29 +241,46 @@ app actually does with data. It is taken from the source code of this repository
 - The camera is used only to scan a QR code; nothing is saved. Face ID is used only for the app lock, if you turn it
   on, and is checked by iOS itself.
 
-## 2. Where the app connects by itself
+## 2. Where the app connects
 
-| Where | When | What is sent |
+### By itself, without a separate tap
+
+| Where | When | What it sees |
 |-------|------|--------------|
-| A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | an HTTP request; headers in section 3 |
-| Your VPN servers | while the VPN is on | the device's traffic, over the server's protocol |
-| Your servers' addresses directly | during a latency check (ping): a TCP connection, sometimes a TLS handshake with the server's name | nothing but the connection itself |
-| `www.gstatic.com/generate_204` through a server | during a latency check; with “Auto select”, every 3 minutes while the VPN is on | an empty request; the “Alternative” mode uses `http://`, the others `https://` |
-| `www.gstatic.com/generate_204` directly | on “Connection check” | a `HEAD` request |
+| A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
+| Your VPN servers | while the VPN is on | your IP address and the device's traffic, over the server's protocol (details in section 7) |
+| Your servers' addresses directly | during a latency check (ping), on your command: a TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
+| `www.gstatic.com/generate_204` through a server | during a latency check; with “Auto select”, every 3 minutes while the VPN is on | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
 | DNS resolvers | while the VPN is on, and during ping | see below |
+
+### Only when you tap it in “Diagnostics”
+
+| Where | When | What it sees |
+|-------|------|--------------|
+| `www.gstatic.com/generate_204` | “Check the connection”: a request through the chosen server and one over the system route | the IP the request came from (yours and the VPN server's) and an empty `HEAD` request |
+| `speed.cloudflare.com` | “Measure the speed”: a download (up to 90 MB) and an upload (up to 30 MB), up to 8 seconds each way; it takes the route the rest of the app's traffic takes (the tunnel, with the VPN on) | the IP the request came from (the VPN server's, with the VPN on) and the amount of data. The received bytes are only counted, never kept |
+| `bash.ws` | “Check for leaks”, DNS: the app gets a random test number from `bash.ws`, looks up 8 made-up names like `1.<number>.bash.ws` through the system DNS (the tunnel's DNS, with the VPN on) and fetches the result | the IP the requests came from, and the addresses of the resolvers that looked up those names, with their country and network |
+| `api6.ipify.org` | “Check for leaks”, IPv6 | your IPv6 address, if it reaches websites |
+| `ipwho.is` | the same, only when there is an IPv6 address: that address's country and network | the IP the request came from, and the IPv6 address itself (it is sent in the request) |
+
+The “Full privacy policy” link opens this page on `github.com` in the browser, only when tapped.
 
 **Ping with the VPN on.** The app's own core that measures servers reaches them over the physical network (Wi-Fi,
 cellular): it measures the server itself, and the tunnel keeps no way around itself for that. With the kill switch iOS
-lets nothing around the tunnel, and then ping goes through it.
+lets nothing around the tunnel, and then ping goes through it. Ping never starts by itself, only on your command.
 
-**DNS.** Site names are resolved by 1.1.1.1 **through the VPN server**, over HTTPS and TCP at once. Outside the tunnel
-only your servers' addresses are resolved, over DNS over HTTPS by the resolvers of the “DNS outside the tunnel” setting
-(Cloudflare and Google by default; Cloudflare, Google, Quad9 or Yandex can be chosen). With “Bypass Russian sites” on,
-Russian domains are resolved by Yandex, over HTTPS too. Your internet provider sees that you talk to these resolvers,
-not the names. If the network blocks DNS over HTTPS, the same resolvers are asked over plain DNS, and the provider
-then sees your servers' names; DNS over HTTPS is tried again after 2 minutes.
+**DNS.** With the VPN on, site names are resolved **through the VPN server** by the resolver of the “DNS” setting
+(Cloudflare 1.1.1.1 by default; Google, Quad9, AdGuard or an address of your own can be chosen): over plain DNS on TCP
+first, over HTTPS when that gives no answer. Subscription hosts are resolved through the VPN server too. Outside the
+tunnel only your servers' addresses are resolved, over DNS over HTTPS by the resolvers of the “DNS outside the tunnel”
+setting (Cloudflare and Google by default; Cloudflare, Google, Quad9 or Yandex can be chosen). With “Bypass Russian
+sites” on, Russian domains are resolved by Yandex, over HTTPS too. Your internet provider sees that you talk to these
+resolvers, not the names. If the network blocks DNS over HTTPS, the same resolvers are asked over plain DNS, and the
+provider then sees your servers' names; DNS over HTTPS is tried again after 2 minutes.
 
-The app does not go online on its own without an action of yours or the VPN connecting.
+Apart from requests to subscription addresses, the app does not go online without an action of yours or the VPN
+connecting. The scheduled update is turned off in *Settings → “Update subscriptions automatically”*; the request for fresh
+traffic and expiry figures runs without it too, but only while the app is open.
 
 ## 3. What the subscription provider gets
 
@@ -289,37 +333,43 @@ former shared HWID, so panels do not count the iPhone as a new device.
 
 | What | Where | Protection | In backups |
 |------|-------|------------|------------|
-| Subscriptions (their addresses), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json` | opens only while the iPhone is unlocked | no |
+| Subscriptions (their addresses, the panel's traffic and expiry figures), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
 | The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
-| The extension's log | `PersonalTunnel/tunnel-events.log` | same | no |
+| The extension's log: the last 200 lines — starts, stops, core reloads, memory (`[mem]`), hourly processor time and traffic (`[cpu]`) and Go runtime memory (`[go]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
 | Xray-core's log, core crash reports (kept 7 days) | `Library/Caches/…` in the App Group | same | no |
 | Data of version 1.x, if you updated from it | App Group: `settings.db`, `configs/`, not deleted by updates | same | no |
 | HWID | Keychain, “this device only” | iOS Keychain | no |
 | Settings, favourites, server order and filters (no keys) | app settings (UserDefaults) | — | yes |
 | «My networks»: the names of your Wi-Fi networks for automatic connection (3.2.11); the app reads the current network's name only while that screen is open or when you turn the VPN off, and sends it nowhere | app settings (UserDefaults) | — | yes |
 | A font you picked yourself | the app's `Application Support/Fonts` folder | — | yes |
-| Traffic statistics, ping results, the on-screen core log | memory only; gone when the app closes | — | — |
+| The latest ping results (delay and time of the check, by server name), so the delay tile is not empty after a launch | app settings (UserDefaults); not in the app's own backup file | — | yes |
+| Traffic over time (running totals every 2 minutes, up to a day and a half), the last session's summary (start, end, amount), traffic totals across core reloads; no addresses or sites | settings shared by the app and the extension (App Group) | — | yes |
+| Per-site and per-route statistics (how much traffic went to each site and through which server), the connection list, the on-screen core log | memory only; gone when the app closes | — | — |
 
 Keys are stored as JSON with no encryption beyond iOS file protection. The core no longer makes copies of the
 configuration (`configuration.json`), and those earlier versions made are deleted at launch. sing-box and Xray-core run
 in one process and hand connections to each other in memory: there is no local port another app could connect to.
 
-“Backups” in Settings creates a file with every key: keep it like a password. The temporary copy is deleted right
-after it is saved. Restoring a backup asks first. Links the app copies stay on this iPhone (no Universal Clipboard)
+“Backups” in Settings makes a file only when you tap “Save a backup to Files”, and saves it where you choose. It holds
+subscriptions, servers with every key, rules and every setting (“My networks” included), without the HWID, the app
+lock, your own font, the password of the way out for tests, or ping results. Keep it like a password. The temporary
+copy is deleted right after it is saved. Restoring a backup asks first and replaces every subscription and setting. Links the app copies stay on this iPhone (no Universal Clipboard)
 and leave the clipboard after 2 minutes.
 
 **How to delete everything.** *Settings → Privacy → “Delete all data”*. The VPN disconnects and its configuration is
 removed from iOS. Erased: subscriptions and servers, statistics, ping results, logs, crash reports, configuration
 copies, 1.x data, temporary files, the HWID in the Keychain, and a link the app copied if it is still on the clipboard.
-Interface and network settings stay. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
+Interface and network settings stay, “My networks” and rules among them. So do the traffic totals over time and the
+last session's summary (they hold no addresses): they are replaced when the VPN next connects. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
 is deleted.
 
 ## 5. Logs
 
 - The core logs only warnings and errors. “Diagnostic log” in the “Service log” menu logs every connection for 30
   minutes and turns itself off, even when the app is closed. “Verbose log” logs every packet, for development.
-- The log is shown in “Service log” (up to 1000 lines). The extension's short log (starts, stops, memory) is kept in a
-  file. Neither is sent anywhere by itself.
+- The log is shown in “Service log” (up to 1000 lines). The extension's short log (the last 200 lines: starts, stops,
+  memory and, hourly, processor time, traffic and Go runtime memory) is kept in a file. Neither is sent anywhere by
+  itself.
 - When you copy the log, a crash report or a diagnostics result, the text goes through a filter. Removed:
   - server links, every scheme the app understands;
   - subscription addresses with a path or parameters, tokens after `Bearer`;
@@ -371,5 +421,5 @@ Left as it is on purpose (details in `audit/security-2026-11.md`):
 
 ---
 
-Applies to **Personal Tunnel 3.2.1 (build 255)**. Date: **16 November 2026**. The policy is updated
+Applies to **Personal Tunnel 3.13.1**. Date: **12 December 2026**. The policy is updated
 whenever the app's behaviour changes.
