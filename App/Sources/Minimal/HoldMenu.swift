@@ -168,7 +168,7 @@ final class HoldMenuView: UIView {
                 #if LAB
                 // PTLab 2.80 (the owner): a held subscription rises as a held server does,
                 // its description coming in under it.
-                if let surface = source.view as? SurfaceView, let end = menu.liftSubscription(surface, detail: detail) {
+                if let surface = source.view as? SurfaceView, let end = menu.liftSubscription(surface, detail: detail, lift: source.lift) {
                     row = end
                 } else {
                     menu.lift(source.view, source.lift)
@@ -240,11 +240,15 @@ final class HoldMenuView: UIView {
     ///
     /// 2.82 (the owner): only a closed subscription grows to show its description — it is
     /// hidden under its card meanwhile, so no copy of it stays behind when the card moves to
-    /// make room for the menu. An open one is lit as before, its head just rising in place.
-    private func liftSubscription(_ surface: SurfaceView, detail: String?) -> CGRect? {
+    /// make room for the menu. 2.83 (the owner): an open one lifts the whole part that is lit
+    /// (`lift`: the title, the provider's lines, the filters), as before, rising in place; the
+    /// description's lines come in as a held server's protocols do — each springs in after
+    /// the one before it — and go as they do.
+    private func liftSubscription(_ surface: SurfaceView, detail: String?, lift: CGRect) -> CGRect? {
         let open = surface.bounds.height > ServerListView.headerHeight + 1
         let detail = open ? nil : detail
-        let head = CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
+        let head = open ? lift.intersection(surface.bounds)
+            : CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
         guard head.width > 1, head.height > 1,
               let picture = surface.resizableSnapshotView(from: head, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
         let card = UIView(frame: CGRect(origin: .zero, size: head.size))
@@ -256,23 +260,37 @@ final class HoldMenuView: UIView {
         picture.autoresizingMask = []
         card.addSubview(picture)
         var height = head.height
-        var label: UILabel?
+        var lines: [UILabel] = []
         if let detail, !detail.isEmpty {
-            let text = UILabel(detail, font: ServerListView.noteFont, color: .secondaryLabel, lines: 0)
+            let font = ServerListView.noteFont
             let width = head.width - 40
-            let fitted = ceil(text.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-            let shown = min(fitted, 220)
-            text.frame = CGRect(x: 20, y: head.height, width: width, height: shown)
-            text.autoresizingMask = []
-            text.alpha = 0
-            text.transform = CGAffineTransform(translationX: 0, y: -8)
-            card.addSubview(text)
-            label = text
-            height += shown + 14
+            let all = Self.lines(of: detail, font: font, width: width)
+            let most = max(1, Int(220 / ceil(font.lineHeight)))
+            var shown = Array(all.prefix(most))
+            if all.count > most, let last = shown.last { shown[shown.count - 1] = last.trimmingCharacters(in: .whitespaces) + "…" }
+            let step = ceil(font.lineHeight)
+            for (index, text) in shown.enumerated() {
+                let label = UILabel(text, font: font, color: .secondaryLabel)
+                label.frame = CGRect(x: 20, y: head.height + CGFloat(index) * step, width: width, height: step)
+                label.autoresizingMask = []
+                card.addSubview(label)
+                lines.append(label)
+            }
+            height += CGFloat(shown.count) * step + 14
         }
+        // Gone on the way back, as the protocols past a row's line are.
         let layout: (Bool) -> Void = { open in
-            label?.alpha = open ? 1 : 0
-            label?.transform = open ? .identity : CGAffineTransform(translationX: 0, y: -8)
+            if !open { for line in lines { line.alpha = 0 } }
+        }
+        // As a held server's protocols: each line springs in after the one before it.
+        for (index, line) in lines.enumerated() {
+            line.alpha = 0
+            line.transform = CGAffineTransform(translationX: -10, y: 0).scaledBy(x: 0.92, y: 0.92)
+            UIView.animate(withDuration: 0.5, delay: 0.1 + Double(index) * 0.07, usingSpringWithDamping: 0.68, initialSpringVelocity: 0.4,
+                           options: [.allowUserInteraction, .beginFromCurrentState]) {
+                line.alpha = 1
+                line.transform = .identity
+            }
         }
         let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, stay: open)
         if !open {
@@ -280,6 +298,26 @@ final class HoldMenuView: UIView {
             hiddenRow = surface
         }
         return end
+    }
+
+    /// The text broken into the lines it takes at this width.
+    private static func lines(of text: String, font: UIFont, width: CGFloat) -> [String] {
+        let storage = NSTextStorage(string: text, attributes: [.font: font])
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        manager.addTextContainer(container)
+        storage.addLayoutManager(manager)
+        var result: [String] = []
+        var glyph = 0
+        while glyph < manager.numberOfGlyphs {
+            var range = NSRange()
+            manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &range)
+            let characters = manager.characterRange(forGlyphRange: range, actualGlyphRange: nil)
+            result.append((text as NSString).substring(with: characters).trimmingCharacters(in: .newlines))
+            glyph = max(glyph + 1, NSMaxRange(range))
+        }
+        return result
     }
     #endif
 

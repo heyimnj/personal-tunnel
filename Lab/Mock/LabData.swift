@@ -22,6 +22,7 @@ enum LabData {
         seedBulk(store)
         seedDescription(store)
         seedDescriptions(store)
+        seedTraffic(store)
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
@@ -162,6 +163,32 @@ extension LabData {
                 world.info.announcement = "Серверы по всему миру. Обновление раз в сутки, поддержка — в боте."
                 library.replace(world)
             }
+        }
+    }
+}
+
+extension LabData {
+    /// PTLab 2.83 (the owner: the traffic ring was nowhere to be seen): traffic and dates on
+    /// the lab's subscriptions — a limit nearly used, one half used, one without a limit
+    /// (no ring) and one that reports nothing (no ring, no line).
+    static func seedTraffic(_ store: LibraryStore) {
+        let key = "lab.seededTraffic283"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let gb: Int64 = 1_073_741_824
+        let day: TimeInterval = 86400
+        store.update { library in
+            func set(_ name: String, down: Int64, up: Int64, total: Int64?, days: Double?) {
+                guard var subscription = library.subscriptions.first(where: { $0.name == name }) else { return }
+                subscription.info.downloadBytes = down
+                subscription.info.uploadBytes = up
+                subscription.info.totalBytes = total
+                subscription.info.expiresAt = days.map { Date().addingTimeInterval($0 * day) }
+                library.replace(subscription)
+            }
+            set("Лаборатория · Европа", down: 41 * gb, up: 5 * gb, total: 50 * gb, days: 18)
+            set("Лаборатория · Мир", down: 230 * gb, up: 20 * gb, total: 500 * gb, days: 64)
+            set("Лаборатория · 100 серверов", down: 12 * gb, up: gb, total: nil, days: 30)
         }
     }
 }

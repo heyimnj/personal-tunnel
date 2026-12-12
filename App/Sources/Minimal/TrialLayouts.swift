@@ -12,7 +12,7 @@ enum Trial {
     /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
     enum Bar: String { case off, pill, underline }
     /// The settings root (2.80: on the app's rounded rows).
-    enum Settings: String { case off, pills }
+    enum Settings: String { case off, groups }
 
     static let barKey = "pt.lab.trial.bar"
     static let settingsKey = "pt.lab.trial.settings"
@@ -21,7 +21,7 @@ enum Trial {
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
     static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline }
-    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .pills }
+    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .groups }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
@@ -84,17 +84,24 @@ final class TrialTopBar: UIView {
 
     /// The page as a fraction: 0 Home, 1 Settings, in between while swiping.
     func setProgress(_ value: CGFloat) {
-        let rounded = Int(progress.rounded())
-        progress = max(0, min(CGFloat(titles.count - 1), value))
-        if Int(progress.rounded()) != rounded { recolor() }
+        let next = max(0, min(CGFloat(titles.count - 1), value))
+        guard next != progress else { return }
+        progress = next
+        recolor()
         setNeedsLayout()
     }
 
+    /// 2.83 (the owner, from the Claude app's tab bar): each word takes the accent by how
+    /// close the page is to it — the nearer, the stronger, fully at the page itself.
     private func recolor() {
         let current = Int(progress.rounded())
         if look == .pill { capsule.layer.borderColor = UIColor.label.withAlphaComponent(0.14).cgColor }
+        let on = Theme.accentInk.resolvedColor(with: traitCollection)
+        let off = Theme.text.withAlphaComponent(0.55).resolvedColor(with: traitCollection)
         for (index, button) in buttons.enumerated() {
-            button.setTitleColor(index == current ? Theme.accentInk : Theme.text.withAlphaComponent(0.55), for: .normal)
+            let near = max(0, 1 - abs(progress - CGFloat(index)))
+            let eased = near * near * (3 - 2 * near)
+            button.setTitleColor(SurfaceView.blend(off, on, eased, traits: traitCollection), for: .normal)
             if index == current { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
         }
     }
@@ -262,122 +269,95 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
 
 // MARK: - Settings
 
-/// 2.81 (the owner: «don't invent something new»): the settings as they are, each row a
-/// pill — a capsule with its own background on the page's background, no separators; the
-/// value tiles on top in the same round shape.
+/// 2.83 (the owner on 2.82's pills: «the groups must stay whole; this is overloaded»): the
+/// release's settings — the same groups and rows, no tiles, no values — each group one round
+/// card (rounder than iOS's, the modern style's 26 pt) on the page's background.
 enum TrialSettings {
-    static let pill: CGFloat = 50
-    static let gap: CGFloat = 8
+    static let rowHeight: CGFloat = 52
+    static let radius: CGFloat = 26
 
     static func build(push: @escaping (UIViewController) -> Void, rebuild _: @escaping () -> Void) -> [FormSection] {
-        let library = App.shared.library
-        let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
-        let servers = library.subscriptions.reduce(0) { $0 + $1.nodes.count }
-        let subscriptionsValue = [subscriptions > 0 ? Format.plural(subscriptions, L("подписка"), L("подписки"), L("подписок")) : nil,
-                                  Format.plural(servers, L("сервер"), L("сервера"), L("серверов"))].compactMap { $0 }.joined(separator: " · ")
-        let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
-        let language = ["ru": "Русский", "en": "English"][Prefs.language] ?? L("Системный")
-        let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
-        func row(_ symbol: String?, _ title: String, _ detail: String = "", _ make: (() -> UIViewController)?) -> FormRow {
-            .plain(height: Self.pill + Self.gap) {
-                TrialPill(symbol: symbol, title: title, detail: detail, action: make.map { make in { push(make()) } })
-            }
+        typealias Row = TrialGroup.Row
+        func row(_ symbol: String, _ title: String, _ make: @escaping () -> UIViewController) -> Row {
+            Row(symbol: symbol, title: title) { push(make()) }
         }
-        let tiles: [SettingsTile] = [
-            SettingsTile(symbol: "paintpalette", title: L("Тема"), value: theme) { push(AppearanceViewController()) },
-            SettingsTile(symbol: "globe", title: L("Язык"), value: language) { push(LanguageViewController()) },
-            SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue) { push(SubscriptionsViewController()) },
-            SettingsTile(symbol: "wifi", title: "Kill switch", value: onOff(Prefs.killSwitch)) { push(NetworkSettingsViewController(.connection)) },
+        let groups: [[Row]] = [
+            [row("paintpalette", L("Внешний вид")) { AppearanceViewController() }],
+            [row("folder", L("Управление подписками")) { SubscriptionsViewController() },
+             row("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() }],
+            [row("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
+             row("shield.lefthalf.filled", L("Блокировка рекламы")) { AdBlockViewController() },
+             row("network", "DNS") { DNSViewController() },
+             row("arrow.triangle.branch", L("Правила")) { RulesViewController() }],
+            [row("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
+             row("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
+             row("info.circle", L("О приложении")) { AboutViewController() }],
         ]
-        return [
-            FormSection([.plain(height: TrialSettingsTiles.height) { TrialSettingsTiles(tiles) }]),
-            FormSection([
-                row("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
-                row("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
-                row("network", "DNS", DNSViewController.currentTitle) { DNSViewController() },
-                row("arrow.triangle.branch", L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() },
-            ]),
-            FormSection([
-                row("info.circle", L("Версия"), AboutViewController.version, nil),
-            ]),
-            FormSection([
-                row("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() },
-                row("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
-                row("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
-                row("info.circle", L("О приложении")) { AboutViewController() },
-            ]),
-        ]
+        var sections = groups.map { rows in
+            FormSection([.plain(height: CGFloat(rows.count) * rowHeight) { TrialGroup(rows) }])
+        }
+        sections.append(FormSection([.plain(height: 24) {
+            let label = UILabel(AboutViewController.version, font: Theme.font(12.5), color: .tertiaryLabel)
+            label.textAlignment = .center
+            return label
+        }]))
+        return sections
     }
 }
 
-/// One row as a pill: the sign, the name, the value and, where it opens something, a chevron.
-final class TrialPill: TapControl {
-    init(symbol: String?, title: String, detail: String, action: (() -> Void)?) {
+/// One group of the settings: its rows in one round card, thin lines between them from the
+/// text on (as iOS's), a chevron on each.
+final class TrialGroup: UIView {
+    struct Row {
+        let symbol: String
+        let title: String
+        let action: () -> Void
+    }
+
+    init(_ rows: [Row]) {
         super.init(frame: .zero)
-        let capsule = UIView()
-        capsule.backgroundColor = FormViewController.cellColor
-        capsule.layer.cornerRadius = TrialSettings.pill / 2
-        capsule.layer.cornerCurve = .continuous
-        capsule.isUserInteractionEnabled = false
-        addSubview(capsule)
-        capsule.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            capsule.leadingAnchor.constraint(equalTo: leadingAnchor),
-            capsule.trailingAnchor.constraint(equalTo: trailingAnchor),
-            capsule.centerYAnchor.constraint(equalTo: centerYAnchor),
-            capsule.heightAnchor.constraint(equalToConstant: TrialSettings.pill),
-        ])
-        var parts: [UIView] = []
-        if let symbol {
-            let sign = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
+        backgroundColor = FormViewController.cellColor
+        layer.cornerRadius = TrialSettings.radius
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        var views: [UIView] = []
+        for (index, row) in rows.enumerated() {
+            let control = TapControl()
+            control.pressScale = 1
+            control.ripple = true
+            control.rippleCornerRadius = 0
+            control.onTap = { Haptics.item(); row.action() }
+            let sign = UIImageView(image: UIImage(systemName: row.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
             sign.tintColor = Theme.accentInk
             sign.contentMode = .center
             sign.widthAnchor.constraint(equalToConstant: 26).isActive = true
-            parts.append(sign)
-        }
-        let name = UILabel(title, font: Theme.font(17))
-        name.setContentCompressionResistancePriority(.required, for: .horizontal)
-        parts.append(name)
-        let value = UILabel(detail, font: Theme.font(17), color: .secondaryLabel)
-        value.textAlignment = .right
-        value.lineBreakMode = .byTruncatingMiddle
-        value.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        parts.append(value)
-        if action != nil {
+            let name = UILabel(row.title, font: Theme.font(17))
             let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
             chevron.tintColor = .tertiaryLabel
             chevron.setContentHuggingPriority(.required, for: .horizontal)
-            parts.append(chevron)
+            let line = UIStackView(.horizontal, spacing: 14, alignment: .center, [sign, name, chevron])
+            line.isUserInteractionEnabled = false
+            control.addSubview(line)
+            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18))
+            if index > 0 {
+                let rule = UIView()
+                rule.backgroundColor = .separator
+                rule.isUserInteractionEnabled = false
+                control.addSubview(rule)
+                rule.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    rule.topAnchor.constraint(equalTo: control.topAnchor),
+                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 18 + 26 + 14),
+                    rule.trailingAnchor.constraint(equalTo: control.trailingAnchor),
+                    rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                ])
+            }
+            control.isAccessibilityElement = true
+            control.accessibilityLabel = row.title
+            control.accessibilityTraits = .button
+            views.append(control)
         }
-        let stack = UIStackView(.horizontal, spacing: 10, alignment: .center, parts)
-        stack.isUserInteractionEnabled = false
-        capsule.addSubview(stack)
-        stack.pin(to: capsule, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 18))
-        rippleCornerRadius = TrialSettings.pill / 2
-        isEnabled = action != nil
-        onTap = action.map { action in { Haptics.item(); action() } }
-        isAccessibilityElement = true
-        accessibilityLabel = detail.isEmpty ? title : title + ", " + detail
-        accessibilityTraits = action == nil ? .staticText : .button
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-}
-
-/// Four capsule tiles, two by two, on the rows' colour: the sign, the name and the value.
-final class TrialSettingsTiles: UIView {
-    static let height: CGFloat = 2 * 60 + 10
-
-    init(_ tiles: [SettingsTile]) {
-        super.init(frame: .zero)
-        var lines: [UIView] = []
-        for start in stride(from: 0, to: tiles.count, by: 2) {
-            let line = UIStackView(.horizontal, spacing: 10, alignment: .fill, tiles[start ..< min(start + 2, tiles.count)].map(Self.tile))
-            line.distribution = .fillEqually
-            lines.append(line)
-        }
-        let stack = UIStackView(.vertical, spacing: 10, alignment: .fill, lines)
+        let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
         stack.distribution = .fillEqually
         addSubview(stack)
         stack.pin(to: self, insets: .zero)
@@ -385,34 +365,6 @@ final class TrialSettingsTiles: UIView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
-
-    private static func tile(_ tile: SettingsTile) -> UIView {
-        let control = TapControl()
-        control.backgroundColor = FormViewController.cellColor
-        control.layer.cornerRadius = 30
-        control.layer.cornerCurve = .continuous
-        control.rippleCornerRadius = 30
-        control.onTap = { Haptics.item(); tile.action() }
-        let sign = UIImageView(image: UIImage(systemName: tile.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
-        sign.tintColor = Theme.accentInk
-        let name = UILabel(tile.title, font: Theme.font(12.5), color: .secondaryLabel)
-        let value = UILabel(tile.value, font: Theme.font(16, .semibold))
-        value.adjustsFontSizeToFitWidth = true
-        value.minimumScaleFactor = 0.7
-        let top = UIStackView(.horizontal, spacing: 5, alignment: .center, [sign, name])
-        let stack = UIStackView(.vertical, spacing: 3, alignment: .leading, [top, value])
-        stack.isUserInteractionEnabled = false
-        control.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 20),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: control.trailingAnchor, constant: -16),
-            stack.centerYAnchor.constraint(equalTo: control.centerYAnchor),
-        ])
-        control.isAccessibilityElement = true
-        control.accessibilityLabel = tile.title + ", " + tile.value
-        control.accessibilityTraits = .button
-        return control
-    }
 }
+
 #endif
