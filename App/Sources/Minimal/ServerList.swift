@@ -66,9 +66,12 @@ struct DisclosureSpring {
         // a slower spring to shut (0.52 s), and at shut it does not stop dead: it carries on
         // a little past (the list below comes up a few points into the gap) and settles back
         // with a small bounce, like a lid that lands.
-        if target == 0, closeTime != nil {
-            let response: CGFloat = landed ? 0.34 : 0.52
-            let ratio: CGFloat = landed ? 0.5 : 1
+        // 2.87 (the owner: «a few variants would be better»): the closing spring is a choice
+        // in the lab menu (`Trial.CloseSpring`); «as in the app» runs the release's below.
+        let feel = Trial.closeSpring
+        if target == 0, closeTime != nil, feel != .app {
+            let response: CGFloat = landed ? feel.landResponse : feel.response
+            let ratio: CGFloat = landed ? feel.landRatio : 1
             let goal: CGFloat = landed ? 0 : -0.05
             let omega = 2 * .pi / response
             let stiffness = omega * omega
@@ -80,7 +83,16 @@ struct DisclosureSpring {
                 value += velocity * h
                 left -= h
             }
-            if !landed, value <= 0 { landed = true }
+            if !landed, value <= 0 {
+                // Without a bounce it stops at shut, as the release does.
+                if feel.bounce == 0 {
+                    value = 0
+                    velocity = 0
+                    closeTime = nil
+                    return
+                }
+                landed = true
+            }
             if landed, abs(value) < 0.0006, abs(velocity) < 0.01 {
                 value = 0
                 velocity = 0
@@ -2288,7 +2300,10 @@ final class ServerListView: UIScrollView {
             y += height + Self.gap
             #if LAB
             // PTLab 2.86: a closing that has landed bounces the list below it a few points.
-            if let spring = springs[section.id], spring.landed { y += max(-6, min(4, spring.value * 110)) }
+            if let spring = springs[section.id], spring.landed {
+                let bounce = Trial.closeSpring.bounce
+                y += max(-bounce, min(bounce * 0.7, spring.value * bounce * 18))
+            }
             #endif
         }
         var height = max(0, y - Self.gap) + 24

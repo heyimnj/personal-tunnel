@@ -29,6 +29,70 @@ enum Trial {
     static var ring: Bool { false }
 
     /// What the root is built from: a change builds the interface again.
+    /// 2.86–2.87 (the owner: the closing «just shuts»): how a subscription closes — the
+    /// spring to shut, and how it lands.
+    enum CloseSpring: String, CaseIterable {
+        /// а — slower, lands with a small bounce of the list below.
+        case soft
+        /// б — slower, stops at shut.
+        case calm
+        /// в — slow and long, a barely-there landing.
+        case slow
+        /// г — quicker, a livelier bounce.
+        case lively
+        /// As in the app (0.36 s, stops dead).
+        case app
+
+        var title: String {
+            switch self {
+            case .soft: return "а · Мягкая с отскоком"
+            case .calm: return "б · Мягкая без отскока"
+            case .slow: return "в · Медленная, лёгкое приземление"
+            case .lively: return "г · Упругая, заметный отскок"
+            case .app: return "Как в приложении"
+            }
+        }
+
+        /// The spring to shut (s); the landing's spring (s) and damping; the list's furthest move (pt).
+        var response: CGFloat {
+            switch self {
+            case .soft, .calm: return 0.52
+            case .slow: return 0.7
+            case .lively: return 0.44
+            case .app: return 0.36
+            }
+        }
+
+        var landResponse: CGFloat {
+            switch self {
+            case .slow: return 0.42
+            case .lively: return 0.3
+            default: return 0.34
+            }
+        }
+
+        var landRatio: CGFloat {
+            switch self {
+            case .soft: return 0.5
+            case .slow: return 0.7
+            case .lively: return 0.32
+            default: return 1
+            }
+        }
+
+        var bounce: CGFloat {
+            switch self {
+            case .soft: return 6
+            case .slow: return 3
+            case .lively: return 10
+            default: return 0
+            }
+        }
+    }
+
+    static let closeSpringKey = "pt.lab.trial.closeSpring"
+    static var closeSpring: CloseSpring { CloseSpring(rawValue: UserDefaults.standard.string(forKey: closeSpringKey) ?? "") ?? .soft }
+
     /// 2.84 (the owner): a closing subscription's servers fall apart into particles.
     static let dustKey = "pt.lab.trial.dust"
     static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
