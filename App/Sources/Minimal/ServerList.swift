@@ -55,10 +55,41 @@ struct DisclosureSpring {
     /// 0.34 s, fast at first and slowing to a stop, with no long tail.
     var closeTime: CGFloat?
     var closeFrom: CGFloat = 1
+    /// PTLab 2.86: the closing has reached shut and is settling (the value briefly below 0).
+    var landed = false
 
     /// The system's own feel: opening is the "snappy" spring (a hint of bounce as the
     /// container lands), closing the "smooth" one (no bounce) and a little quicker.
     mutating func step(_ dt: CGFloat) {
+        #if LAB
+        // PTLab 2.86 (the owner: «the closing is too quick — it just shuts, nothing to it»):
+        // a slower spring to shut (0.52 s), and at shut it does not stop dead: it carries on
+        // a little past (the list below comes up a few points into the gap) and settles back
+        // with a small bounce, like a lid that lands.
+        if target == 0, closeTime != nil {
+            let response: CGFloat = landed ? 0.34 : 0.52
+            let ratio: CGFloat = landed ? 0.5 : 1
+            let goal: CGFloat = landed ? 0 : -0.05
+            let omega = 2 * .pi / response
+            let stiffness = omega * omega
+            let damping = 2 * ratio * omega
+            var left = min(dt, 1.0 / 30)
+            while left > 0 {
+                let h = min(left, 1.0 / 240)
+                velocity += (stiffness * (goal - value) - damping * velocity) * h
+                value += velocity * h
+                left -= h
+            }
+            if !landed, value <= 0 { landed = true }
+            if landed, abs(value) < 0.0006, abs(velocity) < 0.01 {
+                value = 0
+                velocity = 0
+                closeTime = nil
+                landed = false
+            }
+            return
+        }
+        #endif
         if target == 0, closeTime != nil {
             // 3.10.8 (the owner: still a drag at the end — «try a new shape, imitate a
             // spring»): a real spring again, aimed a little past shut (4 %), and it stops
@@ -2123,7 +2154,11 @@ final class ServerListView: UIScrollView {
         var moving = false
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
             spring.step(dt)
+            #if LAB
+            if spring.target == 0, spring.value < 0, !spring.landed { spring = DisclosureSpring(0) }
+            #else
             if spring.target == 0, spring.value < 0 { spring = DisclosureSpring(0) }
+            #endif
 
             springs[id] = spring
             if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
@@ -2147,6 +2182,10 @@ final class ServerListView: UIScrollView {
     /// Height of the open part of a subscription right now.
     private func revealed(_ section: Section) -> CGFloat {
         let value = springs[section.id]?.value ?? 0
+        #if LAB
+        // Landed (PTLab 2.86): shut, whatever the bounce does.
+        if springs[section.id]?.landed == true { return 0 }
+        #endif
         let body = bodyHeight(section)
         if let distance = travel[section.id] { return max(0, min(body + 8, value * distance)) }
         return value > 0.5 ? body : 0
@@ -2247,6 +2286,10 @@ final class ServerListView: UIScrollView {
             }
             if pictures[section.id] != nil { placePicture(section.id, surface) }
             y += height + Self.gap
+            #if LAB
+            // PTLab 2.86: a closing that has landed bounces the list below it a few points.
+            if let spring = springs[section.id], spring.landed { y += max(-6, min(4, spring.value * 110)) }
+            #endif
         }
         var height = max(0, y - Self.gap) + 24
         // With room above (the search), a short list is still long enough to tuck
