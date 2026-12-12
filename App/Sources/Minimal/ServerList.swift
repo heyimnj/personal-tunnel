@@ -356,6 +356,8 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// Every placement (the swipe offset), on every frame: the list moves the
     /// surface with a card that has none of its own.
     var onSlide: ((CGFloat) -> Void)?
+    /// PTLab 2.80: every placement of the card, for its own colour while it is swiped.
+    var onOffset: ((CGFloat) -> Void)?
     /// The actions' plate, beside the card; touches outside it reach the row.
     private let rail = PassThroughView()
     private let plate = ActionPlate()
@@ -492,6 +494,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         let move = offset == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: offset, y: 0)
         if let host, host.transform != move { host.transform = move }
         onSlide?(offset)
+        onOffset?(offset)
         // 3.6.17 (the owner: «Выбрать несколько» from the swipe left long names cut,
         // the ping gone): the action emptied the buttons (none while selecting) while
         // the plate stood open, and an empty plate was never placed again — it stayed
@@ -697,6 +700,14 @@ final class ServerRowView: SwipeRow {
         card.layer.cornerCurve = .continuous
         front.addSubview(card)
         host = card
+        #if LAB
+        // PTLab 2.80 (the owner: swiped, the row and its actions ran together): with the
+        // rows in the card's colour, a swiped row and its plate each take a colour of their own.
+        if Trial.cardRows {
+            tileColor = SurfaceView.container
+            onOffset = { [weak self] offset in self?.showSwiped(offset < -0.5) }
+        }
+        #endif
         globe.tintColor = .label
         check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
@@ -921,6 +932,13 @@ final class ServerRowView: SwipeRow {
     /// PTLab 2.79: the card's colour at rest when it is not the default (the chosen
     /// server on the accent).
     var restColor: UIColor?
+    private var swiped = false
+
+    private func showSwiped(_ value: Bool) {
+        guard value != swiped, !plain else { return }
+        swiped = value
+        card.backgroundColor = value ? SurfaceView.container : (restColor ?? .secondarySystemGroupedBackground)
+    }
 
     func setHeld(_ held: Bool) {
         UIView.animate(withDuration: 0.18) {
@@ -950,10 +968,17 @@ final class TrafficRing: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    /// `share` 0…1 of the limit used; nil hides the ring.
-    func show(_ share: CGFloat?) {
+    private let mark = UILabel("", font: Theme.font(11, .semibold), color: .secondaryLabel)
+
+    /// `share` 0…1 of the limit used; nil hides the ring. `sign` inside it: «∞» without a limit.
+    func show(_ share: CGFloat?, sign: String? = nil) {
         isHidden = share == nil
         fill.strokeEnd = share ?? 0
+        if mark.superview == nil {
+            mark.textAlignment = .center
+            addSubview(mark)
+        }
+        mark.text = sign
         recolor()
     }
 
@@ -973,6 +998,7 @@ final class TrafficRing: UIView {
                                 startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
         track.frame = bounds
         fill.frame = bounds
+        mark.frame = bounds
         track.path = path
         fill.path = path
     }
@@ -2028,6 +2054,10 @@ final class ServerListView: UIScrollView {
                 let eased = reveal * reveal * (3 - 2 * reveal)
                 if surface.info.alpha != eased { surface.info.alpha = eased }
                 surface.info.lift = -4 * (1 - eased)
+                #if LAB
+                // PTLab 2.80 (the owner): the traffic and expiry line comes and goes as the servers do.
+                Self.settle(surface.info, shown: shown, over: Self.infoHeight + Self.tail + 3)
+                #endif
             }
             if section.hasInfo { stripTop += Self.infoHeight - Self.infoRise }
             // The provider's description, uncovered by the edge like the rest.
@@ -2041,6 +2071,10 @@ final class ServerListView: UIScrollView {
                 let clip = CGRect(x: Self.noteInset, y: stripTop + 2, width: full.width, height: max(0, min(full.height, noteShown - 2)))
                 if surface.noteClip.frame != clip { surface.noteClip.frame = clip }
                 surface.noteClip.alpha = max(0, min(1, noteShown / noteHeight))
+                #if LAB
+                // PTLab 2.80 (the owner): the description comes and goes as the servers do.
+                Self.settle(surface.noteClip, shown: noteShown, over: noteHeight + Self.tail + 3)
+                #endif
             }
             stripTop += noteHeight
             let filtersShown = shown - (stripTop - Self.headerHeight)
@@ -2051,6 +2085,9 @@ final class ServerListView: UIScrollView {
                 let filterFrame = CGRect(x: 0, y: stripTop, width: width, height: min(Self.filterHeight, filtersShown))
                 if surface.filters.frame != filterFrame { surface.filters.frame = filterFrame }
                 surface.filters.alpha = min(1, filtersShown / Self.filterHeight)
+                #if LAB
+                Self.settle(surface.filters, shown: filtersShown, over: Self.filterHeight + Self.tail + 3)
+                #endif
             }
             surface.show(progress: min(1, progress), standalone: section.standalone, closing: !isOpen(section.id))
             // 3.5.3 (the owner's video): while the card folds, the filters reach its
@@ -2092,6 +2129,25 @@ final class ServerListView: UIScrollView {
         }
         placeRows()
     }
+
+    #if LAB
+    /// PTLab 2.80: what a server card does as the moving edge uncovers it — it fades in and
+    /// comes down the last few points, a touch smaller until in place.
+    private static func settle(_ view: UIView, shown: CGFloat, over distance: CGFloat) {
+        let t = max(0, min(1, shown / max(1, distance)))
+        let eased = t * t * (3 - 2 * t)
+        if view.alpha != eased { view.alpha = eased }
+        // On the content (the sublayers), not the view: the list sets these views' frames.
+        let scale = 0.98 + 0.02 * eased
+        let transform = eased < 1 ? CATransform3DScale(CATransform3DMakeTranslation(0, -8 * (1 - eased), 0), scale, scale, 1) : CATransform3DIdentity
+        if !CATransform3DEqualToTransform(view.layer.sublayerTransform, transform) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            view.layer.sublayerTransform = transform
+            CATransaction.commit()
+        }
+    }
+    #endif
 
     /// Creates, reuses and positions the server rows that are on screen.
     private func placeRows() {

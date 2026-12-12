@@ -28,8 +28,25 @@ final class MinimalSettingsViewController: FormViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         // The tiles' values (a rule added, the DNS changed) as they are now.
-        if Self.tiles { rebuild() }
+        if Self.tiles || Self.trial { rebuild() }
+        // PTLab 2.80: the variants have no large title on their root page (the version is at the top).
+        if Self.trial { navigationController?.setNavigationBarHidden(true, animated: animated) }
         super.viewWillAppear(animated)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if Self.trial, navigationController?.topViewController !== self {
+            navigationController?.setNavigationBarHidden(false, animated: animated)
+        }
+    }
+
+    private static var trial: Bool {
+        #if LAB
+        Trial.settings != .off
+        #else
+        false
+        #endif
     }
 
 
@@ -196,6 +213,16 @@ final class MinimalSettingsViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
+        #if LAB
+        // PTLab 2.80: the settings variants on the app's rounded rows (`TrialSettings`).
+        if Trial.settings != .off {
+            wallpaper?.removeFromSuperview()
+            wallpaper = nil
+            tableView.backgroundView = nil
+            tableView.backgroundColor = .systemGroupedBackground
+            return TrialSettings.build(push: { [weak self] in self?.push($0) }, rebuild: { [weak self] in self?.rebuild() })
+        }
+        #endif
         if Self.tiles { return buildTiles() }
         // 3.5 (the owner's choice): grouped by what they do; the network page
         // («Сеть и безопасность») is split into its parts.

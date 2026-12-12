@@ -408,12 +408,23 @@ final class LabHomeViewController: UIViewController {
             Trial.set(!Trial.cardRows, for: Trial.cardRowsKey)
             self?.showClose()
         }
-        let ring = UIAction(title: "Кольцо трафика у подписки", subtitle: "Слева в шапке подписки: сколько трафика израсходовано (если у подписки есть лимит)",
+        let settingsLooks: [(Trial.Settings, String, String)] = [
+            (.off, "Выкл — как сейчас", "Что выбрано в «Стиле плиток»"),
+            (.tiles, "а · Плитки со значениями", "Четыре круглые плитки (Тема, Язык, Подписки, Kill switch), ниже строки приложения; версия — своей строкой в середине"),
+            (.sections, "б · Общие · Сеть · Данные", "Версия сверху, переключатель разделов, строки приложения со значениями; в «Сети» — Подключение, Маршрутизация, Пинг"),
+        ]
+        let settingsMenu = UIMenu(title: "Настройки", subtitle: settingsLooks.first { $0.0 == Trial.settings }?.1, children: settingsLooks.map { value, name, note in
+            UIAction(title: name, subtitle: note, state: Trial.settings == value ? .on : .off) { [weak self] _ in
+                Trial.set(value.rawValue, for: Trial.settingsKey)
+                self?.showClose()
+            }
+        })
+        let ring = UIAction(title: "Кольцо трафика у подписки", subtitle: "Слева в шапке каждой подписки: доля израсходованного лимита. Без лимита — пустое кольцо со знаком ∞; если панель не сообщает трафик — пустое кольцо",
                             state: Trial.ring ? .on : .off) { [weak self] _ in
             Trial.set(!Trial.ring, for: Trial.ringKey)
             self?.showClose()
         }
-        let trial = UIMenu(title: "Пробные раскладки (12.12)", subtitle: "Что осталось после 2.78; Классика не меняется", children: [barMenu, cardRows, ring])
+        let trial = UIMenu(title: "Пробные раскладки (12.12)", subtitle: "Что осталось после 2.78; Классика не меняется", children: [barMenu, settingsMenu, cardRows, ring])
         closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [trial, tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
     }
 

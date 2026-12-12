@@ -11,19 +11,24 @@ import UIKit
 enum Trial {
     /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
     enum Bar: String { case off, pill, underline }
+    /// The settings root (2.80: on the app's rounded rows).
+    enum Settings: String { case off, tiles, sections }
 
     static let barKey = "pt.lab.trial.bar"
+    static let settingsKey = "pt.lab.trial.settings"
+    static let sectionKey = "pt.lab.trial.settingsSection"
     static let cardRowsKey = "pt.lab.trial.cardRows"
     static let ringKey = "pt.lab.trial.ring"
 
     static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .off }
+    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .off }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
     /// The small ring of used traffic at the start of a subscription's head.
     static var ring: Bool { UserDefaults.standard.object(forKey: ringKey) as? Bool ?? true }
 
     /// What the root is built from: a change builds the interface again.
-    static var signature: String { "\(bar.rawValue)|\(cardRows)|\(ring)" }
+    static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)" }
 
     static func set(_ value: Any, for key: String) {
         UserDefaults.standard.set(value, forKey: key)
@@ -34,8 +39,8 @@ enum Trial {
 // MARK: - Top bar
 
 /// The words at the top. «pill»: a round outlined capsule, the current word in the accent
-/// on a round capsule of its own. «underline»: the words in a soft round capsule, a short
-/// round accent line under the current one that follows the swipe.
+/// on a round capsule of its own. «underline»: the words on the background, a short accent
+/// line with round ends under the current one that follows the swipe.
 final class TrialTopBar: UIView {
     static let height: CGFloat = 52
     var onSelect: ((Int) -> Void)?
@@ -68,7 +73,7 @@ final class TrialTopBar: UIView {
             capsule.layer.borderWidth = 1
             marker.backgroundColor = Theme.accent.withAlphaComponent(0.16)
         case .underline, .off:
-            capsule.backgroundColor = UIColor.label.withAlphaComponent(0.06)
+            // 2.80 (the owner): no capsule behind the words — only the line has round ends.
             marker.backgroundColor = Theme.accentInk
         }
         recolor()
@@ -87,7 +92,7 @@ final class TrialTopBar: UIView {
 
     private func recolor() {
         let current = Int(progress.rounded())
-        capsule.layer.borderColor = UIColor.label.withAlphaComponent(0.14).cgColor
+        if look == .pill { capsule.layer.borderColor = UIColor.label.withAlphaComponent(0.14).cgColor }
         for (index, button) in buttons.enumerated() {
             button.setTitleColor(index == current ? Theme.accentInk : Theme.text.withAlphaComponent(0.55), for: .normal)
             if index == current { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
@@ -128,8 +133,8 @@ final class TrialTopBar: UIView {
             for (index, button) in buttons.enumerated() {
                 button.frame = CGRect(x: 4 + CGFloat(index) * width, y: 0, width: width, height: height - 6)
             }
-            let line: CGFloat = 26
-            marker.frame = CGRect(x: 4 + progress * width + (width - line) / 2, y: height - 10, width: line, height: 4)
+            let line: CGFloat = 28
+            marker.frame = CGRect(x: 4 + progress * width + (width - line) / 2, y: height - 9, width: line, height: 4)
             marker.layer.cornerRadius = 2
         }
     }
@@ -239,6 +244,149 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         guard pager.bounds.width > 0 else { return }
         page = Int((pager.contentOffset.x / pager.bounds.width).rounded())
         setNeedsStatusBarAppearanceUpdate()
+    }
+}
+
+// MARK: - Settings
+
+/// 2.80 (the owner: «keep the variants, but with the app's rounded rows and buttons at the
+/// app's sizes»): «tiles» — four rounded tiles with their values, then the app's rows with
+/// the version as a row of its own in the middle; «sections» — the version, the switch
+/// «Общие · Сеть · Данные» and only that part's rows, with their values.
+enum TrialSettings {
+    static func build(push: @escaping (UIViewController) -> Void, rebuild: @escaping () -> Void) -> [FormSection] {
+        let library = App.shared.library
+        let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
+        let servers = library.subscriptions.reduce(0) { $0 + $1.nodes.count }
+        let subscriptionsValue = [subscriptions > 0 ? Format.plural(subscriptions, L("подписка"), L("подписки"), L("подписок")) : nil,
+                                  Format.plural(servers, L("сервер"), L("сервера"), L("серверов"))].compactMap { $0 }.joined(separator: " · ")
+        let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
+        let language = ["ru": "Русский", "en": "English"][Prefs.language] ?? L("Системный")
+        let pingMode = ["classic": L("Классика"), "alternative": L("Альтернативный")][Prefs.pingMode] ?? L("Основной")
+        let updateHour = Prefs.subscriptionUpdateOptions.first { $0.value == String(Prefs.subscriptionUpdateHour) }?.title ?? ""
+        let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
+        let version = AboutViewController.version
+        func item(_ symbol: String, _ title: String, _ detail: String = "", _ make: @escaping () -> UIViewController) -> FormRow {
+            .symbol(symbol, .item(title: title, detail: detail) { push(make()) })
+        }
+
+        switch Trial.settings {
+        case .tiles:
+            let tiles: [SettingsTile] = [
+                SettingsTile(symbol: "paintpalette", title: L("Тема"), value: theme) { push(AppearanceViewController()) },
+                SettingsTile(symbol: "globe", title: L("Язык"), value: language) { push(LanguageViewController()) },
+                SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue) { push(SubscriptionsViewController()) },
+                SettingsTile(symbol: "wifi", title: "Kill switch", value: onOff(Prefs.killSwitch)) { push(NetworkSettingsViewController(.connection)) },
+            ]
+            return [
+                FormSection([.plain(height: TrialSettingsTiles.height) { TrialSettingsTiles(tiles) }]),
+                FormSection([
+                    item("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
+                    item("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
+                    item("network", "DNS", DNSViewController.currentTitle) { DNSViewController() },
+                    item("arrow.triangle.branch", L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() },
+                ]),
+                FormSection([.symbol("info.circle", .value(title: L("Версия"), detail: { version }))]),
+                FormSection([
+                    item("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() },
+                    item("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
+                    item("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
+                    item("info.circle", L("О приложении")) { AboutViewController() },
+                ]),
+            ]
+        case .sections, .off:
+            let index = min(max(UserDefaults.standard.integer(forKey: Trial.sectionKey), 0), 2)
+            var result: [FormSection] = [
+                FormSection([.plain(height: 22) {
+                    let label = UILabel(version, font: Theme.font(13), color: .secondaryLabel)
+                    label.textAlignment = .center
+                    return label
+                }]),
+                FormSection([.plain(height: SettingsSegments.height) {
+                    SettingsSegments([L("Общие"), L("Сеть"), L("Данные")], selected: index) { chosen in
+                        UserDefaults.standard.set(chosen, forKey: Trial.sectionKey)
+                        Haptics.tap()
+                        rebuild()
+                    }
+                }]),
+            ]
+            switch index {
+            case 1:
+                result.append(FormSection(L("Подключение"), [
+                    item("wifi", "Kill switch", onOff(Prefs.killSwitch)) { NetworkSettingsViewController(.connection) },
+                    item("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
+                ]))
+                result.append(FormSection(L("Маршрутизация"), [
+                    item("arrow.triangle.swap", L("Маршрутизация и DNS")) { NetworkSettingsViewController(.routing) },
+                    item("network", "DNS", DNSViewController.currentTitle) { DNSViewController() },
+                    item("arrow.triangle.branch", L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() },
+                ]))
+                result.append(FormSection(L("Пинг"), [
+                    item("waveform.path.ecg", L("Пинг"), pingMode) { NetworkSettingsViewController(.ping) },
+                ]))
+            case 2:
+                result.append(FormSection([
+                    item("folder", L("Подписки"), subscriptionsValue) { SubscriptionsViewController() },
+                    item("arrow.clockwise", L("Обновление подписок"), Prefs.autoUpdateSubscriptions ? updateHour : onOff(false)) { NetworkSettingsViewController(.updates) },
+                    item("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() },
+                    item("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
+                ]))
+            default:
+                result.append(FormSection([
+                    item("circle.lefthalf.filled", L("Тема"), theme) { AppearanceViewController() },
+                    item("globe", L("Язык"), language) { LanguageViewController() },
+                    item("paintpalette", L("Внешний вид")) { AppearanceViewController() },
+                    item("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
+                    item("info.circle", L("О приложении")) { AboutViewController() },
+                ]))
+            }
+            return result
+        }
+    }
+}
+
+/// Four rounded tiles, two by two, on the app's card colour: the sign, the name and the value.
+final class TrialSettingsTiles: UIView {
+    static let height: CGFloat = 2 * 74 + 10
+
+    init(_ tiles: [SettingsTile]) {
+        super.init(frame: .zero)
+        var lines: [UIView] = []
+        for start in stride(from: 0, to: tiles.count, by: 2) {
+            let line = UIStackView(.horizontal, spacing: 10, alignment: .fill, tiles[start ..< min(start + 2, tiles.count)].map(Self.tile))
+            line.distribution = .fillEqually
+            lines.append(line)
+        }
+        let stack = UIStackView(.vertical, spacing: 10, alignment: .fill, lines)
+        stack.distribution = .fillEqually
+        addSubview(stack)
+        stack.pin(to: self, insets: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func tile(_ tile: SettingsTile) -> UIView {
+        let control = TapControl()
+        control.backgroundColor = .secondarySystemGroupedBackground
+        control.layer.cornerRadius = 16
+        control.layer.cornerCurve = .continuous
+        control.onTap = { Haptics.item(); tile.action() }
+        let sign = UIImageView(image: UIImage(systemName: tile.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)))
+        sign.tintColor = Theme.accentInk
+        let name = UILabel(tile.title, font: Theme.font(13), color: .secondaryLabel)
+        let value = UILabel(tile.value, font: Theme.font(17, .semibold))
+        value.adjustsFontSizeToFitWidth = true
+        value.minimumScaleFactor = 0.75
+        let top = UIStackView(.horizontal, spacing: 6, alignment: .center, [sign, name])
+        let stack = UIStackView(.vertical, spacing: 6, alignment: .leading, [top, value])
+        stack.isUserInteractionEnabled = false
+        control.addSubview(stack)
+        stack.pin(to: control, insets: UIEdgeInsets(top: 12, left: 14, bottom: 12, right: 12))
+        control.isAccessibilityElement = true
+        control.accessibilityLabel = tile.title + ", " + tile.value
+        control.accessibilityTraits = .button
+        return control
     }
 }
 #endif

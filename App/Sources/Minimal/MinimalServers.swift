@@ -1162,10 +1162,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             #if LAB
             // PTLab 2.79 (the owner, mock-up S2): the traffic ring at the start of the head.
             let info = subscription.info
-            if Trial.ring, info.isLimited, let used = info.usedBytes, let total = info.totalBytes, total > 0 {
+            // 2.80 (the owner): on every subscription — without a limit an empty ring with «∞»,
+            // without any figures from the panel an empty ring.
+            if !Trial.ring || subscription.isStandalone {
+                header.ring.show(nil)
+            } else if info.isLimited, let used = info.usedBytes, let total = info.totalBytes, total > 0 {
                 header.ring.show(min(1, max(0, CGFloat(used) / CGFloat(total))))
             } else {
-                header.ring.show(nil)
+                header.ring.show(0, sign: info.usedBytes != nil ? "∞" : nil)
             }
             #endif
         }
@@ -1468,7 +1472,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // 3.6.15 (the owner): the bottom bar stays above the dim for a held server and
         // a held subscription alike.
         let keep: [UIView] = layout == .bottom ? [animatedBar, plusButton as UIView].compactMap { $0 } : []
-        HoldMenuView.show(in: view, at: list.convert(point, to: view), title: title, items: items, source: source, keep: keep, onDismiss: release)
+        // PTLab 2.80 (the owner): a held subscription shows its description under its lifted card.
+        let detail = tag == nil ? subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        HoldMenuView.show(in: view, at: list.convert(point, to: view), title: title, items: items, source: source, keep: keep, detail: detail, onDismiss: release)
     }
 
     private func togglePin(_ key: String) {

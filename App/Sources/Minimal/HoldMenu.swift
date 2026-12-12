@@ -144,7 +144,7 @@ final class HoldMenuView: UIView {
     /// servers sheet's bottom bar stayed under a held server but vanished under a
     /// held subscription, whose lifted picture covered it — now it stays in both).
     static func show(in host: UIView, at point: CGPoint, title: String, items: [HoldMenuItem], source: (view: UIView, rect: CGRect, lift: CGRect)? = nil,
-                     keep: [UIView] = [], onDismiss: (() -> Void)? = nil) {
+                     keep: [UIView] = [], detail: String? = nil, onDismiss: (() -> Void)? = nil) {
         let menu = HoldMenuView(frame: host.bounds)
         menu.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         menu.onDismiss = onDismiss
@@ -165,7 +165,17 @@ final class HoldMenuView: UIView {
                let end = menu.liftServer(server, from: source.view) {
                 row = end
             } else if !source.lift.isNull {
+                #if LAB
+                // PTLab 2.80 (the owner): a held subscription rises as a held server does,
+                // its description coming in under it.
+                if let surface = source.view as? SurfaceView, let end = menu.liftSubscription(surface, detail: detail) {
+                    row = end
+                } else {
+                    menu.lift(source.view, source.lift)
+                }
+                #else
                 menu.lift(source.view, source.lift)
+                #endif
             }
         }
         if menu.dims { menu.keep(keep) }
@@ -215,8 +225,57 @@ final class HoldMenuView: UIView {
     /// content (down, or up near the bottom). Returns where it ends, for the menu.
     private func liftServer(_ row: ServerRowView, from view: UIView) -> CGRect? {
         let (card, height, layout) = row.liftedCard()
-        liftedLayout = layout
         let start = view.convert(CGRect(x: 0, y: 0, width: view.bounds.width, height: min(view.bounds.height, ServerListView.rowHeight)), to: self)
+        let end = raise(card, height: height, layout: layout, from: start, source: view)
+        // 3.11.3 (the owner: the top server's own card showed behind its lifted one): hidden,
+        // not made clear — the list sets its rows' alpha as it lays them out.
+        row.isHidden = true
+        hiddenRow = row
+        return end
+    }
+
+    #if LAB
+    /// PTLab 2.80: a card of the subscription's head (its picture) that rises 4 % larger with a
+    /// shadow, as a server's does, and grows to show the provider's description under it.
+    private func liftSubscription(_ surface: SurfaceView, detail: String?) -> CGRect? {
+        let head = CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
+        guard head.width > 1, head.height > 1,
+              let picture = surface.resizableSnapshotView(from: head, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+        let card = UIView(frame: CGRect(origin: .zero, size: head.size))
+        card.backgroundColor = SurfaceView.card
+        card.layer.cornerRadius = 22
+        card.layer.cornerCurve = .continuous
+        card.clipsToBounds = true
+        picture.frame = CGRect(origin: .zero, size: head.size)
+        picture.autoresizingMask = []
+        card.addSubview(picture)
+        var height = head.height
+        var label: UILabel?
+        if let detail, !detail.isEmpty {
+            let text = UILabel(detail, font: ServerListView.noteFont, color: .secondaryLabel, lines: 0)
+            let width = head.width - 40
+            let fitted = ceil(text.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+            let shown = min(fitted, 220)
+            text.frame = CGRect(x: 20, y: head.height, width: width, height: shown)
+            text.autoresizingMask = []
+            text.alpha = 0
+            text.transform = CGAffineTransform(translationX: 0, y: -8)
+            card.addSubview(text)
+            label = text
+            height += shown + 14
+        }
+        let layout: (Bool) -> Void = { open in
+            label?.alpha = open ? 1 : 0
+            label?.transform = open ? .identity : CGAffineTransform(translationX: 0, y: -8)
+        }
+        return raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface)
+    }
+    #endif
+
+    /// The lifted card rises from `start` — 4 % larger, a soft shadow under it — and grows
+    /// to `height`; returns where it ends, for the menu.
+    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView) -> CGRect {
+        liftedLayout = layout
         var end = start
         end.size.height = height
         if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
@@ -244,10 +303,6 @@ final class HoldMenuView: UIView {
         lifted = holder
         liftedFrom = start
         liftedSource = view
-        // 3.11.3 (the owner: the top server's own card showed behind its lifted one): hidden,
-        // not made clear — the list sets its rows' alpha as it lays them out.
-        row.isHidden = true
-        hiddenRow = row
         let dark = traitCollection.userInterfaceStyle == .dark
         let rise = UIViewPropertyAnimator(duration: 0.42, timingParameters: UISpringTimingParameters(dampingRatio: 0.78, initialVelocity: .zero))
         rise.addAnimations {
