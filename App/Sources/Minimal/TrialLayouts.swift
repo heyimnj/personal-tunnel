@@ -251,9 +251,17 @@ final class TrialTopBar: UIView {
 /// The pager's own pan stays out while a page inside has pages pushed (their swipe back wins).
 private final class TrialPager: UIScrollView {
     var blocked: (() -> Bool)?
+    /// Where a swipe may not start (the bar), in the pager's coordinates.
+    var excluded: (() -> CGRect)?
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         if gesture === panGestureRecognizer, blocked?() == true { return false }
+        if gesture === panGestureRecognizer, let area = excluded?(), !area.isNull {
+            // Where the touch began: the pan's own location has moved on by now.
+            let start = panGestureRecognizer.location(in: self).applying(CGAffineTransform(translationX: -panGestureRecognizer.translation(in: self).x,
+                                                                                         y: -panGestureRecognizer.translation(in: self).y))
+            if area.insetBy(dx: 0, dy: -8).contains(start) { return false }
+        }
         return super.gestureRecognizerShouldBegin(gesture)
     }
 }
@@ -281,6 +289,9 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         pager.bounces = false
         pager.delegate = self
         pager.blocked = { [weak self] in self?.pushedInside() ?? false }
+        // 2.88 (the owner: held and moved along the bar, the pages swapped): a swipe that
+        // starts on the bar does not page.
+        pager.excluded = { [weak self] in self.map { $0.bar.convert($0.bar.bounds, to: $0.pager) } ?? .null }
         view.addSubview(pager)
         for controller in pages {
             addChild(controller)
@@ -323,8 +334,17 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
     private func go(to index: Int) {
         Haptics.item()
         if index == page {
-            if index == 1, settings.viewControllers.count > 1 { settings.popToRootViewController(animated: true) }
+            // 2.88 (the owner: «as the bottom bar did»): a page not at its top goes up first;
+            // at its top, one page back — and so on to the start, a tap at a time.
             if index == 0 { home.reselect() }
+            if index == 1, let top = settings.topViewController {
+                if let scroll = MinimalRootViewController.scrollView(in: top),
+                   scroll.contentOffset.y > -scroll.adjustedContentInset.top + 1, !scroll.isSpringingToTop {
+                    scroll.springToTop()
+                } else if settings.viewControllers.count > 1 {
+                    settings.popViewController(animated: true)
+                }
+            }
             return
         }
         page = index

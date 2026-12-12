@@ -1775,6 +1775,11 @@ final class ServerListView: UIScrollView {
         let extent = max(160, contentOffset.y + bounds.height - surface.frame.minY - Self.headerHeight + 100)
         if open {
             let distance = max(1, min(body, max(extent, shown)))
+            // PTLab 2.88 (the owner: opened again quickly, it would not open): a closing that
+            // was still landing kept the subscription shut; opening ends the landing.
+            spring.landed = false
+            spring.closeTime = nil
+            if spring.velocity < 0 { spring.velocity = 0 }
             spring.value = shown / distance
             travel[id] = distance
             anchors[id] = nil

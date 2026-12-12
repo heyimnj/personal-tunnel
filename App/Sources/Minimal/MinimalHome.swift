@@ -354,7 +354,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// moved them to the screen's edge; 3.6.15, the owner: back — they fade quickly
     /// and are not in the way.)
     private func layoutDots() {
-        let last = view.bounds.height - view.safeAreaInsets.bottom - 20
+        var last = view.bounds.height - view.safeAreaInsets.bottom - 20
+        #if LAB
+        // PTLab 2.88 (the owner): a little higher.
+        if Trial.bar != .off { last -= 16 }
+        #endif
         for (index, control) in dotControls.enumerated() {
             let y = last - 22 - CGFloat(1 - index) * 26
             control.frame = CGRect(x: view.bounds.width - 20 - 22, y: y, width: 22, height: 22)
