@@ -19,11 +19,8 @@ final class MinimalSettingsViewController: FormViewController {
     static let tilesKey = "pt.lab.settingsTiles"
 
     static var tiles: Bool {
-        #if LAB
-        UserDefaults.standard.object(forKey: tilesKey) == nil ? true : UserDefaults.standard.bool(forKey: tilesKey)
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         false
-        #endif
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -219,7 +216,7 @@ final class MinimalSettingsViewController: FormViewController {
             wallpaper?.removeFromSuperview()
             wallpaper = nil
             tableView.backgroundView = nil
-            tableView.backgroundColor = .systemGroupedBackground
+            tableView.backgroundColor = Theme.background
             return TrialSettings.build(push: { [weak self] in self?.push($0) }, rebuild: { [weak self] in self?.rebuild() })
         }
         #endif
@@ -323,19 +320,13 @@ enum SettingsLook: String {
     static let chipsKey = "pt.lab.settingsChips"
 
     static var current: SettingsLook {
-        #if LAB
-        SettingsLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .list
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         .glass
-        #endif
     }
 
     static var chips: Bool {
-        #if LAB
-        UserDefaults.standard.bool(forKey: chipsKey)
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         false
-        #endif
     }
 
     /// The rest drawn this look's own way (not the list or the chips switch).

@@ -158,13 +158,9 @@ final class TunnelGlyph: UIView {
     static let stopLookKey = "pt.lab.stopLook"
 
     static var stopLook: StopLook {
-        #if LAB
-        // 2.66 (the owner): «5 · sonar» is off.
-        StopLook(rawValue: UserDefaults.standard.string(forKey: stopLookKey) ?? "").flatMap { $0 == .sonar ? nil : $0 } ?? .drain
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.12 (the owner, after PTLab 2.66): the green drains away.
         .drain
-        #endif
     }
 
     /// While `drain` or `erase` runs: when it began, its look and the colour it takes away.

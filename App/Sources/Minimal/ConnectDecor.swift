@@ -13,12 +13,9 @@ final class ConnectDecor: UIView {
     static let key = "pt.lab.buttonLook"
 
     static var look: Look {
-        #if LAB
-        Look(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .both
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.13 (the owner, after PTLab 2.72): the water and the rim light together.
         .both
-        #endif
     }
 
     /// 3.13 (the owner: the water and the light sometimes jumped the moment the tunnel came
@@ -45,12 +42,9 @@ final class ConnectDecor: UIView {
     static let waterKey = "pt.lab.waterColour"
 
     static var water: Water {
-        #if LAB
-        Water(rawValue: UserDefaults.standard.string(forKey: waterKey) ?? "") ?? .accentThenGreen
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.13.1 (the owner chose 1 of PTLab 2.75's colours).
         .accentThenGreen
-        #endif
     }
 
     /// The water's colour for a state.

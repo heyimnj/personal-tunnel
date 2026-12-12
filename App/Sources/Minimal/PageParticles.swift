@@ -20,11 +20,8 @@ final class PageParticles {
     static let key = "pt.lab.pageParticles"
 
     static var enabled: Bool {
-        #if LAB
-        UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         false
-        #endif
     }
 
     private let overlay = UIView()

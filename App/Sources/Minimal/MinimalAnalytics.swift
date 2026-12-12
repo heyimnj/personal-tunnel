@@ -18,11 +18,8 @@ enum AnalyticsLook {
 
     /// 3.6.22 (the owner, after PTLab 2.10–2.16): the app's look is `calm`.
     static var style: Style {
-        #if LAB
-        Style(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .calm
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         .calm
-        #endif
     }
 
     static var unified: Bool { style == .unified }
@@ -33,11 +30,8 @@ enum AnalyticsLook {
 
     /// 3.6.23 (the owner): the app's scale grows with the session.
     static var timelineScale: TimelineScale {
-        #if LAB
-        TimelineScale(rawValue: UserDefaults.standard.string(forKey: timelineScaleKey) ?? "") ?? .growing
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         .growing
-        #endif
     }
 
     /// PTLab 2.9 (the owner, a variation of its own): in the top card the speed
@@ -45,11 +39,8 @@ enum AnalyticsLook {
     static let nowFirstKey = "pt.lab.analyticsNowFirst"
 
     static var nowFirst: Bool {
-        #if LAB
-        UserDefaults.standard.bool(forKey: nowFirstKey)
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         false
-        #endif
     }
 
     /// PTLab 2.10 (the owner: the calm palette «не пойдёт»; chose «монохром +

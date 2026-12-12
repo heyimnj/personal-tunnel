@@ -171,6 +171,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private var selectedNodes = Set<String>()
     private var selectionEmpty: Bool { selectedSubscriptions.isEmpty && selectedNodes.isEmpty }
 
+    /// The sheet's background. PTLab 2.81 (the owner): Home's, as the settings have.
+    static var page: UIColor {
+        #if LAB
+        Theme.background
+        #else
+        .systemGroupedBackground
+        #endif
+    }
+
     static func wrapped() -> UIViewController {
         let controller = MinimalServersViewController()
         controller.modalPresentationStyle = .pageSheet
@@ -184,7 +193,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemGroupedBackground
+        view.backgroundColor = MinimalServersViewController.page
         view.tintColor = Theme.accentInk
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
@@ -218,7 +227,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// The bar of the page's tone and the grabber; «B» and «C» put their own in it.
     private func addBar() -> UIView {
         let bar = UIView()
-        bar.backgroundColor = .systemGroupedBackground
+        bar.backgroundColor = MinimalServersViewController.page
         view.addSubview(bar)
         bar.translatesAutoresizingMaskIntoConstraints = false
         let grabber = UIView()
@@ -423,7 +432,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func buildHeaderA() {
         let bar = UIView()
         // The page's own tone, so the first card does not run into the bar.
-        bar.backgroundColor = .systemGroupedBackground
+        bar.backgroundColor = MinimalServersViewController.page
         view.addSubview(bar)
         animatedBar = bar
         bar.translatesAutoresizingMaskIntoConstraints = false
@@ -1159,19 +1168,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             header.pin.isHidden = !Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
-            #if LAB
-            // PTLab 2.79 (the owner, mock-up S2): the traffic ring at the start of the head.
-            let info = subscription.info
-            // 2.80 (the owner): on every subscription — without a limit an empty ring with «∞»,
-            // without any figures from the panel an empty ring.
-            if !Trial.ring || subscription.isStandalone {
-                header.ring.show(nil)
-            } else if info.isLimited, let used = info.usedBytes, let total = info.totalBytes, total > 0 {
-                header.ring.show(min(1, max(0, CGFloat(used) / CGFloat(total))))
-            } else {
-                header.ring.show(0, sign: info.usedBytes != nil ? "∞" : nil)
-            }
-            #endif
         }
         list.configureRow = { [weak self] row, id, tag in
             guard let subscription = App.shared.library.subscription(id), let node = subscription.node(tag) else { return }
@@ -1255,7 +1251,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // PTLab 2.79 (the owner): the chosen server on the accent.
         let rest: UIColor? = Trial.cardRows && !row.check.isHidden && !row.plain ? Theme.accent.withAlphaComponent(0.16) : nil
         row.restColor = rest
-        row.card.backgroundColor = rest ?? (row.plain ? .clear : .secondarySystemGroupedBackground)
+        row.card.backgroundColor = rest ?? (row.plain ? .clear : SurfaceView.card)
         #endif
         if App.shared.latency.isTesting(subscription.id, node.id) {
             row.ping.text = nil
@@ -1329,10 +1325,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 guard !shown.isEmpty else { return nil }
                 found.insert(subscription.id)
             }
-            return ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
-                                          tags: tags, selected: selected,
-                                          traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info),
-                                          note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
+            var section = ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
+                                                 tags: tags, selected: selected,
+                                                 traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info),
+                                                 note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
+            #if LAB
+            // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
+            if Trial.ring { section.share = Self.trafficShare(subscription.info) }
+            #endif
+            return section
         }
         searchFound = found
         // Subscriptions found by their servers open to show them; the user's own
@@ -1346,6 +1347,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         guard let used = info.usedBytes else { return nil }
         let limit = info.isLimited ? amount(info.totalBytes ?? 0) : "∞"
         return Lf("%@ из %@", amount(used), limit)
+    }
+
+    /// The share of the limit used, only for a limited subscription that reports its traffic.
+    static func trafficShare(_ info: SubscriptionInfo) -> CGFloat? {
+        guard info.isLimited, let used = info.usedBytes, let total = info.totalBytes, total > 0 else { return nil }
+        return min(1, max(0, CGFloat(used) / CGFloat(total)))
     }
 
     /// «Активна до 12.12.2026 (30 дней)», «… (сегодня)», or «Истекла 12.12.2026».

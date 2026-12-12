@@ -494,12 +494,9 @@ final class FlatTabBar: UIView {
     static let gearLookKey = "pt.lab.gearLook"
 
     static var gearLook: GearLook {
-        #if LAB
-        GearLook(rawValue: UserDefaults.standard.string(forKey: gearLookKey) ?? "") ?? .windUp
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.11.2 (the owner, after PTLab 2.61): wound up.
         .windUp
-        #endif
     }
 
     private func playGear(_ parts: [UIView], _ look: GearLook) {

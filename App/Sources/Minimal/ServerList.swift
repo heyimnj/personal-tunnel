@@ -25,12 +25,9 @@ enum CloseLook: String, CaseIterable {
     static let key = "pt.lab.closeLook"
 
     static var current: CloseLook {
-        #if LAB
-        CloseLook(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .suck
-        #else
+        // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.11 (the owner, after PTLab 2.59): drawn into the head.
         .suck
-        #endif
     }
 }
 
@@ -206,7 +203,7 @@ private final class ActionPlate: UIView {
     private(set) var buttons: [PlateButton] = []
     /// The card's colour. 3.5 beta 4 (the owner): the plate takes it gradually over
     /// the swipe, as the open head's card does (`SurfaceView.cardShown`), not at once.
-    var tint: UIColor = .secondarySystemGroupedBackground {
+    var tint: UIColor = SurfaceView.card {
         didSet { shownTint = -1 }
     }
     private var shownTint: CGFloat = -1
@@ -343,7 +340,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// The card's rounding, which the plate takes.
     var tileRadius: CGFloat = 14
     /// The card's colour, which the plate takes.
-    var tileColor: UIColor = .secondarySystemGroupedBackground {
+    var tileColor: UIColor = SurfaceView.card {
         didSet { plate.tint = tileColor }
     }
     var onOpen: ((SwipeRow) -> Void)?
@@ -680,7 +677,7 @@ final class ServerRowView: SwipeRow {
     /// the card's content move out past its sides with the surface.
     var plain = false {
         didSet {
-            card.backgroundColor = plain ? .clear : (restColor ?? .secondarySystemGroupedBackground)
+            card.backgroundColor = plain ? .clear : (restColor ?? SurfaceView.card)
             tileRadius = plain ? 24 : 14
             clipsToBounds = !plain
         }
@@ -695,7 +692,7 @@ final class ServerRowView: SwipeRow {
         // A plain dim when pressed: the spreading shade is kept for the two big
         // buttons of Home (it cost frames as the list moved under it).
         card.pressScale = 1
-        card.backgroundColor = .secondarySystemGroupedBackground
+        card.backgroundColor = SurfaceView.card
         card.layer.cornerRadius = 14
         card.layer.cornerCurve = .continuous
         front.addSubview(card)
@@ -806,7 +803,7 @@ final class ServerRowView: SwipeRow {
         let base = min(card.bounds.height, ServerListView.rowHeight)
         let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: base))
         // The card's own surface (the held row is tinted by now).
-        view.backgroundColor = .secondarySystemGroupedBackground
+        view.backgroundColor = SurfaceView.card
         view.layer.cornerRadius = card.layer.cornerRadius
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true
@@ -937,17 +934,18 @@ final class ServerRowView: SwipeRow {
     private func showSwiped(_ value: Bool) {
         guard value != swiped, !plain else { return }
         swiped = value
-        card.backgroundColor = value ? SurfaceView.container : (restColor ?? .secondarySystemGroupedBackground)
+        card.backgroundColor = value ? SurfaceView.container : (restColor ?? SurfaceView.card)
     }
 
     func setHeld(_ held: Bool) {
         UIView.animate(withDuration: 0.18) {
-            self.card.backgroundColor = held ? UIColor.label.withAlphaComponent(0.09) : (self.restColor ?? (self.plain ? .clear : .secondarySystemGroupedBackground))
+            self.card.backgroundColor = held ? UIColor.label.withAlphaComponent(0.09) : (self.restColor ?? (self.plain ? .clear : SurfaceView.card))
         }
     }
 }
 
-/// PTLab 2.79: a small ring of a subscription's traffic used (hidden without a limit).
+/// PTLab 2.79–2.81: a small ring of a subscription's traffic used, in the open
+/// subscription's info line (2.81, the owner) — only with a limit and figures reported.
 final class TrafficRing: UIView {
     private let track = CAShapeLayer()
     private let fill = CAShapeLayer()
@@ -956,29 +954,23 @@ final class TrafficRing: UIView {
         super.init(frame: frame)
         for layer in [track, fill] {
             layer.fillColor = UIColor.clear.cgColor
-            layer.lineWidth = 3
+            layer.lineWidth = 2.5
             layer.lineCap = .round
             self.layer.addSublayer(layer)
         }
-        translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 24), heightAnchor.constraint(equalToConstant: 24)])
         isUserInteractionEnabled = false
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    private let mark = UILabel("", font: Theme.font(11, .semibold), color: .secondaryLabel)
-
-    /// `share` 0…1 of the limit used; nil hides the ring. `sign` inside it: «∞» without a limit.
-    func show(_ share: CGFloat?, sign: String? = nil) {
+    /// `share` 0…1 of the limit used; nil hides the ring.
+    func show(_ share: CGFloat?) {
         isHidden = share == nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         fill.strokeEnd = share ?? 0
-        if mark.superview == nil {
-            mark.textAlignment = .center
-            addSubview(mark)
-        }
-        mark.text = sign
+        CATransaction.commit()
         recolor()
     }
 
@@ -998,7 +990,6 @@ final class TrafficRing: UIView {
                                 startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
         track.frame = bounds
         fill.frame = bounds
-        mark.frame = bounds
         track.path = path
         fill.path = path
     }
@@ -1013,8 +1004,6 @@ final class SubscriptionHeaderView: SwipeRow {
     let chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     let spinner = UIActivityIndicatorView(style: .medium)
     let mark = UIImageView()
-    /// PTLab 2.79 (the owner, from mock-up S2): a small ring of the traffic used.
-    let ring = TrafficRing()
     /// The count's pill, a plain layer behind it (no masking).
     private let countPill = UIView()
     /// The open head's card while it is swiped (3.1.2): it moves with the head.
@@ -1050,11 +1039,9 @@ final class SubscriptionHeaderView: SwipeRow {
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        ring.isHidden = true
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, ring, title, pin, UIView(), spinner, count, chevron])
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, title, pin, UIView(), spinner, count, chevron])
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
-        row.setCustomSpacing(10, after: ring)
         headRow = row
         row.isUserInteractionEnabled = false
         sliding.addSubview(row)
@@ -1193,6 +1180,9 @@ enum SelectionMark {
 final class SubscriptionInfoStrip: UIView {
     private let label = UILabel()
     private var shown: (String?, String?) = (nil, nil)
+    /// PTLab 2.81: the traffic ring before the line; it moves with it.
+    private let ring = TrafficRing()
+    private var ringShare: CGFloat?
 
     /// The open head's swipe offset (≤ 0): the line moves with the head's card
     /// (3.1.2), so the plate beside the head never stands over it.
@@ -1213,10 +1203,20 @@ final class SubscriptionInfoStrip: UIView {
         label.minimumScaleFactor = 0.75
         label.lineBreakMode = .byTruncatingTail
         addSubview(label)
+        ring.isHidden = true
+        addSubview(ring)
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+
+    /// The share of the limit used (0…1) for the ring; nil: no ring.
+    func show(ring share: CGFloat?) {
+        guard share != ringShare else { return }
+        ringShare = share
+        ring.show(share)
+        setNeedsLayout()
+    }
 
     func show(traffic text: String?, expiry date: String?) {
         guard shown.0 != text || shown.1 != date else { return }
@@ -1252,13 +1252,21 @@ final class SubscriptionInfoStrip: UIView {
     /// costs no text layout per frame.
     private func placeLabel() {
         let inset: CGFloat = 20
-        let frame = CGRect(x: inset, y: 0, width: max(0, bounds.width - 2 * inset), height: ServerListView.infoHeight)
+        let side: CGFloat = 16
+        let lead: CGFloat = ringShare == nil ? 0 : side + 7
+        let frame = CGRect(x: inset + lead, y: 0, width: max(0, bounds.width - 2 * inset - lead), height: ServerListView.infoHeight)
         if label.bounds.size != frame.size || label.center != CGPoint(x: frame.midX, y: frame.midY) {
             label.bounds = CGRect(origin: .zero, size: frame.size)
             label.center = CGPoint(x: frame.midX, y: frame.midY)
         }
+        let ringCenter = CGPoint(x: inset + side / 2, y: ServerListView.infoHeight / 2)
+        if ring.bounds.size.width != side || ring.center != ringCenter {
+            ring.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+            ring.center = ringCenter
+        }
         let transform = CGAffineTransform(translationX: slide, y: lift)
         if label.transform != transform { label.transform = transform }
+        if ring.transform != transform { ring.transform = transform }
     }
 }
 
@@ -1283,7 +1291,15 @@ final class SurfaceView: UIView {
         if !info.isHidden { return max(ServerListView.headerHeight, info.frame.maxY) }
         return ServerListView.headerHeight
     }
-    static let card = UIColor.secondarySystemGroupedBackground
+    static var card: UIColor {
+        #if LAB
+        // PTLab 2.81 (the owner: the sheet grey while Home is white): the cards take the
+        // settings rows' colour on the page's own background.
+        FormViewController.cellColor
+        #else
+        UIColor.secondarySystemGroupedBackground
+        #endif
+    }
     static let container = UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(red: 0.067, green: 0.067, blue: 0.075, alpha: 1) : UIColor(red: 0.914, green: 0.914, blue: 0.933, alpha: 1)
     }
@@ -1450,6 +1466,8 @@ final class ServerListView: UIScrollView {
         /// What the provider reports: traffic used of the limit, and until when.
         var traffic: String?
         var expiry: String?
+        /// PTLab 2.81: the share of a limited subscription's traffic used, for the ring.
+        var share: CGFloat?
         /// 3.10.3 (the owner): the provider's own description, at most five lines here
         /// (in full on the subscription's «Информация»).
         var note: String?
@@ -2043,6 +2061,7 @@ final class ServerListView: UIScrollView {
             var stripTop = Self.headerHeight
             if hasInfo {
                 surface.info.show(traffic: section.traffic, expiry: section.expiry)
+                surface.info.show(ring: section.share)
                 let infoFrame = CGRect(x: 0, y: stripTop - Self.infoRise, width: width, height: Self.infoHeight)
                 if surface.info.frame != infoFrame { surface.info.frame = infoFrame }
                 // 3.0.4: the line takes only 1 pt of the body (it rises into the

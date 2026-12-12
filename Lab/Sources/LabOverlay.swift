@@ -9,7 +9,7 @@ enum LabOverlay {
         button.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleRightMargin]
         button.addAction(UIAction { [weak window] _ in
             guard let top = window?.rootViewController?.topmost else { return }
-            let lab = LabHomeViewController()
+            let lab = UINavigationController(rootViewController: LabHomeViewController())
             lab.modalPresentationStyle = .pageSheet
             top.present(lab, animated: true)
         }, for: .touchUpInside)
