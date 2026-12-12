@@ -33,7 +33,7 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 
 | Куда | Когда | Что видит адресат |
 |------|-------|-------------------|
-| Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
+| Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при включённом «Автообновлении подписок» ещё при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
 | Ваши VPN-серверы | когда VPN включён | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
 | Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде: TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
 | `www.gstatic.com/generate_204` через сервер | при проверке задержки; при «Автовыборе» — каждые 3 минуты, пока VPN включён | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
@@ -65,8 +65,7 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 DNS over HTTPS пробуется снова через 2 минуты.
 
 Кроме запросов к адресам подписок, приложение без вашего действия или подключения VPN в сеть не выходит. Обновление
-по расписанию выключается в *Настройках → «Автообновление подписок»*; запрос свежих цифр трафика и срока идёт и без
-него, но только пока приложение открыто.
+по расписанию и запрос свежих цифр трафика и срока выключаются в *Настройках → «Автообновление подписок»*.
 
 ## 3. Что получает провайдер подписки
 
@@ -149,8 +148,8 @@ HWID, блокировки приложения, своего шрифта, па
 **Как удалить всё.** *Настройки → Конфиденциальность → «Удалить все данные»*. VPN отключается, его настройка удаляется
 из iOS, стираются подписки и серверы, статистика, результаты пинга, журналы, отчёты о падениях, копии конфигурации,
 данные 1.x, временные файлы, HWID в Keychain и скопированная приложением ссылка, если она ещё в буфере. Настройки
-интерфейса и сети остаются, в том числе «Мои сети» и правила. Остаются и суммы трафика по времени и итог последнего
-сеанса (в них нет адресов): они заменяются при следующем подключении VPN. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
+интерфейса и сети остаются, в том числе «Мои сети» и правила. Суммы трафика по времени и итог последнего сеанса тоже
+стираются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
 стирает.
 
 ## 5. Журналы
@@ -247,7 +246,7 @@ app actually does with data. It is taken from the source code of this repository
 
 | Where | When | What it sees |
 |-------|------|--------------|
-| A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
+| A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); with “Update subscriptions automatically” on, also on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
 | Your VPN servers | while the VPN is on | your IP address and the device's traffic, over the server's protocol (details in section 7) |
 | Your servers' addresses directly | during a latency check (ping), on your command: a TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
 | `www.gstatic.com/generate_204` through a server | during a latency check; with “Auto select”, every 3 minutes while the VPN is on | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
@@ -279,8 +278,8 @@ resolvers, not the names. If the network blocks DNS over HTTPS, the same resolve
 provider then sees your servers' names; DNS over HTTPS is tried again after 2 minutes.
 
 Apart from requests to subscription addresses, the app does not go online without an action of yours or the VPN
-connecting. The scheduled update is turned off in *Settings → “Update subscriptions automatically”*; the request for fresh
-traffic and expiry figures runs without it too, but only while the app is open.
+connecting. The scheduled update and the request for fresh traffic and expiry figures are turned off in *Settings →
+“Update subscriptions automatically”*.
 
 ## 3. What the subscription provider gets
 
@@ -359,8 +358,8 @@ and leave the clipboard after 2 minutes.
 **How to delete everything.** *Settings → Privacy → “Delete all data”*. The VPN disconnects and its configuration is
 removed from iOS. Erased: subscriptions and servers, statistics, ping results, logs, crash reports, configuration
 copies, 1.x data, temporary files, the HWID in the Keychain, and a link the app copied if it is still on the clipboard.
-Interface and network settings stay, “My networks” and rules among them. So do the traffic totals over time and the
-last session's summary (they hold no addresses): they are replaced when the VPN next connects. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
+Interface and network settings stay, “My networks” and rules among them. The traffic totals over time and the last
+session's summary are erased too. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
 is deleted.
 
 ## 5. Logs

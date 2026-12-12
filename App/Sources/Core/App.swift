@@ -279,7 +279,8 @@ final class App {
     private var infoRefreshing: Set<Int64> = []
 
     private func refreshInfoIfOld() {
-        guard !tunnel.state.value.isBusy else { return }
+        // 3.13.1 beta 3 (the owner): not with «Автообновление подписок» off.
+        guard Prefs.autoUpdateSubscriptions, !tunnel.state.value.isBusy else { return }
         let now = Date()
         for subscription in library.subscriptions where subscription.isRemote {
             let last = max(infoCheckedAt[subscription.id] ?? .distantPast, subscription.updatedAt ?? .distantPast)
@@ -705,11 +706,15 @@ final class App {
             DeviceIdentity.erase()
             Prefs.eraseServerData()
             let group = AppGroup.defaults
-            for key in [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil] { group.removeObject(forKey: key) }
+            // 3.13.1 beta 3 (the owner): the traffic over time and the last session's total go too.
+            let keys = [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil,
+                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry]
+            for key in keys { group.removeObject(forKey: key) }
             // 3.3: a link the app copied may still be on the clipboard (two minutes at most).
             Clipboard.clearOwn()
             // A beat for the extension to finish writing its last lines before they go.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                for key in keys { group.removeObject(forKey: key) }
                 self.store.eraseAll {
                     self.tunnel.crash.value = nil
                     self.tunnel.lastError.value = nil
