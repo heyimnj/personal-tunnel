@@ -391,33 +391,29 @@ final class LabHomeViewController: UIViewController {
             self?.showClose()
         }
         let tilesMenu = UIMenu(title: "Стиль плиток в настройках", subtitle: tileLooks.first { $0.0 == SettingsLook.current }?.1, children: tileActions + [chips])
-        // 2.78 (the owner, 12.12): trial layouts of the modern style, each on its own switch.
-        func trialMenu<T: RawRepresentable & Equatable>(_ title: String, key: String, current: T, _ items: [(T, String, String)]) -> UIMenu where T.RawValue == String {
-            UIMenu(title: title, subtitle: items.first { $0.0 == current }?.1, children: items.map { value, name, note in
-                UIAction(title: name, subtitle: note, state: current == value ? .on : .off) { [weak self] _ in
-                    Trial.set(value.rawValue, for: key)
-                    self?.showClose()
-                }
-            })
+        // 2.78 (the owner, 12.12): trial layouts; 2.79 — what the owner kept of them.
+        let bars: [(Trial.Bar, String, String)] = [
+            (.off, "Выкл — нижние вкладки", "Как в приложении"),
+            (.pill, "а · Капсула", "Круглая контурная капсула под часами, текущее слово акцентом на круглой подложке"),
+            (.underline, "б · Подчёркивание", "Слова в мягкой круглой капсуле, круглая линия акцента под текущим едет за свайпом"),
+        ]
+        let barMenu = UIMenu(title: "Верхняя панель: Главная · Настройки", subtitle: bars.first { $0.0 == Trial.bar }?.1, children: bars.map { value, name, note in
+            UIAction(title: name, subtitle: note, state: Trial.bar == value ? .on : .off) { [weak self] _ in
+                Trial.set(value.rawValue, for: Trial.barKey)
+                self?.showClose()
+            }
+        })
+        let cardRows = UIAction(title: "Серверы цвета карточки подписки", subtitle: "В открытой подписке строки того же цвета, что и её карточка; выбранный сервер — на акценте",
+                                state: Trial.cardRows ? .on : .off) { [weak self] _ in
+            Trial.set(!Trial.cardRows, for: Trial.cardRowsKey)
+            self?.showClose()
         }
-        let trial = UIMenu(title: "Пробные раскладки (12.12)", subtitle: "Плоско, без стекла, строки меньше; Классика не меняется", children: [
-            trialMenu("1 · Верхняя панель", key: Trial.barKey, current: Trial.bar, [
-                (.off, "Выкл — нижние вкладки", "Как в приложении"),
-                (.pill, "а · Маленькая капсула", "Контурная капсула под часами, текущее слово акцентом на светлой капсуле"),
-                (.underline, "б · Подчёркивание", "Три равных слова, короткая линия акцента под текущим едет за свайпом"),
-            ]),
-            trialMenu("2 · Список серверов", key: Trial.serversKey, current: Trial.servers, [
-                (.off, "Выкл — как в приложении", "С верхней панелью страница «Серверы» берёт «а»"),
-                (.ledger, "а · Ведомость", "Подписка — заголовок с полоской трафика; строки в две линии, ~44 pt, протоколы серой строкой, акцентная кромка у выбранного"),
-                (.cards, "б · Карточка на подписку", "Шапка с кольцом трафика; строки в одну линию, ~40 pt, один контурный тег; выбранный подкрашен"),
-                (.scoreboard, "в · Табло", "Подписка — тонкая полоса; пинг первым столбцом, флаг, имя, протокол серым словом; ~38 pt"),
-            ]),
-            trialMenu("3 · Настройки", key: Trial.settingsKey, current: Trial.settings, [
-                (.off, "Выкл — как сейчас", "Что выбрано в «Стиле плиток»"),
-                (.tiles, "а · Плитки со значениями", "Четыре контурные плитки (Тема, Язык, Подписки, Kill switch), ниже список; версия — строкой в середине"),
-                (.sections, "б · Переключатель разделов", "Версия сверху, капсула «Общие · Сеть · Данные», 4–5 строк со значениями"),
-            ]),
-        ])
+        let ring = UIAction(title: "Кольцо трафика у подписки", subtitle: "Слева в шапке подписки: сколько трафика израсходовано (если у подписки есть лимит)",
+                            state: Trial.ring ? .on : .off) { [weak self] _ in
+            Trial.set(!Trial.ring, for: Trial.ringKey)
+            self?.showClose()
+        }
+        let trial = UIMenu(title: "Пробные раскладки (12.12)", subtitle: "Что осталось после 2.78; Классика не меняется", children: [barMenu, cardRows, ring])
         closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [trial, tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
     }
 

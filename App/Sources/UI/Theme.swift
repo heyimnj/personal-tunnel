@@ -46,14 +46,37 @@ enum Theme {
         return accent
         #else
         let accent = accent
-        let background = background
         let text = text
         return UIColor { traits in
             let colour = accent.resolvedColor(with: traits)
-            return contrast(colour, background.resolvedColor(with: traits)) < 1.8 ? text.resolvedColor(with: traits) : colour
+            return lowestContrast(colour, traits) < 1.8 ? text.resolvedColor(with: traits) : colour
         }
         #endif
     }
+
+    #if LAB
+    /// PTLab 2.79 (the owner: «when a text colour matches the background, make it
+    /// readable anyway»): what the colour is drawn on — the page and, on Home, the
+    /// owner's own background colours.
+    static func backdrops(_ traits: UITraitCollection) -> [UIColor] {
+        var colours = [background.resolvedColor(with: traits)]
+        if Wallpaper.active(traits) {
+            colours += Prefs.backgroundColors(dark: traits.userInterfaceStyle == .dark).compactMap { UIColor(hex: $0) }
+        }
+        return colours
+    }
+
+    /// The worst contrast of `colour` against any of the backdrops.
+    static func lowestContrast(_ colour: UIColor, _ traits: UITraitCollection) -> CGFloat {
+        backdrops(traits).map { contrast(colour, $0) }.min() ?? 21
+    }
+
+    /// Black or white, whichever reads better on the backdrops.
+    static func readable(_ traits: UITraitCollection) -> UIColor {
+        let dark = UIColor(white: 0.08, alpha: 1), light = UIColor.white
+        return lowestContrast(dark, traits) >= lowestContrast(light, traits) ? dark : light
+    }
+    #endif
 
     /// WCAG contrast ratio of two colours (1…21).
     static func contrast(_ first: UIColor, _ second: UIColor) -> CGFloat {
@@ -102,7 +125,20 @@ enum Theme {
         }
     }
 
-    static var text: UIColor { themed({ Prefs.textHex(dark: $0) }, .label) }
+    static var text: UIColor {
+        let chosen = themed({ Prefs.textHex(dark: $0) }, .label)
+        #if LAB
+        // PTLab 2.79: the owner's text colour gives way when it all but matches the background
+        // (the modern style; Classic stays as it is).
+        guard Prefs.style == .minimal else { return chosen }
+        return UIColor { traits in
+            let colour = chosen.resolvedColor(with: traits)
+            return lowestContrast(colour, traits) < 3 ? readable(traits) : colour
+        }
+        #else
+        return chosen
+        #endif
+    }
     static let secondaryText = UIColor.secondaryLabel
     /// Dark slabs of the Classic interface.
     static var panel: UIColor { themed({ Prefs.panelHex(dark: $0) }, UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)) }

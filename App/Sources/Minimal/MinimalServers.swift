@@ -172,10 +172,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private var selectionEmpty: Bool { selectedSubscriptions.isEmpty && selectedNodes.isEmpty }
 
     static func wrapped() -> UIViewController {
-        #if LAB
-        // PTLab 2.78: the trial list in its place while one of its looks is on.
-        if Trial.servers != .off { return TrialServersViewController.wrapped() }
-        #endif
         let controller = MinimalServersViewController()
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
@@ -1163,6 +1159,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             header.pin.isHidden = !Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
+            #if LAB
+            // PTLab 2.79 (the owner, mock-up S2): the traffic ring at the start of the head.
+            let info = subscription.info
+            if Trial.ring, info.isLimited, let used = info.usedBytes, let total = info.totalBytes, total > 0 {
+                header.ring.show(min(1, max(0, CGFloat(used) / CGFloat(total))))
+            } else {
+                header.ring.show(nil)
+            }
+            #endif
         }
         list.configureRow = { [weak self] row, id, tag in
             guard let subscription = App.shared.library.subscription(id), let node = subscription.node(tag) else { return }
@@ -1242,6 +1247,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
+        #if LAB
+        // PTLab 2.79 (the owner): the chosen server on the accent.
+        let rest: UIColor? = Trial.cardRows && !row.check.isHidden && !row.plain ? Theme.accent.withAlphaComponent(0.16) : nil
+        row.restColor = rest
+        row.card.backgroundColor = rest ?? (row.plain ? .clear : .secondarySystemGroupedBackground)
+        #endif
         if App.shared.latency.isTesting(subscription.id, node.id) {
             row.ping.text = nil
             row.spinner.startAnimating()

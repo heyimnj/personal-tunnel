@@ -205,13 +205,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analytics.onPullEnd = { [weak self] velocity in self?.releasePage(velocity) }
         analytics.acceptsDrag = { [weak self] upward in self?.analyticsTakesDrag(upward: upward) ?? true }
         connection.onChooseServer = { [weak self] in
-            #if LAB
-            // PTLab 2.78: under the bar of words the servers are a page of their own.
-            if let root = self?.parent as? TrialRootViewController {
-                root.showServers()
-                return
-            }
-            #endif
             self?.present(MinimalServersViewController.wrapped(), animated: true)
         }
         for (index, dot) in dots.enumerated() {
@@ -461,7 +454,14 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
 
     private func updateDots() {
         for (index, dot) in dots.enumerated() {
+            #if LAB
+            // PTLab 2.79 (the owner: with the accent of the background's colour one dot was
+            // gone): both dots from a colour that reads on the background; the other paler.
+            let ink = Prefs.accentDots ? Theme.accentInk : Theme.text
+            dot.backgroundColor = index == page ? ink : ink.withAlphaComponent(0.35)
+            #else
             dot.backgroundColor = index == page ? (Prefs.accentDots ? Theme.accent : .label) : UIColor.secondaryLabel.withAlphaComponent(0.5)
+            #endif
         }
     }
 

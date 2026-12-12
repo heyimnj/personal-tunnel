@@ -677,7 +677,7 @@ final class ServerRowView: SwipeRow {
     /// the card's content move out past its sides with the surface.
     var plain = false {
         didSet {
-            card.backgroundColor = plain ? .clear : .secondarySystemGroupedBackground
+            card.backgroundColor = plain ? .clear : (restColor ?? .secondarySystemGroupedBackground)
             tileRadius = plain ? 24 : 14
             clipsToBounds = !plain
         }
@@ -918,10 +918,63 @@ final class ServerRowView: SwipeRow {
         layoutIfNeeded()
     }
 
+    /// PTLab 2.79: the card's colour at rest when it is not the default (the chosen
+    /// server on the accent).
+    var restColor: UIColor?
+
     func setHeld(_ held: Bool) {
         UIView.animate(withDuration: 0.18) {
-            self.card.backgroundColor = held ? UIColor.label.withAlphaComponent(0.09) : (self.plain ? .clear : .secondarySystemGroupedBackground)
+            self.card.backgroundColor = held ? UIColor.label.withAlphaComponent(0.09) : (self.restColor ?? (self.plain ? .clear : .secondarySystemGroupedBackground))
         }
+    }
+}
+
+/// PTLab 2.79: a small ring of a subscription's traffic used (hidden without a limit).
+final class TrafficRing: UIView {
+    private let track = CAShapeLayer()
+    private let fill = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        for layer in [track, fill] {
+            layer.fillColor = UIColor.clear.cgColor
+            layer.lineWidth = 3
+            layer.lineCap = .round
+            self.layer.addSublayer(layer)
+        }
+        translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: 24), heightAnchor.constraint(equalToConstant: 24)])
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    /// `share` 0…1 of the limit used; nil hides the ring.
+    func show(_ share: CGFloat?) {
+        isHidden = share == nil
+        fill.strokeEnd = share ?? 0
+        recolor()
+    }
+
+    private func recolor() {
+        track.strokeColor = UIColor.label.withAlphaComponent(0.12).resolvedColor(with: traitCollection).cgColor
+        fill.strokeColor = Theme.accentInk.resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        recolor()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY), radius: min(bounds.width, bounds.height) / 2 - 2,
+                                startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
+        track.frame = bounds
+        fill.frame = bounds
+        track.path = path
+        fill.path = path
     }
 }
 
@@ -934,6 +987,8 @@ final class SubscriptionHeaderView: SwipeRow {
     let chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     let spinner = UIActivityIndicatorView(style: .medium)
     let mark = UIImageView()
+    /// PTLab 2.79 (the owner, from mock-up S2): a small ring of the traffic used.
+    let ring = TrafficRing()
     /// The count's pill, a plain layer behind it (no masking).
     private let countPill = UIView()
     /// The open head's card while it is swiped (3.1.2): it moves with the head.
@@ -969,9 +1024,11 @@ final class SubscriptionHeaderView: SwipeRow {
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, title, pin, UIView(), spinner, count, chevron])
+        ring.isHidden = true
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, ring, title, pin, UIView(), spinner, count, chevron])
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
+        row.setCustomSpacing(10, after: ring)
         headRow = row
         row.isUserInteractionEnabled = false
         sliding.addSubview(row)
@@ -1281,6 +1338,10 @@ final class SurfaceView: UIView {
         shownClosing = closing
         header.isHidden = standalone
         plateColor = standalone ? Self.card : Self.blend(Self.card, Self.container, progress, traits: traitCollection)
+        #if LAB
+        // PTLab 2.79 (the owner): an open subscription keeps its card's colour; its servers share it.
+        if Trial.cardRows { plateColor = Self.card }
+        #endif
         plate.backgroundColor = plateColor
         // 3.5.3 (the owner's video): the radius follows the fold, 24 closed to 22
         // open. It used to change once, at the end of the spring: the closed card
