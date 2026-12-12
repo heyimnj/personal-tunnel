@@ -205,6 +205,13 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analytics.onPullEnd = { [weak self] velocity in self?.releasePage(velocity) }
         analytics.acceptsDrag = { [weak self] upward in self?.analyticsTakesDrag(upward: upward) ?? true }
         connection.onChooseServer = { [weak self] in
+            #if LAB
+            // PTLab 2.78: under the bar of words the servers are a page of their own.
+            if let root = self?.parent as? TrialRootViewController {
+                root.showServers()
+                return
+            }
+            #endif
             self?.present(MinimalServersViewController.wrapped(), animated: true)
         }
         for (index, dot) in dots.enumerated() {

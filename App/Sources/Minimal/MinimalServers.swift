@@ -172,6 +172,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private var selectionEmpty: Bool { selectedSubscriptions.isEmpty && selectedNodes.isEmpty }
 
     static func wrapped() -> UIViewController {
+        #if LAB
+        // PTLab 2.78: the trial list in its place while one of its looks is on.
+        if Trial.servers != .off { return TrialServersViewController.wrapped() }
+        #endif
         let controller = MinimalServersViewController()
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {

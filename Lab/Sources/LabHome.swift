@@ -391,7 +391,34 @@ final class LabHomeViewController: UIViewController {
             self?.showClose()
         }
         let tilesMenu = UIMenu(title: "Стиль плиток в настройках", subtitle: tileLooks.first { $0.0 == SettingsLook.current }?.1, children: tileActions + [chips])
-        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
+        // 2.78 (the owner, 12.12): trial layouts of the modern style, each on its own switch.
+        func trialMenu<T: RawRepresentable & Equatable>(_ title: String, key: String, current: T, _ items: [(T, String, String)]) -> UIMenu where T.RawValue == String {
+            UIMenu(title: title, subtitle: items.first { $0.0 == current }?.1, children: items.map { value, name, note in
+                UIAction(title: name, subtitle: note, state: current == value ? .on : .off) { [weak self] _ in
+                    Trial.set(value.rawValue, for: key)
+                    self?.showClose()
+                }
+            })
+        }
+        let trial = UIMenu(title: "Пробные раскладки (12.12)", subtitle: "Плоско, без стекла, строки меньше; Классика не меняется", children: [
+            trialMenu("1 · Верхняя панель", key: Trial.barKey, current: Trial.bar, [
+                (.off, "Выкл — нижние вкладки", "Как в приложении"),
+                (.pill, "а · Маленькая капсула", "Контурная капсула под часами, текущее слово акцентом на светлой капсуле"),
+                (.underline, "б · Подчёркивание", "Три равных слова, короткая линия акцента под текущим едет за свайпом"),
+            ]),
+            trialMenu("2 · Список серверов", key: Trial.serversKey, current: Trial.servers, [
+                (.off, "Выкл — как в приложении", "С верхней панелью страница «Серверы» берёт «а»"),
+                (.ledger, "а · Ведомость", "Подписка — заголовок с полоской трафика; строки в две линии, ~44 pt, протоколы серой строкой, акцентная кромка у выбранного"),
+                (.cards, "б · Карточка на подписку", "Шапка с кольцом трафика; строки в одну линию, ~40 pt, один контурный тег; выбранный подкрашен"),
+                (.scoreboard, "в · Табло", "Подписка — тонкая полоса; пинг первым столбцом, флаг, имя, протокол серым словом; ~38 pt"),
+            ]),
+            trialMenu("3 · Настройки", key: Trial.settingsKey, current: Trial.settings, [
+                (.off, "Выкл — как сейчас", "Что выбрано в «Стиле плиток»"),
+                (.tiles, "а · Плитки со значениями", "Четыре контурные плитки (Тема, Язык, Подписки, Kill switch), ниже список; версия — строкой в середине"),
+                (.sections, "б · Переключатель разделов", "Версия сверху, капсула «Общие · Сеть · Данные», 4–5 строк со значениями"),
+            ]),
+        ])
+        closeButton.menu = UIMenu(title: "Закрытие подписки", children: looks + [UIMenu(title: "", options: .displayInline, children: [trial, tiles, tilesMenu, plateMenu, waterMenu, stopMenu, back, particles, gearMenu])])
     }
 
     private func showAnalytics() {
