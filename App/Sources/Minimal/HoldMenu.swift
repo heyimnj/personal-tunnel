@@ -237,7 +237,13 @@ final class HoldMenuView: UIView {
     #if LAB
     /// PTLab 2.80: a card of the subscription's head (its picture) that rises 4 % larger with a
     /// shadow, as a server's does, and grows to show the provider's description under it.
+    ///
+    /// 2.82 (the owner): only a closed subscription grows to show its description — it is
+    /// hidden under its card meanwhile, so no copy of it stays behind when the card moves to
+    /// make room for the menu. An open one is lit as before, its head just rising in place.
     private func liftSubscription(_ surface: SurfaceView, detail: String?) -> CGRect? {
+        let open = surface.bounds.height > ServerListView.headerHeight + 1
+        let detail = open ? nil : detail
         let head = CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
         guard head.width > 1, head.height > 1,
               let picture = surface.resizableSnapshotView(from: head, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
@@ -268,17 +274,23 @@ final class HoldMenuView: UIView {
             label?.alpha = open ? 1 : 0
             label?.transform = open ? .identity : CGAffineTransform(translationX: 0, y: -8)
         }
-        return raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface)
+        let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, stay: open)
+        if !open {
+            surface.isHidden = true
+            hiddenRow = surface
+        }
+        return end
     }
     #endif
 
     /// The lifted card rises from `start` — 4 % larger, a soft shadow under it — and grows
     /// to `height`; returns where it ends, for the menu.
-    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView) -> CGRect {
+    /// `stay`: it rises where it is (an open subscription's head over its own servers).
+    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView, stay: Bool = false) -> CGRect {
         liftedLayout = layout
         var end = start
         end.size.height = height
-        if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
+        if !stay, end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
         // 3.10.8 (the owner: with the menu above, it covered the top of a tall card; below
         // it was fine): the menu goes below if it fits there; otherwise the card moves down
         // as far as it takes for the menu to fit above it, as a card at the bottom moves up.
@@ -286,7 +298,7 @@ final class HoldMenuView: UIView {
                                                              withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height))
         let grown = end.height * 0.02
         let top = bounds.minY + safeAreaInsets.top + 8, bottom = bounds.maxY - safeAreaInsets.bottom - 8
-        if end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
+        if !stay, end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
             let lowest = top + menu + HoldMenuMetrics.gap + grown
             if end.minY < lowest { end.origin.y = min(lowest, bottom - grown - end.height) }
         }

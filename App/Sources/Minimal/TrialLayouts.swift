@@ -125,16 +125,29 @@ final class TrialTopBar: UIView {
             marker.frame = Self.blend(frames, progress)
             marker.layer.cornerRadius = marker.bounds.height / 2
         case .underline, .off:
-            let width = max(widths.max() ?? 100, 104)
+            // 2.82 (the owner: the bar looked shifted right): the words, not equal slots,
+            // are centred — «Settings» is longer than «Home», so equal slots put more
+            // text right of the middle. A fixed gap between the words; each word's
+            // touch area reaches half the gap either side.
+            let texts = buttons.map { ceil($0.titleLabel?.intrinsicContentSize.width ?? 60) }
+            let gap: CGFloat = 52
             let height: CGFloat = 44
-            let total = width * CGFloat(buttons.count) + 8
-            capsule.frame = CGRect(x: (bounds.width - total) / 2, y: (bounds.height - height) / 2, width: total, height: height)
-            capsule.layer.cornerRadius = height / 2
-            for (index, button) in buttons.enumerated() {
-                button.frame = CGRect(x: 4 + CGFloat(index) * width, y: 0, width: width, height: height - 6)
+            let total = texts.reduce(0, +) + gap * CGFloat(max(0, texts.count - 1))
+            capsule.frame = CGRect(x: floor((bounds.width - total) / 2) - gap / 2, y: (bounds.height - height) / 2, width: total + gap, height: height)
+            capsule.layer.cornerRadius = 0
+            var x = gap / 2
+            var centers: [CGFloat] = []
+            for (button, text) in zip(buttons, texts) {
+                button.frame = CGRect(x: x - gap / 2, y: 0, width: text + gap, height: height - 6)
+                centers.append(x + text / 2)
+                x += text + gap
             }
+            let low = max(0, min(centers.count - 1, Int(progress.rounded(.down))))
+            let high = min(centers.count - 1, low + 1)
+            let t = progress - CGFloat(low)
+            let center = centers.isEmpty ? 0 : centers[low] + (centers[high] - centers[low]) * t
             let line: CGFloat = 28
-            marker.frame = CGRect(x: 4 + progress * width + (width - line) / 2, y: height - 9, width: line, height: 4)
+            marker.frame = CGRect(x: center - line / 2, y: height - 9, width: line, height: 4)
             marker.layer.cornerRadius = 2
         }
     }

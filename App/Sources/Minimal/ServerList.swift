@@ -353,8 +353,10 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// Every placement (the swipe offset), on every frame: the list moves the
     /// surface with a card that has none of its own.
     var onSlide: ((CGFloat) -> Void)?
-    /// PTLab 2.80: every placement of the card, for its own colour while it is swiped.
-    var onOffset: ((CGFloat) -> Void)?
+    /// PTLab 2.80–2.82: how far the plate has taken its colour (0…1), on every frame of a
+    /// swipe — the card changes its own colour by the same share (2.82, the owner: the row
+    /// went grey at once while the plate greyed with the finger, and came back late and hard).
+    var onTint: ((CGFloat) -> Void)?
     /// The actions' plate, beside the card; touches outside it reach the row.
     private let rail = PassThroughView()
     private let plate = ActionPlate()
@@ -491,13 +493,13 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         let move = offset == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: offset, y: 0)
         if let host, host.transform != move { host.transform = move }
         onSlide?(offset)
-        onOffset?(offset)
         // 3.6.17 (the owner: «Выбрать несколько» from the swipe left long names cut,
         // the ping gone): the action emptied the buttons (none while selecting) while
         // the plate stood open, and an empty plate was never placed again — it stayed
         // over the row's right part in the card's colour. Without buttons it folds away.
         guard !plate.buttons.isEmpty else {
             if plate.frame.width > 0 { plate.place(CGRect(x: rail.bounds.width, y: 0, width: 0, height: contentHeight), radius: tileRadius) }
+            onTint?(0)
             return
         }
         let pulled = max(0, -offset)
@@ -507,6 +509,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         let width = max(0, pulled - gap)
         let height = contentHeight
         plate.place(CGRect(x: rail.bounds.width - width, y: 0, width: width, height: height), radius: tileRadius)
+        onTint?(width < 1 ? 0 : SurfaceView.cardShown(width, travel: plate.fullWidth))
         let out = pulled > full - 2
         if out != fullyOut {
             fullyOut = out
@@ -702,7 +705,7 @@ final class ServerRowView: SwipeRow {
         // rows in the card's colour, a swiped row and its plate each take a colour of their own.
         if Trial.cardRows {
             tileColor = SurfaceView.container
-            onOffset = { [weak self] offset in self?.showSwiped(offset < -0.5) }
+            onTint = { [weak self] share in self?.showTint(share) }
         }
         #endif
         globe.tintColor = .label
@@ -928,13 +931,29 @@ final class ServerRowView: SwipeRow {
 
     /// PTLab 2.79: the card's colour at rest when it is not the default (the chosen
     /// server on the accent).
-    var restColor: UIColor?
-    private var swiped = false
+    var restColor: UIColor? {
+        didSet { if restColor != oldValue { applyTint() } }
+    }
+    /// The share of the swiped colour the card has now (the plate's own).
+    private var tint: CGFloat = 0
 
-    private func showSwiped(_ value: Bool) {
-        guard value != swiped, !plain else { return }
-        swiped = value
-        card.backgroundColor = value ? SurfaceView.container : (restColor ?? SurfaceView.card)
+    /// PTLab 2.82 (the owner): the chosen server on the accent, and the deeper accent it
+    /// and its plate take together as it is swiped (not a sudden grey).
+    static let accentRest = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.16, traits: $0) }
+    static let accentDeep = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.34, traits: $0) }
+
+    private func showTint(_ share: CGFloat) {
+        guard share != tint, !plain else { return }
+        if abs(share - tint) < 0.004, share > 0, share < 1 { return }
+        tint = share
+        applyTint()
+    }
+
+    private func applyTint() {
+        guard !plain else { return }
+        let rest = restColor ?? SurfaceView.card
+        let swiped = tileColor
+        card.backgroundColor = tint <= 0 ? rest : tint >= 1 ? swiped : SurfaceView.blend(rest, swiped, tint, traits: traitCollection)
     }
 
     func setHeld(_ held: Bool) {
@@ -2092,7 +2111,9 @@ final class ServerListView: UIScrollView {
                 surface.noteClip.alpha = max(0, min(1, noteShown / noteHeight))
                 #if LAB
                 // PTLab 2.80 (the owner): the description comes and goes as the servers do.
-                Self.settle(surface.noteClip, shown: noteShown, over: noteHeight + Self.tail + 3)
+                // 2.82 (the owner's video: closing, it stayed after the servers had gone): over
+                // a server card's distance, not its own taller one — it goes as one more card.
+                Self.settle(surface.noteClip, shown: noteShown, over: min(noteHeight, Self.rowHeight) + Self.tail + 3)
                 #endif
             }
             stripTop += noteHeight

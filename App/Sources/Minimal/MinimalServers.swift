@@ -1249,9 +1249,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
         #if LAB
         // PTLab 2.79 (the owner): the chosen server on the accent.
-        let rest: UIColor? = Trial.cardRows && !row.check.isHidden && !row.plain ? Theme.accent.withAlphaComponent(0.16) : nil
-        row.restColor = rest
-        row.card.backgroundColor = rest ?? (row.plain ? .clear : SurfaceView.card)
+        // 2.82 (the owner): swiped, it and its plate deepen on the accent together.
+        let chosen = Trial.cardRows && !row.check.isHidden && !row.plain
+        if Trial.cardRows, !row.plain { row.tileColor = chosen ? ServerRowView.accentDeep : SurfaceView.container }
+        row.restColor = chosen ? ServerRowView.accentRest : nil
+        if !Trial.cardRows { row.card.backgroundColor = row.plain ? .clear : SurfaceView.card }
         #endif
         if App.shared.latency.isTesting(subscription.id, node.id) {
             row.ping.text = nil
