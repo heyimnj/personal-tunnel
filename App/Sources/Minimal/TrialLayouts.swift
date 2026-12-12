@@ -265,8 +265,8 @@ enum TrialSettings {
         let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
         let language = ["ru": "Русский", "en": "English"][Prefs.language] ?? L("Системный")
         let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
-        func pill(_ symbol: String?, _ title: String, _ detail: String = "", _ make: (() -> UIViewController)?) -> FormRow {
-            .plain(height: pill + gap) {
+        func row(_ symbol: String?, _ title: String, _ detail: String = "", _ make: (() -> UIViewController)?) -> FormRow {
+            .plain(height: Self.pill + Self.gap) {
                 TrialPill(symbol: symbol, title: title, detail: detail, action: make.map { make in { push(make()) } })
             }
         }
@@ -279,19 +279,19 @@ enum TrialSettings {
         return [
             FormSection([.plain(height: TrialSettingsTiles.height) { TrialSettingsTiles(tiles) }]),
             FormSection([
-                pill("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
-                pill("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
-                pill("network", "DNS", DNSViewController.currentTitle) { DNSViewController() },
-                pill("arrow.triangle.branch", L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() },
+                row("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
+                row("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
+                row("network", "DNS", DNSViewController.currentTitle) { DNSViewController() },
+                row("arrow.triangle.branch", L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() },
             ]),
             FormSection([
-                pill("info.circle", L("Версия"), AboutViewController.version, nil),
+                row("info.circle", L("Версия"), AboutViewController.version, nil),
             ]),
             FormSection([
-                pill("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() },
-                pill("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
-                pill("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
-                pill("info.circle", L("О приложении")) { AboutViewController() },
+                row("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() },
+                row("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
+                row("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
+                row("info.circle", L("О приложении")) { AboutViewController() },
             ]),
         ]
     }
