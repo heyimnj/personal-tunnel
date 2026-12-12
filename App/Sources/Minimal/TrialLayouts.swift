@@ -68,7 +68,7 @@ final class TrialTopBar: UIView {
             let button = UIButton(type: .custom)
             button.setTitle(title, for: .normal)
             button.titleLabel?.font = Theme.font(15, look == .pill ? .semibold : .medium)
-            button.accessibilityTraits = .tab
+            button.accessibilityTraits = .button
             button.addAction(UIAction { [weak self] _ in self?.onSelect?(index) }, for: .touchUpInside)
             frameView.addSubview(button)
             buttons.append(button)
