@@ -28,6 +28,10 @@ enum Trial {
     static var ring: Bool { UserDefaults.standard.object(forKey: ringKey) as? Bool ?? true }
 
     /// What the root is built from: a change builds the interface again.
+    /// 2.84 (the owner): a closing subscription's servers fall apart into particles.
+    static let dustKey = "pt.lab.trial.dust"
+    static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
+
     static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)" }
 
     static func set(_ value: Any, for key: String) {

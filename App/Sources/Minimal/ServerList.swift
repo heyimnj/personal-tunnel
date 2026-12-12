@@ -22,9 +22,16 @@ enum CloseLook: String, CaseIterable {
     /// drawn into the head's arrow; `blur` — blurred and faded where they are; `lead` —
     /// the picture slides up ahead of the edge.
     case live, slide, fold, wave, stack, suck, blur, lead
+    /// PTLab 2.84 (the owner: «the servers going as particles, as you once offered —
+    /// optimised»): the servers' cards fall apart into small squares that drift up and
+    /// fade, a row as the edge comes to it.
+    case dust
     static let key = "pt.lab.closeLook"
 
     static var current: CloseLook {
+        #if LAB
+        if Trial.dust { return .dust }
+        #endif
         // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.11 (the owner, after PTLab 2.59): drawn into the head.
         .suck
@@ -1791,6 +1798,8 @@ final class ServerListView: UIScrollView {
             }
             // The upper strips over the lower: a deck gathers under the top one.
             for strip in item.strips.reversed() { clip.addSubview(strip.view) }
+        case .dust:
+            Self.scatter(whole.image, into: item, rows: rowsTop(section) + 3 - rect.minY, size: rect.size)
         case .blur:
             // PTLab 2.60 (the owner: «nice, but too quick to see»): not cut by the edge
             // and not tied to it — the picture stays where the servers were, over the
@@ -1826,6 +1835,87 @@ final class ServerListView: UIScrollView {
             clip.addSubview(whole)
         }
         pictures[section.id] = item
+    }
+
+    /// `.dust`: the servers' cards cut into squares — only where the cards are (no pass
+    /// over the pixels), at most about 600, all showing parts of the one picture (no
+    /// copies) — each with its way on a stopped clock (`ClosePicture.clock`), set from
+    /// how far the subscription has closed.
+    private static func scatter(_ image: UIImage?, into item: ClosePicture, rows firstTop: CGFloat, size: CGSize) {
+        guard let image, let cg = image.cgImage, size.width > 1, size.height > 1 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let clock = CALayer()
+        clock.frame = CGRect(origin: .zero, size: size)
+        clock.speed = 0
+        clock.timeOffset = 0
+        item.clip.layer.addSublayer(clock)
+        item.clock = clock
+        // The cards in the picture.
+        var cards: [CGRect] = []
+        var top = firstTop
+        while top < size.height {
+            let card = CGRect(x: rowInset, y: top, width: size.width - 2 * rowInset, height: rowHeight).intersection(CGRect(origin: .zero, size: size))
+            if !card.isNull, card.height > 1 { cards.append(card) }
+            top += rowPitch
+        }
+        let area = cards.reduce(0) { $0 + $1.width * $1.height }
+        let side = max(5, ceil((area / 600).squareRoot()))
+        for card in cards {
+            // Done as the edge reaches the card's top; the lower part of it a little sooner.
+            let end = max(0.04, 1 - card.minY / size.height)
+            var y = card.minY
+            while y < card.maxY - 0.5 {
+                let height = min(side, card.maxY - y)
+                var x = card.minX
+                while x < card.maxX - 0.5 {
+                    let width = min(side, card.maxX - x)
+                    let cell = CGRect(x: x, y: y, width: width, height: height)
+                    let layer = CALayer()
+                    layer.contents = cg
+                    layer.contentsScale = image.scale
+                    layer.contentsRect = CGRect(x: cell.minX / size.width, y: cell.minY / size.height, width: cell.width / size.width, height: cell.height / size.height)
+                    layer.magnificationFilter = .nearest
+                    layer.minificationFilter = .nearest
+                    layer.frame = cell
+                    clock.addSublayer(layer)
+                    layer.add(way(for: cell, in: card, end: end, span: rowPitch / size.height), forKey: "dust")
+                    x += side
+                }
+                y += side
+            }
+        }
+        CATransaction.commit()
+    }
+
+    /// A square's way: from its place up and a little aside, turning, shrinking and fading;
+    /// the right of a card and its lower part go first, so the card crumbles from a corner.
+    private static func way(for cell: CGRect, in card: CGRect, end: CGFloat, span: CGFloat) -> CAAnimation {
+        let across = (cell.midX - card.minX) / max(1, card.width)
+        let down = (cell.midY - card.minY) / max(1, card.height)
+        let window = min(end, max(0.12, span * 2.6))
+        let length = window * 0.55
+        let lead = (1 - across) * 0.3 + (1 - down) * 0.1 + CGFloat.random(in: 0 ... 0.05)
+        let start = max(0.0001, end - window + (window - length) * min(1, lead / 0.45))
+        let home = CGPoint(x: cell.midX, y: cell.midY)
+        let away = CGPoint(x: home.x + CGFloat.random(in: -26 ... 18), y: home.y - CGFloat.random(in: 24 ... 70))
+        let position = CABasicAnimation(keyPath: "position")
+        position.fromValue = NSValue(cgPoint: home)
+        position.toValue = NSValue(cgPoint: away)
+        let opacity = CABasicAnimation(keyPath: "opacity")
+        opacity.fromValue = 1
+        opacity.toValue = 0
+        let transform = CABasicAnimation(keyPath: "transform")
+        transform.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+        transform.toValue = NSValue(caTransform3D: CATransform3DRotate(CATransform3DMakeScale(0.3, 0.3, 1), CGFloat.random(in: -1.4 ... 1.4), 0, 0, 1))
+        let group = CAAnimationGroup()
+        group.animations = [position, opacity, transform]
+        group.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        group.beginTime = CFTimeInterval(start)
+        group.duration = CFTimeInterval(max(0.02, min(length, end - start)))
+        group.fillMode = .both
+        group.isRemovedOnCompletion = false
+        return group
     }
 
     private static let blurContext = CIContext()
@@ -1882,6 +1972,19 @@ final class ServerListView: UIScrollView {
             item.whole.alpha = 0.3 + 0.7 * clamp(part * 1.3 - 0.3)
         case .blur:
             break
+        case .dust:
+            // The squares run on a stopped clock: one number a frame, whatever their count.
+            // Not cut by the edge: a row's squares have gone by the time it reaches them.
+            item.clip.clipsToBounds = false
+            if let clock = item.clock {
+                let time = CFTimeInterval(gone)
+                if abs(clock.timeOffset - time) > 0.0005 {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    clock.timeOffset = time
+                    CATransaction.commit()
+                }
+            }
         case .wave:
             for strip in item.strips {
                 let q = ease(progress(strip.frame, span: 0.4))
@@ -2368,6 +2471,8 @@ private final class ClosePicture {
     let height: CGFloat
     let look: CloseLook
     var strips: [(view: UIImageView, frame: CGRect)] = []
+    /// `.dust`: the stopped clock the squares hang on.
+    var clock: CALayer?
 
     init(clip: UIView, whole: UIImageView, top: CGFloat, height: CGFloat, look: CloseLook) {
         self.clip = clip
