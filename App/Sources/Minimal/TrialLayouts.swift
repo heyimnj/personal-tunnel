@@ -12,7 +12,7 @@ enum Trial {
     /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
     enum Bar: String { case off, pill, underline }
     /// The settings root (2.80: on the app's rounded rows).
-    enum Settings: String { case off, groups }
+    enum Settings: String { case off, capsule, strip }
 
     static let barKey = "pt.lab.trial.bar"
     static let settingsKey = "pt.lab.trial.settings"
@@ -21,11 +21,12 @@ enum Trial {
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
     static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline }
-    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .groups }
+    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .capsule }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
-    static var ring: Bool { UserDefaults.standard.object(forKey: ringKey) as? Bool ?? true }
+    /// 2.85 (the owner: «the diagram is not needed after all»): off, no switch.
+    static var ring: Bool { false }
 
     /// What the root is built from: a change builds the interface again.
     /// 2.84 (the owner): a closing subscription's servers fall apart into particles.
@@ -106,6 +107,14 @@ final class TrialTopBar: UIView {
             let near = max(0, 1 - abs(progress - CGFloat(index)))
             let eased = near * near * (3 - 2 * near)
             button.setTitleColor(SurfaceView.blend(off, on, eased, traits: traitCollection), for: .normal)
+            // 2.85 (the owner): while switching, the word grows a little — the one being
+            // reached the most — and is back to its size once the page is there.
+            if look != .pill {
+                let moving = sin(.pi * (progress - progress.rounded(.down)))
+                let scale = 1 + 0.12 * near * moving
+                let transform = CGAffineTransform(scaleX: scale, y: scale)
+                if button.transform != transform { button.transform = transform }
+            }
             if index == current { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
         }
     }
@@ -149,7 +158,9 @@ final class TrialTopBar: UIView {
             var x = gap / 2
             var centers: [CGFloat] = []
             for (button, text) in zip(buttons, texts) {
-                button.frame = CGRect(x: x - gap / 2, y: 0, width: text + gap, height: height - 6)
+                // bounds and center: the word is scaled while switching.
+                button.bounds = CGRect(x: 0, y: 0, width: text + gap, height: height - 6)
+                button.center = CGPoint(x: x + text / 2, y: (height - 6) / 2)
                 centers.append(x + text / 2)
                 x += text + gap
             }
@@ -273,32 +284,48 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
 
 // MARK: - Settings
 
-/// 2.83 (the owner on 2.82's pills: «the groups must stay whole; this is overloaded»): the
-/// release's settings — the same groups and rows, no tiles, no values — each group one round
-/// card (rounder than iOS's, the modern style's 26 pt) on the page's background.
+/// 2.85 (the owner on 2.83: «I asked for joined capsules instead of separate ones, not for
+/// the original look back»): the release's groups, each one capsule.
+/// «capsule» — a group is one round capsule (40 pt corners, far rounder than iOS's), its
+/// rows taller and further in, their values on the right; «strip» — a group is one capsule
+/// across, its items side by side in it, a sign over a short name.
 enum TrialSettings {
-    static let rowHeight: CGFloat = 52
-    static let radius: CGFloat = 26
+    struct Item {
+        let symbol: String
+        let title: String
+        let short: String
+        let value: String
+        let action: () -> Void
+    }
 
     static func build(push: @escaping (UIViewController) -> Void, rebuild _: @escaping () -> Void) -> [FormSection] {
-        typealias Row = TrialGroup.Row
-        func row(_ symbol: String, _ title: String, _ make: @escaping () -> UIViewController) -> Row {
-            Row(symbol: symbol, title: title) { push(make()) }
+        let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
+        let library = App.shared.library
+        let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
+        let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
+        func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ make: @escaping () -> UIViewController) -> Item {
+            Item(symbol: symbol, title: title, short: short, value: value) { push(make()) }
         }
-        let groups: [[Row]] = [
-            [row("paintpalette", L("Внешний вид")) { AppearanceViewController() }],
-            [row("folder", L("Управление подписками")) { SubscriptionsViewController() },
-             row("externaldrive.badge.icloud", L("Резервные копии")) { BackupViewController() }],
-            [row("wifi", L("Подключение")) { NetworkSettingsViewController(.connection) },
-             row("shield.lefthalf.filled", L("Блокировка рекламы")) { AdBlockViewController() },
-             row("network", "DNS") { DNSViewController() },
-             row("arrow.triangle.branch", L("Правила")) { RulesViewController() }],
-            [row("doc.text.magnifyingglass", L("Журнал службы")) { ServiceLogViewController() },
-             row("hand.raised", L("Конфиденциальность")) { PrivacyViewController() },
-             row("info.circle", L("О приложении")) { AboutViewController() }],
+        let groups: [[Item]] = [
+            [item("paintpalette", L("Внешний вид"), L("Вид"), theme) { AppearanceViewController() }],
+            [item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "") { SubscriptionsViewController() },
+             item("externaldrive.badge.icloud", L("Резервные копии"), L("Копии")) { BackupViewController() }],
+            [item("wifi", L("Подключение"), L("Сеть")) { NetworkSettingsViewController(.connection) },
+             item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
+             item("network", "DNS", "DNS", DNSViewController.currentTitle) { DNSViewController() },
+             item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() }],
+            [item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал")) { ServiceLogViewController() },
+             item("hand.raised", L("Конфиденциальность"), L("Данные")) { PrivacyViewController() },
+             item("info.circle", L("О приложении"), L("О нас")) { AboutViewController() }],
         ]
-        var sections = groups.map { rows in
-            FormSection([.plain(height: CGFloat(rows.count) * rowHeight) { TrialGroup(rows) }])
+        var sections: [FormSection]
+        switch Trial.settings {
+        case .strip:
+            sections = groups.map { items in FormSection([.plain(height: TrialStrip.height) { TrialStrip(items) }]) }
+        case .capsule, .off:
+            sections = groups.map { items in
+                FormSection([.plain(height: CGFloat(items.count) * TrialCapsuleGroup.rowHeight) { TrialCapsuleGroup(items) }])
+            }
         }
         sections.append(FormSection([.plain(height: 24) {
             let label = UILabel(AboutViewController.version, font: Theme.font(12.5), color: .tertiaryLabel)
@@ -307,42 +334,46 @@ enum TrialSettings {
         }]))
         return sections
     }
+
+    static func sign(_ symbol: String, size: CGFloat) -> UIImageView {
+        let view = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)))
+        view.tintColor = Theme.accentInk
+        view.contentMode = .center
+        return view
+    }
 }
 
-/// One group of the settings: its rows in one round card, thin lines between them from the
-/// text on (as iOS's), a chevron on each.
-final class TrialGroup: UIView {
-    struct Row {
-        let symbol: String
-        let title: String
-        let action: () -> Void
-    }
+/// «capsule»: a group as one round capsule; rows 56 pt, from 24 pt in, values on the right.
+final class TrialCapsuleGroup: UIView {
+    static let rowHeight: CGFloat = 56
 
-    init(_ rows: [Row]) {
+    init(_ items: [TrialSettings.Item]) {
         super.init(frame: .zero)
         backgroundColor = FormViewController.cellColor
-        layer.cornerRadius = TrialSettings.radius
+        layer.cornerRadius = min(40, CGFloat(items.count) * Self.rowHeight / 2)
         layer.cornerCurve = .continuous
         clipsToBounds = true
         var views: [UIView] = []
-        for (index, row) in rows.enumerated() {
+        for (index, item) in items.enumerated() {
             let control = TapControl()
             control.pressScale = 1
             control.ripple = true
             control.rippleCornerRadius = 0
-            control.onTap = { Haptics.item(); row.action() }
-            let sign = UIImageView(image: UIImage(systemName: row.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
-            sign.tintColor = Theme.accentInk
-            sign.contentMode = .center
+            control.onTap = { Haptics.item(); item.action() }
+            let sign = TrialSettings.sign(item.symbol, size: 16)
             sign.widthAnchor.constraint(equalToConstant: 26).isActive = true
-            let name = UILabel(row.title, font: Theme.font(17))
+            let name = UILabel(item.title, font: Theme.font(17))
+            name.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let value = UILabel(item.value, font: Theme.font(17), color: .secondaryLabel)
+            value.textAlignment = .right
+            value.lineBreakMode = .byTruncatingMiddle
             let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
             chevron.tintColor = .tertiaryLabel
             chevron.setContentHuggingPriority(.required, for: .horizontal)
-            let line = UIStackView(.horizontal, spacing: 14, alignment: .center, [sign, name, chevron])
+            let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, value, chevron])
             line.isUserInteractionEnabled = false
             control.addSubview(line)
-            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 18))
+            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 24))
             if index > 0 {
                 let rule = UIView()
                 rule.backgroundColor = .separator
@@ -351,13 +382,13 @@ final class TrialGroup: UIView {
                 rule.translatesAutoresizingMaskIntoConstraints = false
                 NSLayoutConstraint.activate([
                     rule.topAnchor.constraint(equalTo: control.topAnchor),
-                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 18 + 26 + 14),
-                    rule.trailingAnchor.constraint(equalTo: control.trailingAnchor),
+                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 24 + 26 + 12),
+                    rule.trailingAnchor.constraint(equalTo: control.trailingAnchor, constant: -24),
                     rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
                 ])
             }
             control.isAccessibilityElement = true
-            control.accessibilityLabel = row.title
+            control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
             control.accessibilityTraits = .button
             views.append(control)
         }
@@ -365,6 +396,67 @@ final class TrialGroup: UIView {
         stack.distribution = .fillEqually
         addSubview(stack)
         stack.pin(to: self, insets: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// «strip»: a group as one capsule across; its items side by side, a sign over a short name,
+/// thin lines between them.
+final class TrialStrip: UIView {
+    static let height: CGFloat = 72
+
+    init(_ items: [TrialSettings.Item]) {
+        super.init(frame: .zero)
+        backgroundColor = FormViewController.cellColor
+        layer.cornerRadius = Self.height / 2
+        layer.cornerCurve = .continuous
+        clipsToBounds = true
+        var views: [UIView] = []
+        for (index, item) in items.enumerated() {
+            let control = TapControl()
+            control.pressScale = 1
+            control.ripple = true
+            control.rippleCornerRadius = 0
+            control.onTap = { Haptics.item(); item.action() }
+            let sign = TrialSettings.sign(item.symbol, size: 19)
+            let name = UILabel(items.count == 1 ? item.title : item.short, font: Theme.font(12.5, .medium), color: .secondaryLabel)
+            name.textAlignment = .center
+            name.adjustsFontSizeToFitWidth = true
+            name.minimumScaleFactor = 0.8
+            let column = UIStackView(.vertical, spacing: 5, alignment: .center, [sign, name])
+            column.isUserInteractionEnabled = false
+            control.addSubview(column)
+            column.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                column.centerXAnchor.constraint(equalTo: control.centerXAnchor),
+                column.centerYAnchor.constraint(equalTo: control.centerYAnchor),
+                column.leadingAnchor.constraint(greaterThanOrEqualTo: control.leadingAnchor, constant: 4),
+                column.trailingAnchor.constraint(lessThanOrEqualTo: control.trailingAnchor, constant: -4),
+            ])
+            if index > 0 {
+                let rule = UIView()
+                rule.backgroundColor = .separator
+                rule.isUserInteractionEnabled = false
+                control.addSubview(rule)
+                rule.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([
+                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor),
+                    rule.centerYAnchor.constraint(equalTo: control.centerYAnchor),
+                    rule.heightAnchor.constraint(equalToConstant: 32),
+                    rule.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
+                ])
+            }
+            control.isAccessibilityElement = true
+            control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
+            control.accessibilityTraits = .button
+            views.append(control)
+        }
+        let stack = UIStackView(.horizontal, spacing: 0, alignment: .fill, views)
+        stack.distribution = .fillEqually
+        addSubview(stack)
+        stack.pin(to: self, insets: UIEdgeInsets(top: 0, left: items.count > 1 ? 10 : 0, bottom: 0, right: items.count > 1 ? 10 : 0))
     }
 
     @available(*, unavailable)

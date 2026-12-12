@@ -936,7 +936,12 @@ final class MinimalConnectionView: UIView {
         let ideal = min(max(area.height * 0.12, 20), 100)
         let spacing = max(min(ideal, room), 20)
         let contentHeight = groupHeight + spacing + capsuleHeight
-        let top = max(area.minY, min(bounds.midY - contentHeight / 2, area.maxY - contentHeight))
+        var top = max(area.minY, min(bounds.midY - contentHeight / 2, area.maxY - contentHeight))
+        #if LAB
+        // PTLab 2.85 (the owner: with the bar of words on top, the page looked gathered at its
+        // top): the button and the capsule a little lower.
+        if Trial.bar != .off { top = min(top + 32, area.maxY - contentHeight) }
+        #endif
 
         button.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         button.center = CGPoint(x: bounds.midX, y: top + side / 2)

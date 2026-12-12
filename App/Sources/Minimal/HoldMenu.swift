@@ -168,7 +168,10 @@ final class HoldMenuView: UIView {
                 #if LAB
                 // PTLab 2.80 (the owner): a held subscription rises as a held server does,
                 // its description coming in under it.
-                if let surface = source.view as? SurfaceView, let end = menu.liftSubscription(surface, detail: detail, lift: source.lift) {
+                // 2.85 (the owner): an open subscription is lit as in the release — nothing else on
+                // the screen to stand out from, so no rise; the menu under its title, as there.
+                if let surface = source.view as? SurfaceView, surface.bounds.height <= ServerListView.headerHeight + 1,
+                   let end = menu.liftSubscription(surface, detail: detail, lift: source.lift) {
                     row = end
                 } else {
                     menu.lift(source.view, source.lift)

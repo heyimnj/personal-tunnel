@@ -1014,3 +1014,8 @@
 "перезапуск ядра: %@" = "core restart: %@";
 
 "Общие" = "General";
+
+/* PTLab 2.85: short names in the settings strip */
+"Вид" = "Look";
+"Копии" = "Backups";
+"О нас" = "About";
