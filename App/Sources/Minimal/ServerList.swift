@@ -34,7 +34,7 @@ enum CloseLook: String, CaseIterable {
         #endif
         // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.11 (the owner, after PTLab 2.59): drawn into the head.
-        .suck
+        return .suck
     }
 }
 
