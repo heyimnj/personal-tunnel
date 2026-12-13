@@ -1615,12 +1615,7 @@ final class SurfaceView: UIView {
         path.addArc(tangent1End: CGPoint(x: width, y: 0), tangent2End: CGPoint(x: r + width, y: 0), radius: r)
         path.addLine(to: CGPoint(x: r + width, y: 0))
         path.closeSubpath()
-        // PTLab 3.2 (the owner's screenshots: let go, the edge «grew» its ends): the outset
-        // went past the card's top and bottom too — a hairline along them to the end of the
-        // curve, which the lifted card (clipped by its corners) does not have. Kept only on
-        // the left, where it covers the card's rim; cut at the card's top and bottom.
-        guard o > 0 else { return path }
-        return path.intersection(CGPath(rect: CGRect(x: -o - 1, y: 0, width: r + width + o + 2, height: height), transform: nil))
+        return path
     }
 
     private func placePlates() {
@@ -1632,6 +1627,13 @@ final class SurfaceView: UIView {
         if plate.frame != plateFrame { plate.frame = plateFrame }
         let showEdge = Trial.servers == .strip && accent != nil && shownStandalone == false && !edgeHeld
         if edge.isHidden == showEdge { edge.isHidden = !showEdge }
+        // PTLab 3.2 (the owner's screenshots: let go, the edge grew its ends and its body
+        // thickened): the half-point outset (against a rim of the card's colour) went past the
+        // card's top and bottom as a hairline, and made the curve a third thicker than on the
+        // lifted card, which its corners clip. Now the card clips its edge the same way: one
+        // shape, the card's own corner outside, the inner arc 4 pt in — and no rim, since the
+        // card and its edge are smoothed together at that one corner.
+        if plate.clipsToBounds != showEdge { plate.clipsToBounds = showEdge }
         if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
             edgeSize = plate.bounds.size
             edgeRadius = plate.layer.cornerRadius
