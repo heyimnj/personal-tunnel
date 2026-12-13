@@ -173,11 +173,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// The sheet's background. PTLab 2.81 (the owner): Home's, as the settings have.
     static var page: UIColor {
-        #if LAB
         Theme.background
-        #else
-        .systemGroupedBackground
-        #endif
     }
 
     static func wrapped() -> UIViewController {
@@ -1168,7 +1164,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             header.pin.isHidden = !Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
-            #if LAB
             switch Trial.servers {
             case .strip:
                 // 2.92 (the owner: the mock-up looked finer): its sizes.
@@ -1182,7 +1177,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             case .off:
                 break
             }
-            #endif
         }
         list.configureRow = { [weak self] row, id, tag in
             guard let subscription = App.shared.library.subscription(id), let node = subscription.node(tag) else { return }
@@ -1262,7 +1256,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
-        #if LAB
         // PTLab 2.79 (the owner): the chosen server on the accent.
         // 2.82 (the owner): swiped, it and its plate deepen on the accent together.
         let chosen = Trial.cardRows && !row.check.isHidden && !row.plain
@@ -1283,7 +1276,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             row.restColor = chosen ? ServerRowView.accentRest : nil
             if !Trial.cardRows { row.card.backgroundColor = row.plain ? .clear : SurfaceView.card }
         }
-        #endif
         if App.shared.latency.isTesting(subscription.id, node.id) {
             row.ping.text = nil
             row.spinner.startAnimating()
@@ -1301,9 +1293,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 row.ping.textColor = .tertiaryLabel
             }
         }
-        #if LAB
         if Trial.servers == .tinted, !row.check.isHidden, !row.plain { row.ping.textColor = .white }
-        #endif
     }
 
     private func sortedNodes(_ subscription: Subscription) -> [ServerNode] {
@@ -1339,7 +1329,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return nodes
     }
 
-    #if LAB
     /// «46 GB of 50 GB · 18 days»: the provider's figures in one line, if any.
     static func headLine(_ subscription: Subscription) -> String? {
         let line = [trafficText(subscription.info), expiryText(subscription.info)].compactMap { $0 }.joined(separator: " · ")
@@ -1357,7 +1346,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return best
     }
 
-    #endif
 
     private func reload() {
         rowModels = [:]
@@ -1383,7 +1371,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                                                  tags: tags, selected: selected,
                                                  traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info),
                                                  note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
-            #if LAB
             // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
             if Trial.ring { section.share = Self.trafficShare(subscription.info) }
             // 2.90 («strip»): the traffic is in the head already; 2.92: the head as tall as it needs.
@@ -1393,7 +1380,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 section.head = SubscriptionHeaderView.stripHead(share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             }
             if Trial.servers != .off { section.accent = Trial.tint(subscription.id) }
-            #endif
             return section
         }
         searchFound = found
@@ -1471,9 +1457,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             return
         }
         list.reconfigureRows { id, tag in keys.contains(LatencyService.key(id, tag)) }
-        #if LAB
         list.reconfigureHeaders()
-        #endif
     }
 
     private func collapse(_ ids: [Int64]) {

@@ -39,11 +39,7 @@ final class MinimalSettingsViewController: FormViewController {
     }
 
     private static var trial: Bool {
-        #if LAB
         Trial.settings != .off
-        #else
-        false
-        #endif
     }
 
 
@@ -210,7 +206,6 @@ final class MinimalSettingsViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
-        #if LAB
         // PTLab 2.80: the settings variants on the app's rounded rows (`TrialSettings`).
         if Trial.settings != .off {
             wallpaper?.removeFromSuperview()
@@ -221,7 +216,6 @@ final class MinimalSettingsViewController: FormViewController {
             if tableView.contentInset.top != -22 { tableView.contentInset.top = -22 }
             return TrialSettings.build(push: { [weak self] in self?.push($0) }, rebuild: { [weak self] in self?.rebuild() })
         }
-        #endif
         if Self.tiles { return buildTiles() }
         // 3.5 (the owner's choice): grouped by what they do; the network page
         // («Сеть и безопасность») is split into its parts.

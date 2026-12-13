@@ -1,4 +1,3 @@
-#if LAB
 import TunnelCore
 import UIKit
 
@@ -24,10 +23,30 @@ enum Trial {
     static let ringKey = "pt.lab.trial.ring"
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
-    static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline }
-    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .labelled }
+    /// 4.0 (the owner's choice of 13.12): the app has the underline, mock-up 5 of the settings,
+    /// the «strip» server panel and spring «а»; the lab keeps its switches.
+    static var bar: Bar {
+        #if LAB
+        Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline
+        #else
+        .underline
+        #endif
+    }
+    static var settings: Settings {
+        #if LAB
+        Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .labelled
+        #else
+        .labelled
+        #endif
+    }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
-    static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
+    static var cardRows: Bool {
+        #if LAB
+        UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true
+        #else
+        true
+        #endif
+    }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
     /// 2.85 (the owner: «the diagram is not needed after all»): off, no switch.
     static var ring: Bool { false }
@@ -96,29 +115,12 @@ enum Trial {
     }
 
     static let closeSpringKey = "pt.lab.trial.closeSpring"
-    static var closeSpring: CloseSpring { CloseSpring(rawValue: UserDefaults.standard.string(forKey: closeSpringKey) ?? "") ?? .soft }
-
-    /// 2.84 (the owner): a closing subscription's servers fall apart into particles.
-    static let dustKey = "pt.lab.trial.dust"
-    static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
-
-    /// 2.94 (the owner: «a style like dissolving, evaporating — the letters go more like
-    /// vapour»): how a closing subscription's servers leave — particles, vapour (each row
-    /// blurs, swells a little, rises and fades as the edge comes to it) or as in the app.
-    enum Vanish: String, CaseIterable {
-        case dust, vapor, app
-        var title: String {
-            switch self {
-            case .dust: "Частицы"
-            case .vapor: "Пар"
-            case .app: "Как в приложении"
-            }
-        }
-    }
-    static let vanishKey = "pt.lab.trial.vanish"
-    static var vanish: Vanish {
-        if let value = UserDefaults.standard.string(forKey: vanishKey), let vanish = Vanish(rawValue: value) { return vanish }
-        return dust ? .dust : .app
+    static var closeSpring: CloseSpring {
+        #if LAB
+        CloseSpring(rawValue: UserDefaults.standard.string(forKey: closeSpringKey) ?? "") ?? .soft
+        #else
+        .soft
+        #endif
     }
 
     /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12; 2.92: 1 and 4): «strip» — a
@@ -130,10 +132,14 @@ enum Trial {
     /// Read on every frame of the list's layout (`headerHeight`): kept, dropped on `set`.
     private static var keptServers: Servers?
     static var servers: Servers {
+        #if !LAB
+        return .strip
+        #else
         if let kept = keptServers { return kept }
         let value = Servers(rawValue: UserDefaults.standard.string(forKey: serversKey) ?? "") ?? .strip
         keptServers = value
         return value
+        #endif
     }
 
     /// A subscription's own colour (the «strip» edge and bar, the «tinted» card).
@@ -856,5 +862,3 @@ final class TrialMosaic: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 }
-
-#endif

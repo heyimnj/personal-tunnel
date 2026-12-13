@@ -42,19 +42,14 @@ enum Theme {
     /// the text colour when the two barely differ (contrast under 1.8 : 1) in that theme.
     static var accentInk: UIColor {
         // PTLab 2.77 (the owner: visual changes go to PTLab first): the app keeps the accent.
-        #if !LAB
-        return accent
-        #else
         let accent = accent
         let text = text
         return UIColor { traits in
             let colour = accent.resolvedColor(with: traits)
             return lowestContrast(colour, traits) < 1.8 ? text.resolvedColor(with: traits) : colour
         }
-        #endif
     }
 
-    #if LAB
     /// PTLab 2.79 (the owner: «when a text colour matches the background, make it
     /// readable anyway»): what the colour is drawn on — the page and, on Home, the
     /// owner's own background colours.
@@ -76,7 +71,6 @@ enum Theme {
         let dark = UIColor(white: 0.08, alpha: 1), light = UIColor.white
         return lowestContrast(dark, traits) >= lowestContrast(light, traits) ? dark : light
     }
-    #endif
 
     /// WCAG contrast ratio of two colours (1…21).
     static func contrast(_ first: UIColor, _ second: UIColor) -> CGFloat {
@@ -127,7 +121,6 @@ enum Theme {
 
     static var text: UIColor {
         let chosen = themed({ Prefs.textHex(dark: $0) }, .label)
-        #if LAB
         // PTLab 2.79: the owner's text colour gives way when it all but matches the background
         // (the modern style; Classic stays as it is).
         guard Prefs.style == .minimal else { return chosen }
@@ -135,9 +128,6 @@ enum Theme {
             let colour = chosen.resolvedColor(with: traits)
             return lowestContrast(colour, traits) < 3 ? readable(traits) : colour
         }
-        #else
-        return chosen
-        #endif
     }
     static let secondaryText = UIColor.secondaryLabel
     /// Dark slabs of the Classic interface.

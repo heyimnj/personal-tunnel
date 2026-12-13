@@ -355,10 +355,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// and are not in the way.)
     private func layoutDots() {
         var last = view.bounds.height - view.safeAreaInsets.bottom - 20
-        #if LAB
         // PTLab 2.88 (the owner): a little higher.
         if Trial.bar != .off { last -= 16 }
-        #endif
         for (index, control) in dotControls.enumerated() {
             let y = last - 22 - CGFloat(1 - index) * 26
             control.frame = CGRect(x: view.bounds.width - 20 - 22, y: y, width: 22, height: 22)
@@ -458,14 +456,10 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
 
     private func updateDots() {
         for (index, dot) in dots.enumerated() {
-            #if LAB
             // PTLab 2.79 (the owner: with the accent of the background's colour one dot was
             // gone): both dots from a colour that reads on the background; the other paler.
             let ink = Prefs.accentDots ? Theme.accentInk : Theme.text
             dot.backgroundColor = index == page ? ink : ink.withAlphaComponent(0.35)
-            #else
-            dot.backgroundColor = index == page ? (Prefs.accentDots ? Theme.accent : .label) : UIColor.secondaryLabel.withAlphaComponent(0.5)
-            #endif
         }
     }
 
@@ -941,11 +935,9 @@ final class MinimalConnectionView: UIView {
         let spacing = max(min(ideal, room), 20)
         let contentHeight = groupHeight + spacing + capsuleHeight
         var top = max(area.minY, min(bounds.midY - contentHeight / 2, area.maxY - contentHeight))
-        #if LAB
         // PTLab 2.85 (the owner: with the bar of words on top, the page looked gathered at its
         // top): the button and the capsule a little lower.
         if Trial.bar != .off { top = min(top + 32, area.maxY - contentHeight) }
-        #endif
 
         button.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         button.center = CGPoint(x: bounds.midX, y: top + side / 2)

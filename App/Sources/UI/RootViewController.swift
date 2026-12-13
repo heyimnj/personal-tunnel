@@ -10,11 +10,7 @@ final class RootViewController: UIViewController {
     private var shownNowFirst: Bool?
     /// PTLab 2.78: the trial layouts (`Trial`) build the interface again too.
     private static var trialSignature: String {
-        #if LAB
         Trial.signature
-        #else
-        ""
-        #endif
     }
 
     private var shownTrial = ""
@@ -77,9 +73,7 @@ final class RootViewController: UIViewController {
         shownLanguage = Language.code
         shownFont = font
         var next: UIViewController = Prefs.style == .classic ? ClassicRootViewController() : MinimalRootViewController()
-        #if LAB
         if Prefs.style != .classic, Trial.bar != .off { next = TrialRootViewController() }
-        #endif
         let previous = current
         addChild(next)
         next.view.frame = view.bounds

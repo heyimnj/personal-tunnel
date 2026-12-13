@@ -22,22 +22,9 @@ enum CloseLook: String, CaseIterable {
     /// drawn into the head's arrow; `blur` — blurred and faded where they are; `lead` —
     /// the picture slides up ahead of the edge.
     case live, slide, fold, wave, stack, suck, blur, lead
-    /// PTLab 2.84 (the owner: «the servers going as particles, as you once offered —
-    /// optimised»): the servers' cards fall apart into small squares that drift up and
-    /// fade, a row as the edge comes to it.
-    case dust
-    /// PTLab 2.94 (the owner): each row of the picture blurs, swells, rises and fades — vapour.
-    case vapor
     static let key = "pt.lab.closeLook"
 
     static var current: CloseLook {
-        #if LAB
-        switch Trial.vanish {
-        case .dust: return .dust
-        case .vapor: return .vapor
-        case .app: break
-        }
-        #endif
         // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.11 (the owner, after PTLab 2.59): drawn into the head.
         return .suck
@@ -78,7 +65,6 @@ struct DisclosureSpring {
     /// The system's own feel: opening is the "snappy" spring (a hint of bounce as the
     /// container lands), closing the "smooth" one (no bounce) and a little quicker.
     mutating func step(_ dt: CGFloat) {
-        #if LAB
         let dt = dt / max(0.5, pace)
         // PTLab 2.86 (the owner: «the closing is too quick — it just shuts, nothing to it»):
         // a slower spring to shut (0.52 s), and at shut it does not stop dead: it carries on
@@ -119,7 +105,6 @@ struct DisclosureSpring {
             }
             return
         }
-        #endif
         if target == 0, closeTime != nil {
             // 3.10.8 (the owner: still a drag at the end — «try a new shape, imitate a
             // spring»): a real spring again, aimed a little past shut (4 %), and it stops
@@ -768,14 +753,12 @@ final class ServerRowView: SwipeRow {
         card.layer.cornerCurve = .continuous
         front.addSubview(card)
         host = card
-        #if LAB
         // PTLab 2.80 (the owner: swiped, the row and its actions ran together): with the
         // rows in the card's colour, a swiped row and its plate each take a colour of their own.
         if Trial.cardRows || Trial.servers != .off {
             tileColor = SurfaceView.container
             onTint = { [weak self] share in self?.showTint(share) }
         }
-        #endif
         globe.tintColor = .label
         check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
@@ -1131,7 +1114,6 @@ final class SubscriptionHeaderView: SwipeRow {
         var titled: UIView = title
         var lead: [UIView] = []
         var fixedTop = false
-        #if LAB
         if Trial.servers != .off {
             // PTLab 2.92 (the owner's mock-ups 1 and 4): the name over a second line.
             let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [title, summary])
@@ -1162,7 +1144,6 @@ final class SubscriptionHeaderView: SwipeRow {
             count.font = Theme.font(22, .bold)
             chevron.isHidden = true
         }
-        #endif
         let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pin, UIView(), spinner, count, chevron])
         if let first = lead.first { row.setCustomSpacing(12, after: first) }
         row.setCustomSpacing(12, after: count)
@@ -1195,7 +1176,6 @@ final class SubscriptionHeaderView: SwipeRow {
 
     private weak var headRow: UIStackView?
 
-    #if LAB
     /// PTLab 2.90–2.92: the second line; «strip»: the traffic bar and its line; «tinted»: the dot.
     let summary = UILabel(font: Theme.font(13), color: .secondaryLabel)
     private let dot = UIView()
@@ -1237,7 +1217,6 @@ final class SubscriptionHeaderView: SwipeRow {
         }
         meterLine.frame = CGRect(x: 22, y: y, width: max(0, width - 42), height: 16)
     }
-    #endif
 
     /// 3.5.21 (the owner: the name shrank at the end of the way into a selection):
     /// while selecting the chevron gives its room to the circle — a tap selects
@@ -1245,9 +1224,7 @@ final class SubscriptionHeaderView: SwipeRow {
     func setMark(_ selected: Bool?) {
         SelectionMark.apply(selected, to: mark)
         chevron.isHidden = selected != nil
-        #if LAB
         if Trial.servers == .tinted { chevron.isHidden = true }
-        #endif
         headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count)
     }
 
@@ -1262,9 +1239,7 @@ final class SubscriptionHeaderView: SwipeRow {
     /// `progress`: how open the subscription is, 0…1, straight from the spring.
     func show(progress: CGFloat) {
         chevron.transform = CGAffineTransform(rotationAngle: .pi * progress)
-        #if LAB
         if Trial.servers == .tinted { return }
-        #endif
         countPill.backgroundColor = SurfaceView.blend(UIColor.label.withAlphaComponent(0.06), Theme.accent.withAlphaComponent(0.14), progress, traits: traitCollection)
         count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accentInk, progress, traits: traitCollection)
     }
@@ -1479,13 +1454,9 @@ final class SurfaceView: UIView {
         return head
     }
     static var card: UIColor {
-        #if LAB
         // PTLab 2.81 (the owner: the sheet grey while Home is white): the cards take the
         // settings rows' colour on the page's own background.
         FormViewController.cellColor
-        #else
-        UIColor.secondarySystemGroupedBackground
-        #endif
     }
     static let container = UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(red: 0.067, green: 0.067, blue: 0.075, alpha: 1) : UIColor(red: 0.914, green: 0.914, blue: 0.933, alpha: 1)
@@ -1503,16 +1474,26 @@ final class SurfaceView: UIView {
     /// what it holds stays where the list put it.
     private let plate = UIView()
     private var plateColor = SurfaceView.card
-    #if LAB
     /// PTLab 2.92: the subscription's own colour — «strip»: an edge along the card's left
     /// side, as a CSS border-left on a rounded card (a shape, no clipping); «tinted»: the card's tint.
     var accent: UIColor? {
         didSet { shownProgress = -1; edge.fillColor = accent?.cgColor; setNeedsLayout() }
     }
     private let edge = CAShapeLayer()
+    /// 4.0 (the owner: in the hold menu the lifted card showed the head's own edge — its
+    /// round bottom end — under the edge drawn on the card): hidden while the card is pictured.
+    var edgeHeld = false {
+        didSet {
+            guard edgeHeld != oldValue else { return }
+            edgeSize = .zero
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            placePlates()
+            CATransaction.commit()
+        }
+    }
     private var edgeSize: CGSize = .zero
     private var edgeRadius: CGFloat = 0
-    #endif
     /// How far the card has moved aside (≥ 0).
     private(set) var pull: CGFloat = 0
 
@@ -1524,9 +1505,7 @@ final class SurfaceView: UIView {
         plate.isUserInteractionEnabled = false
         plate.layer.cornerCurve = .continuous
         addSubview(plate)
-        #if LAB
         plate.layer.addSublayer(edge)
-        #endif
         // 3.5.3: an open head swiped lights as a card from its title to the
         // provider's line (not the filters), clipped at the surface's edge.
         swipeClip.isUserInteractionEnabled = false
@@ -1580,7 +1559,6 @@ final class SurfaceView: UIView {
         shownClosing = closing
         header.isHidden = standalone
         plateColor = standalone ? Self.card : Self.blend(Self.card, Self.container, progress, traits: traitCollection)
-        #if LAB
         // PTLab 2.79 (the owner): an open subscription keeps its card's colour; its servers share it.
         if Trial.cardRows || Trial.servers == .strip { plateColor = Self.card }
         // 2.93: circular corners in «strip», for the edge to lie exactly along them.
@@ -1589,7 +1567,6 @@ final class SurfaceView: UIView {
         if Trial.servers == .tinted, let accent, !standalone {
             plateColor = Self.blend(MinimalServersViewController.page, accent, 0.13, traits: traitCollection)
         }
-        #endif
         plate.backgroundColor = plateColor
         // 3.5.3 (the owner's video): the radius follows the fold, 24 closed to 22
         // open. It used to change once, at the end of the spring: the closed card
@@ -1639,8 +1616,7 @@ final class SurfaceView: UIView {
         let shift = open ? 0 : pull
         let plateFrame = CGRect(x: -shift, y: 0, width: bounds.width, height: bounds.height)
         if plate.frame != plateFrame { plate.frame = plateFrame }
-        #if LAB
-        let showEdge = Trial.servers == .strip && accent != nil && shownStandalone == false
+        let showEdge = Trial.servers == .strip && accent != nil && shownStandalone == false && !edgeHeld
         if edge.isHidden == showEdge { edge.isHidden = !showEdge }
         if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
             edgeSize = plate.bounds.size
@@ -1663,7 +1639,6 @@ final class SurfaceView: UIView {
             edge.path = path
             CATransaction.commit()
         }
-        #endif
         // Open: the head becomes a card of its own as it moves, inside the
         // container, and the provider's line goes with it.
         // Clipped only while it moves: a rounded clip at rest would cost every frame
@@ -1967,9 +1942,7 @@ final class ServerListView: UIScrollView {
             spring.closeTime = nil
             if spring.velocity < 0 { spring.velocity = 0 }
             spring.value = shown / distance
-            #if LAB
             spring.pace = DisclosureSpring.pace(for: distance, opening: true)
-            #endif
             travel[id] = distance
             anchors[id] = nil
         } else {
@@ -1979,9 +1952,7 @@ final class ServerListView: UIScrollView {
             spring.value = 1
             spring.closeTime = 0
             spring.closeFrom = 1
-            #if LAB
             spring.pace = DisclosureSpring.pace(for: distance, opening: false)
-            #endif
             travel[id] = distance
             takePicture(section, surface)
             let top = surface.frame.minY - adjustedContentInset.top
@@ -2009,13 +1980,7 @@ final class ServerListView: UIScrollView {
         dropPicture(section.id)
         let look = CloseLook.current
         guard look != .live else { return }
-        var first = rowsTop(section)
-        #if LAB
-        // PTLab 2.89 (the owner: the subscription's line and description went into the title
-        // while the servers fell apart): with the particles they fall apart too.
-        // The line rises into the head (`infoRise`): the picture starts there, its edge at the head's bottom.
-        if look == .dust || look == .vapor { first = section.head - (section.hasInfo ? Self.infoRise : 0) }
-        #endif
+        let first = rowsTop(section)
         let top = max(first, contentOffset.y - surface.frame.minY)
         let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
         guard bottom - top > 8 else { return }
@@ -2047,19 +2012,6 @@ final class ServerListView: UIScrollView {
             }
             // The upper strips over the lower: a deck gathers under the top one.
             for strip in item.strips.reversed() { clip.addSubview(strip.view) }
-        case .dust:
-            // The line, the description and the filters: one block over the cards, above them.
-            // 2.94 (the owner: the rightmost protocol tag was cut at the end): the whole width —
-            // the filters' last tag runs on past the cards' inset to the card's edge.
-            let strip = CGRect(x: 0, y: 0, width: rect.width, height: max(0, rowsTop(section) - rect.minY))
-                .intersection(CGRect(origin: .zero, size: rect.size))
-            Self.scatter(whole.image, into: item, rows: rowsTop(section) + 3 - rect.minY, size: rect.size, shift: shift,
-                         blocks: strip.isNull || strip.height < 2 ? [] : [strip])
-        case .vapor:
-            let strip = CGRect(x: 0, y: 0, width: rect.width, height: max(0, rowsTop(section) - rect.minY))
-                .intersection(CGRect(origin: .zero, size: rect.size))
-            Self.evaporate(whole.image, into: item, rows: rowsTop(section) + 3 - rect.minY, size: rect.size, shift: shift,
-                           blocks: strip.isNull || strip.height < 2 ? [] : [strip])
         case .blur:
             // PTLab 2.60 (the owner: «nice, but too quick to see»): not cut by the edge
             // and not tied to it — the picture stays where the servers were, over the
@@ -2095,197 +2047,6 @@ final class ServerListView: UIScrollView {
             clip.addSubview(whole)
         }
         pictures[section.id] = item
-    }
-
-    /// `.dust`: the servers' cards cut into squares — only where the cards are (no pass
-    /// over the pixels), at most about 600, all showing parts of the one picture (no
-    /// copies) — each with its way on a stopped clock (`ClosePicture.clock`), set from
-    /// how far the subscription has closed.
-    private static func scatter(_ image: UIImage?, into item: ClosePicture, rows firstTop: CGFloat, size: CGSize, shift: CGFloat = 0, blocks: [CGRect] = []) {
-        guard let image, let cg = image.cgImage, size.width > 1, size.height > 1 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let clock = CALayer()
-        clock.frame = CGRect(origin: .zero, size: size)
-        clock.speed = 0
-        clock.timeOffset = 0
-        item.clip.layer.addSublayer(clock)
-        item.clock = clock
-        // The cards in the picture.
-        var cards: [CGRect] = blocks
-        var top = firstTop
-        while top < size.height {
-            // 2.94: the whole width, as the block above — nothing at the right is cut.
-            let card = CGRect(x: 0, y: top, width: size.width, height: rowHeight).intersection(CGRect(origin: .zero, size: size))
-            if !card.isNull, card.height > 1 { cards.append(card) }
-            top += rowPitch
-        }
-        // 2.91 (the owner: shards flew up too slowly and were still seen after the close —
-        // «a spray, not shards?»): finer grains, a short drift, gone before the card shuts.
-        let area = cards.reduce(0) { $0 + $1.width * $1.height }
-        // 2.94 (the owner: parts of it turned pixelated): a grain is a whole number of the
-        // screen's pixels, so its picture is not resampled at rest, and each overlaps its
-        // neighbours by half a point — no seams between them, no grid showing as they part.
-        let pixel = 1 / max(1, image.scale)
-        let side = max(3, (ceil((area / 1100).squareRoot() * 2) / 2 / pixel).rounded() * pixel)
-        // `shift`: the picture's part above the edge's travel (the line in the head).
-        let travel = max(1, size.height - shift)
-        for card in cards {
-            var y = card.minY
-            while y < card.maxY - 0.5 {
-                let height = min(side, card.maxY - y)
-                var x = card.minX
-                while x < card.maxX - 0.5 {
-                    let width = min(side, card.maxX - x)
-                    let cell = CGRect(x: x, y: y, width: width, height: height)
-                    let layer = CALayer()
-                    layer.contents = cg
-                    layer.contentsScale = image.scale
-                    let drawn = cell.insetBy(dx: -0.5, dy: -0.5).intersection(CGRect(origin: .zero, size: size))
-                    layer.contentsRect = CGRect(x: drawn.minX / size.width, y: drawn.minY / size.height, width: drawn.width / size.width, height: drawn.height / size.height)
-                    // 2.93 (the owner: the protocol tags turned to mush): smoothed, not pixelated, as they shrink.
-                    layer.magnificationFilter = .linear
-                    layer.minificationFilter = .linear
-                    layer.frame = drawn
-                    clock.addSublayer(layer)
-                    // Each grain by its own line (2.91: the description and the filters, one tall
-                    // block, went by the block's top — the edge cut its lower tags first): gone
-                    // as the edge comes to the grain's bottom, and all of it before the shut.
-                    let end = min(0.9, max(0.04, 1 - (cell.maxY - shift) / travel))
-                    layer.add(way(for: drawn, in: card, end: end, span: rowPitch / travel), forKey: "dust")
-                    x += side
-                }
-                y += side
-            }
-        }
-        CATransaction.commit()
-    }
-
-    /// `.vapor` (PTLab 2.94): each row — the line, the description, the filters, every server
-    /// card — cut into a few pieces across; a piece blurs in two steps, swells a little, rises
-    /// and fades, as the edge comes to it: the letters go as vapour, not as grains. The two
-    /// blurred pictures are made once, from a picture at a third of the pixels; the pieces
-    /// show parts of them (no copies) on the stopped clock, as the particles do.
-    private static func evaporate(_ image: UIImage?, into item: ClosePicture, rows firstTop: CGFloat, size: CGSize, shift: CGFloat = 0, blocks: [CGRect] = []) {
-        guard let image, let cg = image.cgImage, size.width > 1, size.height > 1 else { return }
-        // At one pixel a point: the blur is soft anyway, and a third of the work.
-        let small: UIImage = {
-            let format = UIGraphicsImageRendererFormat.preferred()
-            format.scale = 1
-            format.opaque = false
-            return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        }()
-        let soft = blurred(small, radius: 2.5)?.cgImage
-        let strong = blurred(small, radius: 7)?.cgImage
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let clock = CALayer()
-        clock.frame = CGRect(origin: .zero, size: size)
-        clock.speed = 0
-        clock.timeOffset = 0
-        item.clip.layer.addSublayer(clock)
-        item.clock = clock
-        var bands: [CGRect] = blocks
-        var top = firstTop
-        while top < size.height {
-            let band = CGRect(x: 0, y: top, width: size.width, height: rowHeight).intersection(CGRect(origin: .zero, size: size))
-            if !band.isNull, band.height > 1 { bands.append(band) }
-            top += rowPitch
-        }
-        let travel = max(1, size.height - shift)
-        let whole = CGRect(origin: .zero, size: size)
-        let pieces = 4
-        for band in bands {
-            let end = min(0.9, max(0.05, 1 - (band.maxY - shift) / travel))
-            let window = min(end, max(0.16, rowPitch / travel * 2.2))
-            let width = band.width / CGFloat(pieces)
-            for index in 0 ..< pieces {
-                let piece = CGRect(x: band.minX + CGFloat(index) * width, y: band.minY, width: width, height: band.height)
-                // The sharp picture exactly in the piece; the blurred ones spill past it, as
-                // vapour does (the blur's own spread is in the blurred pictures).
-                let spill = piece.insetBy(dx: -6, dy: -8).intersection(whole)
-                let group = CALayer()
-                group.frame = spill
-                clock.addSublayer(group)
-                func part(_ contents: CGImage?, _ rect: CGRect, scale: CGFloat) -> CALayer {
-                    let layer = CALayer()
-                    layer.contents = contents
-                    layer.contentsScale = scale
-                    layer.contentsRect = CGRect(x: rect.minX / size.width, y: rect.minY / size.height, width: rect.width / size.width, height: rect.height / size.height)
-                    layer.frame = CGRect(x: rect.minX - spill.minX, y: rect.minY - spill.minY, width: rect.width, height: rect.height)
-                    group.addSublayer(layer)
-                    return layer
-                }
-                let sharp = part(cg, piece, scale: image.scale)
-                let light = part(soft, spill, scale: 1)
-                let heavy = part(strong, spill, scale: 1)
-                light.opacity = 0
-                heavy.opacity = 0
-                // A little uneven: the right of a row a touch sooner, and a random breath.
-                let lead = CGFloat(pieces - 1 - index) / CGFloat(pieces) * 0.5 + CGFloat.random(in: 0 ... 0.3)
-                let length = window * 0.75
-                let start = max(0.0001, end - window + (window - length) * min(1, lead))
-                let duration = CFTimeInterval(max(0.02, min(length, end - start)))
-                func fade(_ values: [Float], _ times: [NSNumber]) -> CAAnimation {
-                    let animation = CAKeyframeAnimation(keyPath: "opacity")
-                    animation.values = values
-                    animation.keyTimes = times
-                    animation.beginTime = CFTimeInterval(start)
-                    animation.duration = duration
-                    animation.fillMode = .both
-                    animation.isRemovedOnCompletion = false
-                    return animation
-                }
-                sharp.add(fade([1, 0.35, 0], [0, 0.3, 0.55]), forKey: "vapor")
-                light.add(fade([0, 0.9, 0.5, 0], [0, 0.25, 0.55, 0.8]), forKey: "vapor")
-                heavy.add(fade([0, 0, 0.75, 0], [0, 0.3, 0.6, 1]), forKey: "vapor")
-                let rise = CABasicAnimation(keyPath: "transform")
-                rise.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-                var lifted = CATransform3DMakeTranslation(CGFloat.random(in: -3 ... 5), -CGFloat.random(in: 10 ... 18), 0)
-                lifted = CATransform3DScale(lifted, 1.08, 1.12, 1)
-                rise.toValue = NSValue(caTransform3D: lifted)
-                rise.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                rise.beginTime = CFTimeInterval(start)
-                rise.duration = duration
-                rise.fillMode = .both
-                rise.isRemovedOnCompletion = false
-                group.add(rise, forKey: "vapor")
-            }
-        }
-        CATransaction.commit()
-    }
-
-    /// A square's way: from its place up and a little aside, turning, shrinking and fading;
-    /// the right of a card and its lower part go first, so the card crumbles from a corner.
-    private static func way(for cell: CGRect, in card: CGRect, end: CGFloat, span: CGFloat) -> CAAnimation {
-        let across = (cell.midX - card.minX) / max(1, card.width)
-        let window = min(end, max(0.1, span * 1.6))
-        let length = window * 0.6
-        // The right of a line goes first: the spray runs from right to left along it.
-        let lead = (1 - across) * 0.75 + CGFloat.random(in: 0 ... 0.25)
-        let start = max(0.0001, end - window + (window - length) * min(1, lead))
-        let home = CGPoint(x: cell.midX, y: cell.midY)
-        let away = CGPoint(x: home.x + CGFloat.random(in: -10 ... 16), y: home.y - CGFloat.random(in: 4 ... 18))
-        let position = CABasicAnimation(keyPath: "position")
-        position.fromValue = NSValue(cgPoint: home)
-        position.toValue = NSValue(cgPoint: away)
-        position.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        // It thins out from the start: half gone a third of the way.
-        let opacity = CAKeyframeAnimation(keyPath: "opacity")
-        opacity.values = [1, 0.5, 0]
-        opacity.keyTimes = [0, 0.35, 1]
-        let transform = CABasicAnimation(keyPath: "transform")
-        transform.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        // 2.94: shrinking little — a grid of shrinking squares read as pixels.
-        let scale = CGFloat.random(in: 0.8 ... 0.95)
-        transform.toValue = NSValue(caTransform3D: CATransform3DMakeScale(scale, scale, 1))
-        let group = CAAnimationGroup()
-        group.animations = [position, opacity, transform]
-        group.beginTime = CFTimeInterval(start)
-        group.duration = CFTimeInterval(max(0.02, min(length, end - start)))
-        group.fillMode = .both
-        group.isRemovedOnCompletion = false
-        return group
     }
 
     private static let blurContext = CIContext()
@@ -2342,19 +2103,6 @@ final class ServerListView: UIScrollView {
             item.whole.alpha = 0.3 + 0.7 * clamp(part * 1.3 - 0.3)
         case .blur:
             break
-        case .dust, .vapor:
-            // The squares run on a stopped clock: one number a frame, whatever their count.
-            // Not cut by the edge: a row's squares have gone by the time it reaches them.
-            item.clip.clipsToBounds = false
-            if let clock = item.clock {
-                let time = CFTimeInterval(gone)
-                if abs(clock.timeOffset - time) > 0.0005 {
-                    CATransaction.begin()
-                    CATransaction.setDisableActions(true)
-                    clock.timeOffset = time
-                    CATransaction.commit()
-                }
-            }
         case .wave:
             for strip in item.strips {
                 let q = ease(progress(strip.frame, span: 0.4))
@@ -2495,11 +2243,7 @@ final class ServerListView: UIScrollView {
         var moving = false
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
             spring.step(dt)
-            #if LAB
             if spring.target == 0, spring.value < 0, !spring.landed { spring = DisclosureSpring(0) }
-            #else
-            if spring.target == 0, spring.value < 0 { spring = DisclosureSpring(0) }
-            #endif
 
             springs[id] = spring
             if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
@@ -2523,10 +2267,8 @@ final class ServerListView: UIScrollView {
     /// Height of the open part of a subscription right now.
     private func revealed(_ section: Section) -> CGFloat {
         let value = springs[section.id]?.value ?? 0
-        #if LAB
         // Landed (PTLab 2.86): shut, whatever the bounce does.
         if springs[section.id]?.landed == true { return 0 }
-        #endif
         let body = bodyHeight(section)
         if let distance = travel[section.id] { return max(0, min(body + 8, value * distance)) }
         return value > 0.5 ? body : 0
@@ -2558,9 +2300,7 @@ final class ServerListView: UIScrollView {
             let headerFrame = CGRect(x: 0, y: 0, width: width, height: head)
             if surface.header.frame != headerFrame { surface.header.frame = headerFrame }
             if surface.header.contentHeight != head { surface.header.contentHeight = head }
-            #if LAB
             if surface.accent != section.accent { surface.accent = section.accent }
-            #endif
             // The provider's line and the filter bar are uncovered by the moving edge like the rows.
             let shown = height - head
             let hasInfo = section.hasInfo && shown > 0.5
@@ -2580,10 +2320,8 @@ final class ServerListView: UIScrollView {
                 let eased = reveal * reveal * (3 - 2 * reveal)
                 if surface.info.alpha != eased { surface.info.alpha = eased }
                 surface.info.lift = -4 * (1 - eased)
-                #if LAB
                 // PTLab 2.80 (the owner): the traffic and expiry line comes and goes as the servers do.
                 Self.settle(surface.info, shown: shown, over: Self.infoHeight + Self.tail + 3)
-                #endif
             }
             if section.hasInfo { stripTop += Self.infoHeight - Self.infoRise }
             // The provider's description, uncovered by the edge like the rest.
@@ -2597,12 +2335,10 @@ final class ServerListView: UIScrollView {
                 let clip = CGRect(x: Self.noteInset, y: stripTop + 2, width: full.width, height: max(0, min(full.height, noteShown - 2)))
                 if surface.noteClip.frame != clip { surface.noteClip.frame = clip }
                 surface.noteClip.alpha = max(0, min(1, noteShown / noteHeight))
-                #if LAB
                 // PTLab 2.80 (the owner): the description comes and goes as the servers do.
                 // 2.82 (the owner's video: closing, it stayed after the servers had gone): over
                 // a server card's distance, not its own taller one — it goes as one more card.
                 Self.settle(surface.noteClip, shown: noteShown, over: min(noteHeight, Self.rowHeight) + Self.tail + 3)
-                #endif
             }
             stripTop += noteHeight
             let filtersShown = shown - (stripTop - head)
@@ -2613,9 +2349,7 @@ final class ServerListView: UIScrollView {
                 let filterFrame = CGRect(x: 0, y: stripTop, width: width, height: min(Self.filterHeight, filtersShown))
                 if surface.filters.frame != filterFrame { surface.filters.frame = filterFrame }
                 surface.filters.alpha = min(1, filtersShown / Self.filterHeight)
-                #if LAB
                 Self.settle(surface.filters, shown: filtersShown, over: Self.filterHeight + Self.tail + 3)
-                #endif
             }
             surface.show(progress: min(1, progress), standalone: section.standalone, closing: !isOpen(section.id))
             // 3.5.3 (the owner's video): while the card folds, the filters reach its
@@ -2631,22 +2365,12 @@ final class ServerListView: UIScrollView {
                 }
             }
             if pictures[section.id] != nil { placePicture(section.id, surface) }
-            #if LAB
-            // The live line, description and filters give way to their particles.
-            if let look = pictures[section.id]?.look, look == .dust || look == .vapor {
-                surface.info.alpha = 0
-                surface.noteClip.alpha = 0
-                surface.filters.alpha = 0
-            }
-            #endif
             y += height + Self.gap
-            #if LAB
             // PTLab 2.86: a closing that has landed bounces the list below it a few points.
             if let spring = springs[section.id], spring.landed {
                 let bounce = Trial.closeSpring.bounce
                 y += max(-bounce, min(bounce * 0.7, spring.value * bounce * 18))
             }
-            #endif
         }
         var height = max(0, y - Self.gap) + 24
         // With room above (the search), a short list is still long enough to tuck
@@ -2673,7 +2397,6 @@ final class ServerListView: UIScrollView {
         placeRows()
     }
 
-    #if LAB
     /// PTLab 2.80: what a server card does as the moving edge uncovers it — it fades in and
     /// comes down the last few points, a touch smaller until in place.
     private static func settle(_ view: UIView, shown: CGFloat, over distance: CGFloat) {
@@ -2690,7 +2413,6 @@ final class ServerListView: UIScrollView {
             CATransaction.commit()
         }
     }
-    #endif
 
     /// Creates, reuses and positions the server rows that are on screen.
     private func placeRows() {
@@ -2871,8 +2593,6 @@ private final class ClosePicture {
     let height: CGFloat
     let look: CloseLook
     var strips: [(view: UIImageView, frame: CGRect)] = []
-    /// `.dust`: the stopped clock the squares hang on.
-    var clock: CALayer?
     /// How far the picture starts above `top` (the line risen into the head).
     var shift: CGFloat = 0
 

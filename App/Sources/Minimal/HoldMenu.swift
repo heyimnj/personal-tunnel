@@ -165,7 +165,6 @@ final class HoldMenuView: UIView {
                let end = menu.liftServer(server, from: source.view) {
                 row = end
             } else if !source.lift.isNull {
-                #if LAB
                 // PTLab 2.80 (the owner): a held subscription rises as a held server does,
                 // its description coming in under it.
                 // 2.85 (the owner): an open subscription is lit as in the release — nothing else on
@@ -176,9 +175,6 @@ final class HoldMenuView: UIView {
                 } else {
                     menu.lift(source.view, source.lift)
                 }
-                #else
-                menu.lift(source.view, source.lift)
-                #endif
             }
         }
         if menu.dims { menu.keep(keep) }
@@ -237,7 +233,6 @@ final class HoldMenuView: UIView {
         return end
     }
 
-    #if LAB
     /// PTLab 2.80: a card of the subscription's head (its picture) that rises 4 % larger with a
     /// shadow, as a server's does, and grows to show the provider's description under it.
     ///
@@ -252,8 +247,14 @@ final class HoldMenuView: UIView {
         let detail = open ? nil : detail
         let head = open ? lift.intersection(surface.bounds)
             : CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
-        guard head.width > 1, head.height > 1,
-              let picture = surface.resizableSnapshotView(from: head, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
+        // 4.0 (the owner: the head's own edge stayed in the picture, its round end showing on
+        // the grown card): with the «strip» edge the head is pictured without it — the card
+        // draws its own, from top to bottom.
+        let ownEdge = Trial.servers == .strip && surface.accent != nil && !open
+        if ownEdge { surface.edgeHeld = true }
+        let snapshot = surface.resizableSnapshotView(from: head, afterScreenUpdates: ownEdge, withCapInsets: .zero)
+        if ownEdge { surface.edgeHeld = false }
+        guard head.width > 1, head.height > 1, let picture = snapshot else { return nil }
         let card = UIView(frame: CGRect(origin: .zero, size: head.size))
         card.backgroundColor = SurfaceView.card
         card.layer.cornerRadius = 22
@@ -266,7 +267,7 @@ final class HoldMenuView: UIView {
         // 2.94 (the owner: the edge stayed at the head's height as the card grew with the
         // description): the «strip» look's edge is drawn on the card itself, from its top to its
         // bottom as it grows — round ends that stay at the card's corners, a straight part between.
-        if Trial.servers == .strip, let accent = surface.accent, !open {
+        if ownEdge, let accent = surface.accent {
             card.layer.cornerCurve = .circular
             let radius = card.layer.cornerRadius
             let cap = CGSize(width: radius + 4, height: radius)
@@ -348,7 +349,6 @@ final class HoldMenuView: UIView {
         }
         return result
     }
-    #endif
 
     /// The lifted card rises from `start` — 4 % larger, a soft shadow under it — and grows
     /// to `height`; returns where it ends, for the menu.

@@ -117,7 +117,6 @@ final class ModernDiagnosticsViewController: UIViewController {
         let parts = UIStackView(.horizontal, spacing: 8, alignment: .fill, [checkButton, leakButton, speedButton])
         parts.distribution = .fillEqually
         content.addArrangedSubview(parts)
-        #if LAB
         // PTLab 2.88 (the owner): the warnings back at the bottom, small and grey, as in
         // PTLab 2.28 — the hints always open, the note on split routing under them.
         content.setCustomSpacing(30, after: parts)
@@ -139,7 +138,6 @@ final class ModernDiagnosticsViewController: UIViewController {
         let warning = UILabel(L("При раздельной маршрутизации успешный системный запрос не доказывает работу прокси."),
                               font: Theme.font(.caption2), color: .tertiaryLabel, lines: 0)
         content.addArrangedSubview(warning)
-        #endif
         let menu = UIMenu(children: [UIAction(title: L("Скопировать отчёт"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyReport() }])
         navigationItem.rightBarButtonItem = UIBarButtonItem(image: UIImage(systemName: "ellipsis"), menu: menu)
 

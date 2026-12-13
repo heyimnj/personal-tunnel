@@ -79,10 +79,8 @@ final class ServerInspectorViewController: FormViewController {
                 copyRow,
                 .button(title: L("QR-код сервера"), destructive: false) { [weak self] in self?.showQR(link, name: name) },
             ].filter { row in
-                #if LAB
-                // PTLab 2.88 (the owner): the link is copied from the server's hold menu; not twice.
+                // PTLab 2.88, 4.0 (the owner): the link is copied from the server's hold menu; not twice.
                 if link != nil, case let .button(title, _, _) = row, title == L("Скопировать ссылку на сервер") { return false }
-                #endif
                 return true
             }),
             FormSection("JSON", footer: L("Пароли, UUID и ключи заменены на ***."), jsonRows),

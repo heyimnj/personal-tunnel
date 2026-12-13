@@ -11,11 +11,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     static let key = "pt.lab.backSwipe"
 
     static var enabled: Bool {
-        #if LAB
         UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
-        #else
-        false
-        #endif
     }
 
     private weak var navigation: UINavigationController?
