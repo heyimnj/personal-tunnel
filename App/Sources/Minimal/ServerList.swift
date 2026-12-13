@@ -857,7 +857,12 @@ final class ServerRowView: SwipeRow {
         let base = min(card.bounds.height, ServerListView.rowHeight)
         let view = UIView(frame: CGRect(x: 0, y: 0, width: width, height: base))
         // The card's own surface (the held row is tinted by now).
-        view.backgroundColor = SurfaceView.card
+        // PTLab 2.98 (the owner: let go, the server went white only after a while, and the
+        // chosen one's outline came back late): the card is the row's own colour at rest and
+        // keeps its outline — the same as the row it settles onto.
+        view.backgroundColor = restColor ?? SurfaceView.card
+        view.layer.borderWidth = card.layer.borderWidth
+        view.layer.borderColor = card.layer.borderColor
         view.layer.cornerRadius = card.layer.cornerRadius
         view.layer.cornerCurve = .continuous
         view.clipsToBounds = true

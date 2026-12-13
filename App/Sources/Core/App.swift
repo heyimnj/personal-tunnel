@@ -386,6 +386,25 @@ final class App {
         var arrangement = Prefs.arrangement
         arrangement.remember(Arrangement.server(subscription, node))
         Prefs.arrangement = arrangement
+        // PTLab 2.98 (the owner: the chosen server changed about a second after the tap): the
+        // core's configuration was written in the same moment as the list showed the choice,
+        // and the list waited for it. Now the list shows it first; the configuration and the
+        // switch follow a frame later — one for quick taps in a row, the last one's.
+        pendingSwitch = pendingSwitch || changed
+        selectGeneration += 1
+        let generation = selectGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in
+            guard let self, generation == self.selectGeneration else { return }
+            let changed = self.pendingSwitch
+            self.pendingSwitch = false
+            self.applySelection(changed: changed)
+        }
+    }
+
+    private var pendingSwitch = false
+    private var selectGeneration = 0
+
+    private func applySelection(changed: Bool) {
         guard tunnel.state.value.isOn || tunnel.state.value == .connecting else {
             _ = try? store.writeActiveConfig()
             return
