@@ -811,6 +811,8 @@ enum Haptics {
     static func soft(_ intensity: CGFloat = 0.6) { if Prefs.hapticsEnabled { softGenerator.impactOccurred(intensity: intensity) } }
     /// 3.8.5 (the owner): a held subscription — crisper; a held server — softer.
     private static let rigid = UIImpactFeedbackGenerator(style: .rigid)
+    /// PTLab 2.93 (the owner: the bar's tick «quicker, ringing, shorter»): a crisp rigid click.
+    static func click() { if Prefs.hapticsEnabled { rigid.impactOccurred(intensity: 0.6) } }
     static func holdSubscription() { if Prefs.hapticsEnabled { rigid.impactOccurred(intensity: 0.85) } }
     static func holdServer() { if Prefs.hapticsEnabled { softGenerator.impactOccurred(intensity: 0.75) } }
     static func selection() { if Prefs.hapticsEnabled { picker.selectionChanged() } }

@@ -149,6 +149,53 @@ final class TrialTopBar: UIView {
     /// The words' centres in the bar's coordinates (for the finger along it).
     private(set) var wordCenters: [CGFloat] = []
 
+    /// 2.93 (the owner: on a tap or a hold the line should be «alive»): while the bar moves
+    /// the pages itself, the line runs on a spring of its own behind its place — it lags
+    /// and stretches on a quick move and swings back. A page swiped by hand keeps it exact.
+    var lively = false {
+        didSet {
+            guard lively != oldValue else { return }
+            if lively { startLine() }
+        }
+    }
+    private var lineX: CGFloat = 0
+    private var lineVelocity: CGFloat = 0
+    private var lineTarget: CGFloat = 0
+    private var lineLink: CADisplayLink?
+
+    private func startLine() {
+        guard lineLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(lineStep(_:)))
+        if #available(iOS 15.0, *) { link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) }
+        link.add(to: .main, forMode: .common)
+        lineLink = link
+    }
+
+    @objc private func lineStep(_ link: CADisplayLink) {
+        let dt = CGFloat(min(1 / 30, max(1 / 240, link.targetTimestamp - link.timestamp)))
+        // Underdamped: a little swing past the word and back.
+        let omega = 2 * CGFloat.pi / 0.32
+        let damping: CGFloat = 0.62
+        let accel = omega * omega * (lineTarget - lineX) - 2 * damping * omega * lineVelocity
+        lineVelocity += accel * dt
+        lineX += lineVelocity * dt
+        if !lively, abs(lineTarget - lineX) < 0.3, abs(lineVelocity) < 6 {
+            lineX = lineTarget
+            lineVelocity = 0
+            link.invalidate()
+            lineLink = nil
+        }
+        placeLine()
+    }
+
+    private func placeLine() {
+        guard look != .pill else { return }
+        let height: CGFloat = 44
+        // Stretched along its way by its speed, up to half again its length.
+        let line: CGFloat = 28 + min(16, abs(lineVelocity) * 0.018)
+        marker.frame = CGRect(x: lineX - line / 2, y: height - 9, width: line, height: 4)
+    }
+
     /// 2.89 (the owner: held and moved along the bar, it should move between the pages):
     /// the page fraction under a finger at `x` — between two words' centres, the share of
     /// the way from one to the other.
@@ -276,9 +323,10 @@ final class TrialTopBar: UIView {
             let high = min(centers.count - 1, low + 1)
             let t = progress - CGFloat(low)
             let center = centers.isEmpty ? 0 : centers[low] + (centers[high] - centers[low]) * t
-            let line: CGFloat = 28
-            marker.frame = CGRect(x: center - line / 2, y: height - 9, width: line, height: 4)
+            lineTarget = center
+            if lineLink == nil { lineX = center; lineVelocity = 0 }
             marker.layer.cornerRadius = 2
+            placeLine()
         }
     }
 
@@ -373,7 +421,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
     }
 
     private func go(to index: Int) {
-        Haptics.item()
+        Haptics.click()
         if index == page {
             // 2.88 (the owner: «as the bottom bar did»): a page not at its top goes up first;
             // at its top, one page back — and so on to the start, a tap at a time.
@@ -414,22 +462,27 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
             glideValue = pager.contentOffset.x / width
             glideVelocity = 0
             let link = CADisplayLink(target: self, selector: #selector(glideStep(_:)))
+            // 2.93 (the owner: «as if in 60 Hz»): a display link runs at 60 unless asked.
+            if #available(iOS 15.0, *) { link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) }
             link.add(to: .main, forMode: .common)
             glideLink = link
         }
+        bar.lively = true
     }
 
     private func stopGlide() {
         glideLink?.invalidate()
         glideLink = nil
+        bar.lively = false
     }
 
     @objc private func glideStep(_ link: CADisplayLink) {
         let width = pager.bounds.width
         guard width > 0 else { stopGlide(); return }
         let dt = CGFloat(min(1 / 30, max(1 / 240, link.targetTimestamp - link.timestamp)))
-        // A response of 0.42 s, critically damped: no overshoot, a soft arrival.
-        let omega = 2 * CGFloat.pi / 0.42
+        // 2.93 (the owner: too slow): 0.28 s to a word, quicker after the finger (0.16 s);
+        // critically damped — the pages arrive without a swing (the line swings on its own).
+        let omega = 2 * CGFloat.pi / (glideSettling ? 0.28 : 0.16)
         let accel = omega * omega * (glideTarget - glideValue) - 2 * omega * glideVelocity
         glideVelocity += accel * dt
         glideValue += glideVelocity * dt
@@ -450,7 +503,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         let fraction = bar.progress(at: x)
         switch gesture.state {
         case .began:
-            Haptics.item()
+            Haptics.click()
             heldWord = Int(fraction.rounded())
             lastHold = (x, CACurrentMediaTime())
             holdSpeed = 0
@@ -461,7 +514,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
             lastHold = (x, now)
             // A tick as the finger passes onto the other word.
             let word = Int(fraction.rounded())
-            if word != heldWord { heldWord = word; Haptics.item() }
+            if word != heldWord { heldWord = word; Haptics.click() }
             glide(to: fraction, settling: false)
         case .ended, .cancelled, .failed:
             // A flick decides by its direction; a slow release by the nearer word.

@@ -1566,6 +1566,9 @@ final class SurfaceView: UIView {
         #if LAB
         // PTLab 2.79 (the owner): an open subscription keeps its card's colour; its servers share it.
         if Trial.cardRows || Trial.servers == .strip { plateColor = Self.card }
+        // 2.93: circular corners in «strip», for the edge to lie exactly along them.
+        let curve: CALayerCornerCurve = Trial.servers == .strip && !standalone ? .circular : .continuous
+        if plate.layer.cornerCurve != curve { plate.layer.cornerCurve = curve }
         if Trial.servers == .tinted, let accent, !standalone {
             plateColor = Self.blend(MinimalServersViewController.page, accent, 0.13, traits: traitCollection)
         }
@@ -1606,16 +1609,25 @@ final class SurfaceView: UIView {
         if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
             edgeSize = plate.bounds.size
             edgeRadius = plate.layer.cornerRadius
-            let outer = UIBezierPath(roundedRect: plate.bounds, cornerRadius: edgeRadius)
+            // 2.93 (the owner: the edge jumped as the card opened and closed, and on the thin
+            // cards it was rounder than the card, its ends uncovered): UIBezierPath's rounded
+            // rect changes its corner's shape with the card's height and is not the layer's
+            // continuous corner. Now both are plain circular arcs of the same radius — the
+            // card's corners (`cornerCurve = .circular` in this look) and the edge's path.
+            let bounds = plate.bounds
+            let radius = min(edgeRadius, bounds.height / 2, bounds.width / 2)
+            let path = CGMutablePath()
+            path.addRoundedRect(in: bounds, cornerWidth: radius, cornerHeight: radius)
             // The same card 4 pt narrower from the left: even-odd leaves only the crescent at the left.
-            var inner = plate.bounds
+            var inner = bounds
             inner.origin.x += 4
             inner.size.width -= 4
-            outer.append(UIBezierPath(roundedRect: inner, cornerRadius: edgeRadius))
+            let innerRadius = min(radius, inner.width / 2)
+            path.addRoundedRect(in: inner, cornerWidth: innerRadius, cornerHeight: innerRadius)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            edge.frame = plate.bounds
-            edge.path = outer.cgPath
+            edge.frame = bounds
+            edge.path = path
             CATransaction.commit()
         }
         #endif
@@ -2079,8 +2091,9 @@ final class ServerListView: UIScrollView {
                     layer.contents = cg
                     layer.contentsScale = image.scale
                     layer.contentsRect = CGRect(x: cell.minX / size.width, y: cell.minY / size.height, width: cell.width / size.width, height: cell.height / size.height)
-                    layer.magnificationFilter = .nearest
-                    layer.minificationFilter = .nearest
+                    // 2.93 (the owner: the protocol tags turned to mush): smoothed, not pixelated, as they shrink.
+                    layer.magnificationFilter = .linear
+                    layer.minificationFilter = .linear
                     layer.frame = cell
                     clock.addSublayer(layer)
                     // Each grain by its own line (2.91: the description and the filters, one tall
@@ -2117,7 +2130,7 @@ final class ServerListView: UIScrollView {
         opacity.keyTimes = [0, 0.35, 1]
         let transform = CABasicAnimation(keyPath: "transform")
         transform.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        let scale = CGFloat.random(in: 0.15 ... 0.45)
+        let scale = CGFloat.random(in: 0.55 ... 0.85)
         transform.toValue = NSValue(caTransform3D: CATransform3DMakeScale(scale, scale, 1))
         let group = CAAnimationGroup()
         group.animations = [position, opacity, transform]
