@@ -1580,7 +1580,9 @@ final class SurfaceView: UIView {
         // 3.5.3 (the owner's video): the radius follows the fold, 24 closed to 22
         // open. It used to change once, at the end of the spring: the closed card
         // seemed to shrink a little in its last frame as its corners rounded at once.
-        let radius: CGFloat = standalone ? 24 : ((24 - 2 * max(0, min(1, progress))) * 4).rounded() / 4
+        // PTLab 3.4 (the owner: the top corners grew by a pixel or two as it opened): in «strip»
+        // the card keeps its closed corners, 24, all the way open.
+        let radius: CGFloat = standalone || Trial.servers == .strip ? 24 : ((24 - 2 * max(0, min(1, progress))) * 4).rounded() / 4
         if layer.cornerRadius != radius { layer.cornerRadius = radius; plate.layer.cornerRadius = radius }
         if !standalone { header.show(progress: progress) }
         placePlates()

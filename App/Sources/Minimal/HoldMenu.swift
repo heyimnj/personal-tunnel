@@ -311,6 +311,15 @@ final class HoldMenuView: UIView {
             picture.frame.origin.x = -4
         }
         content.addSubview(picture)
+        // PTLab 3.4 (the owner's frames: as the card rose, the edge's ends grew longer for a
+        // frame and its body seemed to leave the card's side): the edge's thin ends were drawn
+        // anew on every frame of the rise at a new fraction of a pixel, longer or shorter each
+        // time. The card is drawn once into a picture and that picture moves and grows — the
+        // same shape all the way up; at the scale it ends at, so its words stay sharp.
+        if ownEdge {
+            card.layer.shouldRasterize = true
+            card.layer.rasterizationScale = (surface.window?.screen.scale ?? UIScreen.main.scale) * 1.04
+        }
         if pressedAlpha < 0.99 {
             picture.alpha = pressedAlpha
             UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { picture.alpha = 1 }
