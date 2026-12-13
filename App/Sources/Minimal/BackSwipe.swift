@@ -15,6 +15,9 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     }
 
     private weak var navigation: UINavigationController?
+    /// The first page has no bar (analytics, the settings): going back to it, the bar
+    /// leaves with the page (PTLab 3.1).
+    var rootHasNoBar = true
     private let pan = UIPanGestureRecognizer()
     /// The finger's going back, while it holds.
     private(set) var interaction: UIPercentDrivenInteractiveTransition?
@@ -191,12 +194,28 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         from.layer.shadowRadius = 14
         from.layer.shadowOffset = CGSize(width: -3, height: 0)
         from.layer.shadowPath = UIBezierPath(rect: from.bounds).cgPath
+        // PTLab 3.1 (the owner: the title and the back button stayed where they were while the
+        // page left, and went only once it had gone — in the settings, and before in the log
+        // and analytics): back to a first page without a bar, the bar is part of the page that
+        // leaves. A picture of it rides on that page, and the bar itself is out of sight meanwhile.
+        let bar = navigation?.navigationBar
+        var barPicture: UIView?
+        if rootHasNoBar, let navigation, let bar, toController === navigation.viewControllers.first, !bar.isHidden,
+           let picture = bar.snapshotView(afterScreenUpdates: false) {
+            picture.frame = bar.convert(bar.bounds, to: from)
+            picture.isUserInteractionEnabled = false
+            from.addSubview(picture)
+            barPicture = picture
+            bar.alpha = 0
+        }
         animator.addAnimations {
             from.transform = CGAffineTransform(translationX: width, y: 0)
             to.transform = .identity
         }
         animator.addCompletion { [weak self] position in
             let done = position == .end && !context.transitionWasCancelled
+            barPicture?.removeFromSuperview()
+            if barPicture != nil { bar?.alpha = 1 }
             from.transform = .identity
             to.transform = .identity
             from.layer.shadowOpacity = 0

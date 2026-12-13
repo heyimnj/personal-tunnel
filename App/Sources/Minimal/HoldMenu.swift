@@ -251,9 +251,19 @@ final class HoldMenuView: UIView {
         // the grown card): with the «strip» edge the head is pictured without it — the card
         // draws its own, from top to bottom.
         let ownEdge = Trial.servers == .strip && surface.accent != nil && !open
+        // PTLab 3.1 (the owner: something dark jerked as the menu closed): the pressed head is
+        // at 85 % (`TapControl`) and the picture took it so — grey words that turned black at
+        // once when the row came back. Pictured at full strength.
+        let pressed = Self.controls(in: surface).filter { $0.alpha < 1 }
+        let alphas = pressed.map(\.alpha)
+        for control in pressed {
+            control.layer.removeAnimation(forKey: "opacity")
+            control.alpha = 1
+        }
         if ownEdge { surface.edgeHeld = true }
-        let snapshot = surface.resizableSnapshotView(from: head, afterScreenUpdates: ownEdge, withCapInsets: .zero)
+        let snapshot = surface.resizableSnapshotView(from: head, afterScreenUpdates: ownEdge || !pressed.isEmpty, withCapInsets: .zero)
         if ownEdge { surface.edgeHeld = false }
+        for (control, alpha) in zip(pressed, alphas) { control.alpha = alpha }
         guard head.width > 1, head.height > 1, let picture = snapshot else { return nil }
         let card = UIView(frame: CGRect(origin: .zero, size: head.size))
         card.backgroundColor = SurfaceView.card
@@ -262,35 +272,39 @@ final class HoldMenuView: UIView {
         card.clipsToBounds = true
         picture.frame = CGRect(origin: .zero, size: head.size)
         picture.autoresizingMask = []
-        card.addSubview(picture)
+        /// What holds the picture and the description's lines.
+        var content = card
+        var inset: CGFloat = 0
         var height = head.height
-        // 2.94 (the owner: the edge stayed at the head's height as the card grew with the
-        // description): the «strip» look's edge is drawn on the card itself, from its top to its
-        // bottom as it grows — round ends that stay at the card's corners, a straight part between.
+        // PTLab 3.1 (the owner: the edge still jerked as the card rose, and in 3.0 its ends
+        // were redrawn in pieces): the card is the edge's colour under a card 4 pt in from the
+        // left with the same circular corners — the crescent between them is the list's edge
+        // exactly (`edgePath`), and it grows with the card as one shape, no pieces to join.
         if ownEdge, let accent = surface.accent {
+            let radius = surface.shownCornerRadius
+            card.backgroundColor = .clear
             card.layer.cornerCurve = .circular
-            card.layer.cornerRadius = surface.shownCornerRadius
-            let radius = card.layer.cornerRadius
-            let cap = CGSize(width: radius + 4, height: radius)
-            let path = SurfaceView.edgePath(height: radius * 2 + 2, radius: radius)
-            let topCap = UIView(frame: CGRect(origin: .zero, size: cap))
-            let bottomCap = UIView(frame: CGRect(x: 0, y: head.height - radius, width: cap.width, height: radius))
-            for (view, offset) in [(topCap, CGFloat(0)), (bottomCap, -(radius + 2))] {
-                view.clipsToBounds = true
-                view.isUserInteractionEnabled = false
-                let shape = CAShapeLayer()
-                shape.path = path
-                shape.fillColor = accent.cgColor
-                shape.frame = CGRect(x: 0, y: offset, width: cap.width, height: radius * 2 + 2)
-                view.layer.addSublayer(shape)
-            }
-            bottomCap.autoresizingMask = [.flexibleTopMargin]
-            let middle = UIView(frame: CGRect(x: 0, y: radius, width: 4, height: max(0, head.height - 2 * radius)))
-            middle.backgroundColor = accent
-            middle.autoresizingMask = [.flexibleHeight]
-            middle.isUserInteractionEnabled = false
-            for view in [middle, topCap, bottomCap] { card.addSubview(view) }
+            card.layer.cornerRadius = radius
+            let colour = UIView(frame: CGRect(x: 0, y: 0, width: radius * 2 + 8, height: head.height))
+            colour.backgroundColor = accent
+            colour.autoresizingMask = [.flexibleHeight]
+            colour.isUserInteractionEnabled = false
+            card.addSubview(colour)
+            // 4 pt wider than the card: its right corners lie past the card's clip, so only
+            // the card's own right corners show — no rim of the edge's colour there.
+            let inner = UIView(frame: CGRect(x: 4, y: 0, width: head.width, height: head.height))
+            inner.backgroundColor = SurfaceView.card
+            inner.layer.cornerCurve = .circular
+            inner.layer.cornerRadius = radius
+            inner.clipsToBounds = true
+            inner.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            inner.isUserInteractionEnabled = false
+            card.addSubview(inner)
+            content = inner
+            inset = 4
+            picture.frame.origin.x = -4
         }
+        content.addSubview(picture)
         var lines: [UILabel] = []
         if let detail, !detail.isEmpty {
             let font = ServerListView.noteFont
@@ -302,9 +316,9 @@ final class HoldMenuView: UIView {
             let step = ceil(font.lineHeight)
             for (index, text) in shown.enumerated() {
                 let label = UILabel(text, font: font, color: .secondaryLabel)
-                label.frame = CGRect(x: 20, y: head.height + CGFloat(index) * step, width: width, height: step)
+                label.frame = CGRect(x: 20 - inset, y: head.height + CGFloat(index) * step, width: width, height: step)
                 label.autoresizingMask = []
-                card.addSubview(label)
+                content.addSubview(label)
                 lines.append(label)
             }
             height += CGFloat(shown.count) * step + 14
@@ -329,6 +343,11 @@ final class HoldMenuView: UIView {
             hiddenRow = surface
         }
         return end
+    }
+
+    /// Every pressable control in `view`, deepest included.
+    private static func controls(in view: UIView) -> [UIControl] {
+        view.subviews.flatMap { sub -> [UIControl] in (sub is UIControl ? [sub as! UIControl] : []) + controls(in: sub) }
     }
 
     /// The text broken into the lines it takes at this width.
