@@ -176,7 +176,7 @@ final class TrialTopBar: UIView {
 
     /// 2.93 (the owner: on a tap or a hold the line should be «alive»): while the bar moves
     /// the pages itself, the line runs on a spring of its own behind its place — it lags
-    /// and stretches on a quick move and swings back. A page swiped by hand keeps it exact.
+    /// and stretches on a quick move and swings back. PTLab 3.0: a page swiped by hand too.
     var lively = false {
         didSet {
             guard lively != oldValue else { return }
@@ -285,11 +285,10 @@ final class TrialTopBar: UIView {
         // unless that barely shows there.
         let behind = behindColor ?? Theme.background.resolvedColor(with: traitCollection)
         let ink = Theme.isLight(behind) ? UIColor(white: 0.08, alpha: 1) : UIColor.white
-        // PTLab 2.97 (the owner: the bar's colour is to be chosen in the settings): with
-        // «Акцентная верхняя панель» the chosen word and its line are the accent; without it,
-        // black or white by the background.
-        let accent = Theme.accent.resolvedColor(with: traitCollection)
-        let on = Prefs.accentTopBar ? accent : ink
+        // PTLab 3.0 (the owner): the colour chosen in «Цвета» → «Цвет верхней панели»
+        // for the chosen word and its line; none — black or white by the background.
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let on = UIColor(hex: Prefs.topBarHex(dark: dark)) ?? ink
         let off = ink.withAlphaComponent(0.5)
         if look != .pill, marker.backgroundColor != on { marker.backgroundColor = on }
         for (index, button) in buttons.enumerated() {
@@ -421,11 +420,16 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
 
     /// 4.0.1 (the owner): Home's background behind both pages, still as the pages move.
     private var wallpaper: UIImageView?
+    /// PTLab 3.0 (the owner: back from a settings page to the settings, the screen was dark
+    /// and then lightened, as it once was from the log to analytics): iOS dims the page
+    /// under the one leaving; ours has no dimming.
+    private var settingsBack: BackSwipe?
 
     override func viewDidLoad() {
         super.viewDidLoad()
         home.sharedBackdrop = true
         settings.view.backgroundColor = .clear
+        settingsBack = BackSwipe.install(on: settings, delegate: true)
         Wallpaper.apply(to: view, holder: &wallpaper)
         pager.backgroundColor = .clear
         pager.isPagingEnabled = true
@@ -599,14 +603,26 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         }
     }
 
-    func scrollViewWillBeginDragging(_: UIScrollView) { stopGlide() }
+    // PTLab 3.0 (the owner: the same «alive» line when the page itself is swiped): the
+    // line's spring runs while a finger drags the pages and while they coast after it.
+    func scrollViewWillBeginDragging(_: UIScrollView) {
+        stopGlide()
+        bar.lively = true
+    }
+
+    func scrollViewDidEndDragging(_: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate, glideLink == nil { bar.lively = false }
+    }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView.bounds.width > 0 else { return }
         bar.setProgress(scrollView.contentOffset.x / scrollView.bounds.width)
     }
 
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { settle() }
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if glideLink == nil { bar.lively = false }
+        settle()
+    }
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
 
     private func settle() {

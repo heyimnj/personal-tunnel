@@ -269,6 +269,7 @@ final class HoldMenuView: UIView {
         // bottom as it grows — round ends that stay at the card's corners, a straight part between.
         if ownEdge, let accent = surface.accent {
             card.layer.cornerCurve = .circular
+            card.layer.cornerRadius = surface.shownCornerRadius
             let radius = card.layer.cornerRadius
             let cap = CGSize(width: radius + 4, height: radius)
             let path = SurfaceView.edgePath(height: radius * 2 + 2, radius: radius)

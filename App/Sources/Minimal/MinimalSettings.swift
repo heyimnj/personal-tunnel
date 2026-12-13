@@ -789,7 +789,6 @@ final class AppearanceViewController: ColorsViewController {
             // 3.5.24 (the owner): apart from the glass.
             FormSection(L("Другое"), [
                 .toggle(title: L("Только иконки вкладок"), get: { Prefs.hideTabLabels }, set: { Prefs.hideTabLabels = $0 }),
-                .toggle(title: L("Акцентная верхняя панель"), get: { Prefs.accentTopBar }, set: { Prefs.accentTopBar = $0 }),
                 .toggle(title: L("Акцентная активная точка"), get: { Prefs.accentDots }, set: { Prefs.accentDots = $0 }),
             ]),
             FormSection([
@@ -956,7 +955,7 @@ final class NetworkSettingsViewController: FormViewController {
 /// something waits — and the colour panel has «Сбросить» for its own part.
 class ColorsViewController: FormViewController {
     /// `background`: the light theme's; `backgroundDark`: the dark theme's (3.6.21).
-    enum Part: Hashable { case accent, background, backgroundDark, text, panel, cards }
+    enum Part: Hashable { case accent, background, backgroundDark, text, panel, cards, topBar }
     enum Change { case color(UIColor), reset, colors([String]) }
 
     private let withBackground: Bool
@@ -1006,6 +1005,7 @@ class ColorsViewController: FormViewController {
         var parts: [(Part, String)] = [(.accent, L("Акцентный цвет"))]
         parts += [(.text, L("Цвет текста")), (.panel, L("Цвет панелей"))]
         if withBackground { parts.append((.cards, L("Цвет карточек аналитики"))) }
+        if Prefs.style == .minimal { parts.append((.topBar, L("Цвет верхней панели"))) }
         return parts.map { part, title in
             .paint(title: title, get: { [weak self] in self?.shown(part) ?? .clear }, set: { [weak self] in self?.pending[part] = .color($0) },
                    reset: { [weak self] in self?.pending[part] = .reset })
@@ -1031,6 +1031,7 @@ class ColorsViewController: FormViewController {
         case .text: return Theme.text
         case .panel: return Theme.panel
         case .cards: return UIColor(hex: Prefs.cardHex(dark: traits.userInterfaceStyle == .dark)) ?? standard(part, traits: traits)
+        case .topBar: return UIColor(hex: Prefs.topBarHex(dark: traits.userInterfaceStyle == .dark)) ?? standard(part, traits: traits)
         }
     }
 
@@ -1076,6 +1077,8 @@ class ColorsViewController: FormViewController {
         case .text: return UIColor.label.resolvedColor(with: traits)
         case .panel: return UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)
         case .cards: return UIColor.secondarySystemBackground.resolvedColor(with: traits)
+        // None chosen: black or white by the background (shown as the text's).
+        case .topBar: return UIColor.label.resolvedColor(with: traits)
         }
     }
 
@@ -1109,6 +1112,7 @@ class ColorsViewController: FormViewController {
             case .text: Prefs.setThemedHex(hex, "personal.textHex", dark: dark)
             case .panel: Prefs.setThemedHex(hex, "personal.panelHex", dark: dark)
             case .cards: Prefs.setThemedHex(hex, "personal.modern.cardHex", dark: dark)
+            case .topBar: Prefs.setThemedHex(hex, "personal.topBarHex", dark: dark)
             }
         }
         rebuild()

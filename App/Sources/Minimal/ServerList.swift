@@ -1487,6 +1487,10 @@ final class SurfaceView: UIView {
     private let edge = CAShapeLayer()
     /// 4.0 (the owner: in the hold menu the lifted card showed the head's own edge — its
     /// round bottom end — under the edge drawn on the card): hidden while the card is pictured.
+    /// PTLab 3.0 (the owner: a held subscription's corners were cut and came back on letting
+    /// go): the corner its card has now — the lifted card takes the same.
+    var shownCornerRadius: CGFloat { min(plate.layer.cornerRadius, plate.bounds.height / 2, plate.bounds.width / 2) }
+
     var edgeHeld = false {
         didSet {
             guard edgeHeld != oldValue else { return }

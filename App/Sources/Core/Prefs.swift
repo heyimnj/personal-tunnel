@@ -60,11 +60,11 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.hideTabLabels"); appearanceChanged.fire() }
     }
 
-    /// PTLab 2.97 (the owner): the top bar's chosen word and its line in the accent;
-    /// off — black or white by the background under the bar.
-    static var accentTopBar: Bool {
-        get { bool("personal.accentTopBar", false) }
-        set { defaults.set(newValue, forKey: "personal.accentTopBar"); appearanceChanged.fire() }
+    /// PTLab 3.0 (the owner: the top bar's colour belongs in «Цвета», with the same panel):
+    /// the chosen word and its line; none — black or white by the background under the bar.
+    /// Each theme its own only (as the text: black chosen for light would vanish on dark).
+    static func topBarHex(dark: Bool) -> String? {
+        defaults.string(forKey: "personal.topBarHex" + (dark ? ".dark" : ".light"))
     }
 
     static var accentDots: Bool {
