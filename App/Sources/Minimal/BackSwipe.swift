@@ -325,10 +325,20 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         }
         animator.addCompletion { [weak self, weak navigation] position in
             let done = position == .end && !context.transitionWasCancelled
+            // PTLab 3.10 (the owner: right after going in, the first touch dropped the page
+            // a little at once): the page's table kept the offset it had under the stand-in
+            // inset, a few points off its top once the real bar came back, and the first drag
+            // made it settle there. A page that stood at its top is put back at its top.
+            let scroll = (to as? UIScrollView) ?? to.subviews.compactMap { $0 as? UIScrollView }.first
+            let atTop = scroll.map { abs($0.contentOffset.y + $0.adjustedContentInset.top) < 1 } ?? false
             UIView.performWithoutAnimation {
                 picture?.removeFromSuperview()
                 if let kept { toController.additionalSafeAreaInsets.top = kept }
                 if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
+                if done, kept != nil, atTop, let scroll, let navigation {
+                    navigation.view.layoutIfNeeded()
+                    scroll.contentOffset.y = -scroll.adjustedContentInset.top
+                }
             }
             from.transform = .identity
             to.transform = .identity
