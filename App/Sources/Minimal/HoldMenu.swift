@@ -170,7 +170,7 @@ final class HoldMenuView: UIView {
                 // its description coming in under it.
                 // 2.85 (the owner): an open subscription is lit as in the release — nothing else on
                 // the screen to stand out from, so no rise; the menu under its title, as there.
-                if let surface = source.view as? SurfaceView, surface.bounds.height <= ServerListView.headerHeight + 1,
+                if let surface = source.view as? SurfaceView, surface.bounds.height <= surface.header.frame.height + 1,
                    let end = menu.liftSubscription(surface, detail: detail, lift: source.lift) {
                     row = end
                 } else {
@@ -248,7 +248,7 @@ final class HoldMenuView: UIView {
     /// description's lines come in as a held server's protocols do — each springs in after
     /// the one before it — and go as they do.
     private func liftSubscription(_ surface: SurfaceView, detail: String?, lift: CGRect) -> CGRect? {
-        let open = surface.bounds.height > ServerListView.headerHeight + 1
+        let open = surface.bounds.height > surface.header.frame.height + 1
         let detail = open ? nil : detail
         let head = open ? lift.intersection(surface.bounds)
             : CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))

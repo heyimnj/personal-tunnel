@@ -753,7 +753,7 @@ final class ServerRowView: SwipeRow {
         #if LAB
         // PTLab 2.80 (the owner: swiped, the row and its actions ran together): with the
         // rows in the card's colour, a swiped row and its plate each take a colour of their own.
-        if Trial.cardRows {
+        if Trial.cardRows || Trial.servers != .off {
             tileColor = SurfaceView.container
             onTint = { [weak self] share in self?.showTint(share) }
         }
@@ -989,6 +989,8 @@ final class ServerRowView: SwipeRow {
 
     /// PTLab 2.82 (the owner): the chosen server on the accent, and the deeper accent it
     /// and its plate take together as it is swiped (not a sudden grey).
+    /// PTLab 2.92: a server's card in the mock-ups' looks — white in the subscription's grey card.
+    static let white = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : .white }
     static let accentRest = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.16, traits: $0) }
     static let accentDeep = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.34, traits: $0) }
 
@@ -1109,36 +1111,59 @@ final class SubscriptionHeaderView: SwipeRow {
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
         var titled: UIView = title
-        var rowInsets = UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20)
+        var lead: [UIView] = []
+        var fixedTop = false
         #if LAB
-        if Trial.servers == .strip {
-            // PTLab 2.90 («strip»): the name over «N servers · best X ms», a coloured edge on
-            // the left, under them a thin traffic bar and its line; no count pill.
+        if Trial.servers != .off {
+            // PTLab 2.92 (the owner's mock-ups 1 and 4): the name over a second line.
             let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [title, summary])
             names.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             titled = names
-            rowInsets = UIEdgeInsets(top: 6, left: 22, bottom: 30, right: 20)
-            count.isHidden = true
-            countPill.isHidden = true
             summary.lineBreakMode = .byTruncatingTail
-            edge.layer.cornerRadius = 2
-            edge.isUserInteractionEnabled = false
+            countPill.isHidden = true
+        }
+        if Trial.servers == .strip {
+            // «strip»: under the names, a thin traffic bar across and its line under it.
+            count.isHidden = true
+            fixedTop = true
             track.layer.cornerRadius = 2
             track.backgroundColor = UIColor.label.withAlphaComponent(0.08)
             track.isUserInteractionEnabled = false
             fill.layer.cornerRadius = 2
             track.addSubview(fill)
             meterLine.isUserInteractionEnabled = false
-            for part in [edge, track, meterLine] as [UIView] { sliding.addSubview(part) }
+            meterLine.lineBreakMode = .byTruncatingTail
+            for part in [track, meterLine] as [UIView] { sliding.addSubview(part) }
+        }
+        if Trial.servers == .tinted {
+            // «tinted»: a dot of the subscription's colour, its server count as a big figure.
+            dot.layer.cornerRadius = 5
+            dot.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 10), dot.heightAnchor.constraint(equalToConstant: 10)])
+            lead = [dot]
+            count.font = Theme.font(22, .bold)
+            chevron.isHidden = true
         }
         #endif
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, titled, pin, UIView(), spinner, count, chevron])
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pin, UIView(), spinner, count, chevron])
+        if let first = lead.first { row.setCustomSpacing(12, after: first) }
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
         headRow = row
         row.isUserInteractionEnabled = false
         sliding.addSubview(row)
-        row.pin(to: sliding, insets: rowInsets)
+        if fixedTop {
+            // The names keep the top 62 pt whatever the head's height; the bar goes under them.
+            row.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: 22),
+                row.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -20),
+                row.topAnchor.constraint(equalTo: sliding.topAnchor, constant: 2),
+                row.heightAnchor.constraint(equalToConstant: 60),
+            ])
+        } else {
+            row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
+        }
         NSLayoutConstraint.activate([count.heightAnchor.constraint(equalToConstant: 24), count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34)])
         // With the count it belongs to: both move with the card.
         sliding.insertSubview(countPill, at: 0)
@@ -1153,9 +1178,9 @@ final class SubscriptionHeaderView: SwipeRow {
     private weak var headRow: UIStackView?
 
     #if LAB
-    /// PTLab 2.90 («strip»): the second line, the coloured edge, the traffic bar and its line.
+    /// PTLab 2.90–2.92: the second line; «strip»: the traffic bar and its line; «tinted»: the dot.
     let summary = UILabel(font: Theme.font(13), color: .secondaryLabel)
-    private let edge = UIView()
+    private let dot = UIView()
     private let track = UIView()
     private let fill = UIView()
     private let meterLine = UILabel(font: Theme.font(12), color: .secondaryLabel)
@@ -1163,8 +1188,10 @@ final class SubscriptionHeaderView: SwipeRow {
 
     func showSummary(_ text: String, tint: UIColor, share: CGFloat?, line: String?) {
         if summary.text != text { summary.text = text }
-        edge.backgroundColor = tint
+        summary.isHidden = text.isEmpty
+        dot.backgroundColor = tint
         fill.backgroundColor = tint
+        if Trial.servers == .tinted { count.textColor = tint }
         self.share = share
         track.isHidden = share == nil
         if meterLine.text != line { meterLine.text = line }
@@ -1172,19 +1199,25 @@ final class SubscriptionHeaderView: SwipeRow {
         setNeedsLayout()
     }
 
+    /// The «strip» head's height: the names, then the bar and its line when there are figures.
+    static func stripHead(share: CGFloat?, line: String?) -> CGFloat {
+        if share != nil { return 98 }
+        return line == nil ? ServerListView.headerHeight : 84
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard Trial.servers == .strip else { return }
-        let height = ServerListView.headerHeight
-        edge.frame = CGRect(x: 9, y: 16, width: 4, height: height - 32)
         let width = sliding.bounds.width
+        var y: CGFloat = 62
         if share != nil {
-            track.frame = CGRect(x: 22, y: height - 26, width: max(0, width * 0.42), height: 4)
+            track.frame = CGRect(x: 22, y: y, width: max(0, width - 42), height: 4)
             fill.frame = CGRect(x: 0, y: 0, width: track.bounds.width * max(0.02, min(1, share ?? 0)), height: 4)
-            meterLine.frame = CGRect(x: track.frame.maxX + 10, y: height - 32, width: max(0, width - track.frame.maxX - 30), height: 16)
+            y += 10
         } else {
-            meterLine.frame = CGRect(x: 22, y: height - 32, width: max(0, width - 42), height: 16)
+            y -= 4
         }
+        meterLine.frame = CGRect(x: 22, y: y, width: max(0, width - 42), height: 16)
     }
     #endif
 
@@ -1194,6 +1227,9 @@ final class SubscriptionHeaderView: SwipeRow {
     func setMark(_ selected: Bool?) {
         SelectionMark.apply(selected, to: mark)
         chevron.isHidden = selected != nil
+        #if LAB
+        if Trial.servers == .tinted { chevron.isHidden = true }
+        #endif
         headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count)
     }
 
@@ -1208,6 +1244,9 @@ final class SubscriptionHeaderView: SwipeRow {
     /// `progress`: how open the subscription is, 0…1, straight from the spring.
     func show(progress: CGFloat) {
         chevron.transform = CGAffineTransform(rotationAngle: .pi * progress)
+        #if LAB
+        if Trial.servers == .tinted { return }
+        #endif
         countPill.backgroundColor = SurfaceView.blend(UIColor.label.withAlphaComponent(0.06), Theme.accent.withAlphaComponent(0.14), progress, traits: traitCollection)
         count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accentInk, progress, traits: traitCollection)
     }
@@ -1416,9 +1455,10 @@ final class SurfaceView: UIView {
     /// 3.5.3 (the owner): what lights when an open subscription is held or
     /// swiped — the title and the provider's line, down to the filters.
     var headLightHeight: CGFloat {
-        if !filters.isHidden, filters.frame.height > 1 { return max(ServerListView.headerHeight, filters.frame.minY) }
-        if !info.isHidden { return max(ServerListView.headerHeight, info.frame.maxY) }
-        return ServerListView.headerHeight
+        let head = header.frame.height > 1 ? header.frame.height : ServerListView.headerHeight
+        if !filters.isHidden, filters.frame.height > 1 { return max(head, filters.frame.minY) }
+        if !info.isHidden { return max(head, info.frame.maxY) }
+        return head
     }
     static var card: UIColor {
         #if LAB
@@ -1445,6 +1485,16 @@ final class SurfaceView: UIView {
     /// what it holds stays where the list put it.
     private let plate = UIView()
     private var plateColor = SurfaceView.card
+    #if LAB
+    /// PTLab 2.92: the subscription's own colour — «strip»: an edge along the card's left
+    /// side, as a CSS border-left on a rounded card (a shape, no clipping); «tinted»: the card's tint.
+    var accent: UIColor? {
+        didSet { shownProgress = -1; edge.fillColor = accent?.cgColor; setNeedsLayout() }
+    }
+    private let edge = CAShapeLayer()
+    private var edgeSize: CGSize = .zero
+    private var edgeRadius: CGFloat = 0
+    #endif
     /// How far the card has moved aside (≥ 0).
     private(set) var pull: CGFloat = 0
 
@@ -1456,6 +1506,10 @@ final class SurfaceView: UIView {
         plate.isUserInteractionEnabled = false
         plate.layer.cornerCurve = .continuous
         addSubview(plate)
+        #if LAB
+        edge.fillRule = .evenOdd
+        plate.layer.addSublayer(edge)
+        #endif
         // 3.5.3: an open head swiped lights as a card from its title to the
         // provider's line (not the filters), clipped at the surface's edge.
         swipeClip.isUserInteractionEnabled = false
@@ -1511,7 +1565,10 @@ final class SurfaceView: UIView {
         plateColor = standalone ? Self.card : Self.blend(Self.card, Self.container, progress, traits: traitCollection)
         #if LAB
         // PTLab 2.79 (the owner): an open subscription keeps its card's colour; its servers share it.
-        if Trial.cardRows { plateColor = Self.card }
+        if Trial.cardRows || Trial.servers == .strip { plateColor = Self.card }
+        if Trial.servers == .tinted, let accent, !standalone {
+            plateColor = Self.blend(MinimalServersViewController.page, accent, 0.13, traits: traitCollection)
+        }
         #endif
         plate.backgroundColor = plateColor
         // 3.5.3 (the owner's video): the radius follows the fold, 24 closed to 22
@@ -1543,6 +1600,25 @@ final class SurfaceView: UIView {
         let shift = open ? 0 : pull
         let plateFrame = CGRect(x: -shift, y: 0, width: bounds.width, height: bounds.height)
         if plate.frame != plateFrame { plate.frame = plateFrame }
+        #if LAB
+        let showEdge = Trial.servers == .strip && accent != nil && shownStandalone == false
+        if edge.isHidden == showEdge { edge.isHidden = !showEdge }
+        if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
+            edgeSize = plate.bounds.size
+            edgeRadius = plate.layer.cornerRadius
+            let outer = UIBezierPath(roundedRect: plate.bounds, cornerRadius: edgeRadius)
+            // The same card 4 pt narrower from the left: even-odd leaves only the crescent at the left.
+            var inner = plate.bounds
+            inner.origin.x += 4
+            inner.size.width -= 4
+            outer.append(UIBezierPath(roundedRect: inner, cornerRadius: edgeRadius))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            edge.frame = plate.bounds
+            edge.path = outer.cgPath
+            CATransaction.commit()
+        }
+        #endif
         // Open: the head becomes a card of its own as it moves, inside the
         // container, and the provider's line goes with it.
         // Clipped only while it moves: a rounded clip at rest would cost every frame
@@ -1597,6 +1673,10 @@ final class ServerListView: UIScrollView {
         var expiry: String?
         /// PTLab 2.81: the share of a limited subscription's traffic used, for the ring.
         var share: CGFloat?
+        /// PTLab 2.92: the head's height (the «strip» look: a traffic bar and line under the
+        /// name) and the subscription's own colour (its edge, or its card's tint).
+        var head: CGFloat = ServerListView.headerHeight
+        var accent: UIColor?
         /// 3.10.3 (the owner): the provider's own description, at most five lines here
         /// (in full on the subscription's «Информация»).
         var note: String?
@@ -1637,16 +1717,12 @@ final class ServerListView: UIScrollView {
 
     /// Where the open subscription's server rows begin, under the head, its line and its filters.
     private func rowsTop(_ section: Section) -> CGFloat {
-        Self.headerHeight + stripHeight(section)
+        section.head + stripHeight(section)
     }
 
     static let margin: CGFloat = 16
-    #if LAB
-    /// PTLab 2.90: «strip» heads are taller — a second line and the traffic bar.
-    static var headerHeight: CGFloat { Trial.servers == .strip ? 84 : 66 }
-    #else
+    /// A closed subscription's head; PTLab 2.92: a section can have a taller one (`Section.head`).
     static let headerHeight: CGFloat = 66
-    #endif
     static let rowPitch: CGFloat = 69
     static let rowHeight: CGFloat = 63
     static let rowInset: CGFloat = 8
@@ -1837,7 +1913,7 @@ final class ServerListView: UIScrollView {
         let shown = revealed(section)
         // What fits between the head and the bottom of the screen, and a little more
         // so that the edge is still moving when it leaves.
-        let extent = max(160, contentOffset.y + bounds.height - surface.frame.minY - Self.headerHeight + 100)
+        let extent = max(160, contentOffset.y + bounds.height - surface.frame.minY - section.head + 100)
         if open {
             let distance = max(1, min(body, max(extent, shown)))
             // PTLab 2.88 (the owner: opened again quickly, it would not open): a closing that
@@ -1887,7 +1963,7 @@ final class ServerListView: UIScrollView {
         // PTLab 2.89 (the owner: the subscription's line and description went into the title
         // while the servers fell apart): with the particles they fall apart too.
         // The line rises into the head (`infoRise`): the picture starts there, its edge at the head's bottom.
-        if look == .dust { first = Self.headerHeight - (section.hasInfo ? Self.infoRise : 0) }
+        if look == .dust { first = section.head - (section.hasInfo ? Self.infoRise : 0) }
         #endif
         let top = max(first, contentOffset.y - surface.frame.minY)
         let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
@@ -1898,7 +1974,7 @@ final class ServerListView: UIScrollView {
         clip.isUserInteractionEnabled = false
         clip.clipsToBounds = true
         surface.addSubview(clip)
-        let shift = max(0, Self.headerHeight - top)
+        let shift = max(0, section.head - top)
         let item = ClosePicture(clip: clip, whole: whole, top: top + shift, height: rect.height - shift, look: look)
         item.shift = shift
         switch look {
@@ -2180,11 +2256,13 @@ final class ServerListView: UIScrollView {
     /// provider's line and the filters under it.
     private func headRect(_ id: Int64) -> CGRect {
         guard let surface = surfaces[id] else { return .zero }
-        var height = Self.headerHeight
-        if isOpen(id), let section = sections.first(where: { $0.id == id }), !section.standalone {
+        let section = sections.first { $0.id == id }
+        let head = section?.head ?? Self.headerHeight
+        var height = head
+        if isOpen(id), let section, !section.standalone {
             height = min(surface.bounds.height, rowsTop(section))
         }
-        return CGRect(x: 0, y: 0, width: surface.bounds.width, height: max(Self.headerHeight, height))
+        return CGRect(x: 0, y: 0, width: surface.bounds.width, height: max(head, height))
     }
 
     private static func key(_ subscription: Int64, _ node: String) -> String { "\(subscription):\(node)" }
@@ -2313,16 +2391,21 @@ final class ServerListView: UIScrollView {
         for section in sections {
             guard let surface = surfaces[section.id] else { continue }
             let progress = max(0, springs[section.id]?.value ?? 0)
-            let height = Self.headerHeight + revealed(section)
+            let head = section.head
+            let height = head + revealed(section)
             let frame = CGRect(x: Self.margin, y: y, width: width, height: height)
             if surface.frame != frame { surface.frame = frame }
-            let headerFrame = CGRect(x: 0, y: 0, width: width, height: Self.headerHeight)
+            let headerFrame = CGRect(x: 0, y: 0, width: width, height: head)
             if surface.header.frame != headerFrame { surface.header.frame = headerFrame }
+            if surface.header.contentHeight != head { surface.header.contentHeight = head }
+            #if LAB
+            if surface.accent != section.accent { surface.accent = section.accent }
+            #endif
             // The provider's line and the filter bar are uncovered by the moving edge like the rows.
-            let shown = height - Self.headerHeight
+            let shown = height - head
             let hasInfo = section.hasInfo && shown > 0.5
             surface.info.isHidden = !hasInfo
-            var stripTop = Self.headerHeight
+            var stripTop = head
             if hasInfo {
                 surface.info.show(traffic: section.traffic, expiry: section.expiry)
                 surface.info.show(ring: section.share)
@@ -2345,7 +2428,7 @@ final class ServerListView: UIScrollView {
             if section.hasInfo { stripTop += Self.infoHeight - Self.infoRise }
             // The provider's description, uncovered by the edge like the rest.
             let noteHeight = noteHeight(section)
-            let noteShown = shown - (stripTop - Self.headerHeight)
+            let noteShown = shown - (stripTop - head)
             surface.noteClip.isHidden = !(noteHeight > 0 && noteShown > 2.5)
             if !surface.noteClip.isHidden {
                 if surface.note.text != section.note { surface.note.text = section.note }
@@ -2362,7 +2445,7 @@ final class ServerListView: UIScrollView {
                 #endif
             }
             stripTop += noteHeight
-            let filtersShown = shown - (stripTop - Self.headerHeight)
+            let filtersShown = shown - (stripTop - head)
             let hasFilters = !section.standalone && !section.tags.isEmpty && filtersShown > 0.5
             surface.filters.isHidden = !hasFilters
             if hasFilters {
@@ -2468,7 +2551,7 @@ final class ServerListView: UIScrollView {
                 row.front.transform = .identity
                 continue
             }
-            let revealed = frame.height - Self.headerHeight
+            let revealed = frame.height - section.head
             guard revealed > 0.5, pictures[section.id] == nil else { continue }
             let top0 = rowsTop(section)
             let firstTop = visible.minY - frame.minY - top0
@@ -2605,7 +2688,7 @@ final class ServerListView: UIScrollView {
                 // and the provider's line, over the filters.
                 var place = head
                 if isOpen(section.id), !section.tags.isEmpty, surface.filters.frame.height > 1 {
-                    place.size.height = max(Self.headerHeight, surface.filters.frame.minY)
+                    place.size.height = max(section.head, surface.filters.frame.minY)
                 }
                 Haptics.holdSubscription()
                 onHold?(section.id, nil, point, (view: surface as UIView, rect: place, lift: lift)) {}

@@ -102,11 +102,11 @@ enum Trial {
     static let dustKey = "pt.lab.trial.dust"
     static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
 
-    /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12): «strip» — a closed
-    /// subscription shows its servers' count and best ping, a coloured edge and a thin
-    /// traffic bar; «pages» — the current server on top, the subscriptions as segments of one
-    /// capsule, each opening as a page of its own.
-    enum Servers: String, CaseIterable { case off, strip, pages }
+    /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12; 2.92: 1 and 4): «strip» — a
+    /// closed subscription shows its servers' count and best ping, a coloured edge along the
+    /// card and a thin traffic bar; «tinted» — each subscription's card in a soft colour of its
+    /// own, its server count as a figure, the chosen server filled with the colour.
+    enum Servers: String, CaseIterable { case off, strip, tinted }
     static let serversKey = "pt.lab.trial.servers"
     /// Read on every frame of the list's layout (`headerHeight`): kept, dropped on `set`.
     private static var keptServers: Servers?
@@ -117,7 +117,7 @@ enum Trial {
         return value
     }
 
-    /// A subscription's own colour (the «strip» edge and bar, the «pages» sign).
+    /// A subscription's own colour (the «strip» edge and bar, the «tinted» card).
     static func tint(_ id: Int64) -> UIColor {
         let colors: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemPink, .systemTeal, .systemIndigo]
         return colors[Int(UInt64(bitPattern: id) % UInt64(colors.count))]
