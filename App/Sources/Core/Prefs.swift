@@ -67,11 +67,6 @@ enum Prefs {
         defaults.string(forKey: "personal.topBarHex" + (dark ? ".dark" : ".light"))
     }
 
-    static var accentDots: Bool {
-        get { bool("personal.accentDots", true) }
-        set { defaults.set(newValue, forKey: "personal.accentDots"); appearanceChanged.fire() }
-    }
-
     static func opacity(_ key: String) -> Double { min(1, max(0.05, double(key, 1))) }
     static func setOpacity(_ value: Double, _ key: String) {
         defaults.set(value, forKey: key)

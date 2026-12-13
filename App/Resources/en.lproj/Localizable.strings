@@ -56,7 +56,6 @@
 "Адрес подписки (https://…) или ссылка сервера (vless://, ss://, hysteria2://…)" = "Subscription address (https://…) or server link (vless://, ss://, hysteria2://…)";
 "Адрес сервера не настоящий (%@): провайдер вернул заглушку." = "The server address is not real (%@): the provider returned a placeholder.";
 "Активные соединения" = "Active connections";
-"Акцентная активная точка" = "Accent active dot";
 "Акцентный цвет" = "Accent colour";
 "Альтернативный" = "Alternative";
 "Альтернативный: короткая HTTP-проверка через узел, до 12 одновременно, ожидание до 2,5 с; без VPN — ядром приложения. HTTP-проверка не подтверждает доступность HTTPS-сайтов." = "Alternative: a short HTTP check through each server, up to 12 at once, waiting up to 2.5 s; without VPN by the app's core. An HTTP check does not prove that HTTPS sites are reachable.";

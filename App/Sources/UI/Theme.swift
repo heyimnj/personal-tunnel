@@ -460,7 +460,18 @@ class TapControl: UIControl {
     /// 3.8.5 (the owner: the connect button's spot took nearly all of it): the spot's
     /// width as a share of the control's smaller side; nil — as before.
     var rippleSpot: CGFloat?
+    /// PTLab 3.5 (the owner: in settings the wave ran over an invisible rectangle, the
+    /// capsule round): the wave's plate when it is bigger than the control — a row's whole
+    /// group, in the control's coordinates, with its corner radius.
+    var rippleArea: (() -> (rect: CGRect, radius: CGFloat))?
     private var rippleClip: UIView?
+    private var rippleRect: CGRect { rippleArea?().rect ?? bounds }
+    private var rippleRadius: CGFloat { rippleArea?().radius ?? rippleCornerRadius ?? min(bounds.width, bounds.height) / 2 }
+    /// A point of the control in the wave's plate.
+    private func inRipple(_ point: CGPoint) -> CGPoint {
+        let origin = rippleClip?.frame.origin ?? .zero
+        return CGPoint(x: point.x - origin.x, y: point.y - origin.y)
+    }
     /// The shade of the current press, faded when the press ends.
     private var shade: CAGradientLayer?
 
@@ -552,7 +563,7 @@ class TapControl: UIControl {
             // (3.6.6: 0.16 s, was 0.09).
             CATransaction.setAnimationDuration(0.16)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-            shade.position = point
+            shade.position = inRipple(point)
             shade.opacity = Float(max(0, 1 - out / fadeOver))
             CATransaction.commit()
         }
@@ -576,8 +587,8 @@ class TapControl: UIControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         guard let rippleClip else { return }
-        rippleClip.frame = bounds
-        rippleClip.layer.cornerRadius = rippleCornerRadius ?? min(bounds.width, bounds.height) / 2
+        rippleClip.frame = rippleRect
+        rippleClip.layer.cornerRadius = rippleRadius
         bringSubviewToFront(rippleClip)
     }
 
@@ -586,17 +597,23 @@ class TapControl: UIControl {
     private func spread(from point: CGPoint) {
         let clip: UIView
         if let rippleClip { clip = rippleClip } else {
-            clip = UIView(frame: bounds)
+            clip = UIView(frame: rippleRect)
             clip.isUserInteractionEnabled = false
             clip.clipsToBounds = true
             clip.layer.cornerCurve = .continuous
-            clip.layer.cornerRadius = rippleCornerRadius ?? min(bounds.width, bounds.height) / 2
+            clip.layer.cornerRadius = rippleRadius
             addSubview(clip)
             rippleClip = clip
         }
+        if rippleArea != nil {
+            clip.frame = rippleRect
+            clip.layer.cornerRadius = rippleRadius
+        }
+        let point = inRipple(point)
+        let plate = clip.bounds
         bringSubviewToFront(clip)
         fadeShade()
-        let corners = [CGPoint.zero, CGPoint(x: bounds.width, y: 0), CGPoint(x: 0, y: bounds.height), CGPoint(x: bounds.width, y: bounds.height)]
+        let corners = [CGPoint.zero, CGPoint(x: plate.width, y: 0), CGPoint(x: 0, y: plate.height), CGPoint(x: plate.width, y: plate.height)]
         let farthest = corners.map { hypot($0.x - point.x, $0.y - point.y) }.max() ?? 1
         let ink = UIColor.label.resolvedColor(with: traitCollection)
 

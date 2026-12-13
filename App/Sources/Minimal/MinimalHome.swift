@@ -137,17 +137,9 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         navigation.onSafeAreaChange = { [weak self] in self?.applyAnalyticsInsets() }
         return navigation
     }()
-    private let dots = [UIView(), UIView()]
-    private var dotControls: [TapControl] = []
     private var page = 0
     /// A programmatic page change is running its spring.
     private var animatingPage = false
-    private var hideDots: DispatchWorkItem?
-    /// 3.6.14 beta 1 (the owner): hold beside the dots and slide up or down to change
-    /// page; a dim vertical pill shows under them while held.
-    private let dotPill = UIView()
-    private lazy var scrubGate = DotScrubGate(owner: self)
-    private var scrubbing = false
 
     /// 3.5: the owner's own colours behind both pages (`Wallpaper`).
     private var wallpaper: UIImageView?
@@ -221,34 +213,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         connection.onChooseServer = { [weak self] in
             self?.present(MinimalServersViewController.wrapped(), animated: true)
         }
-        for (index, dot) in dots.enumerated() {
-            dot.layer.cornerRadius = 3
-            dot.isUserInteractionEnabled = false
-            let control = TapControl()
-            control.addSubview(dot)
-            control.onTap = { [weak self] in self?.go(to: index, animated: true) }
-            control.accessibilityLabel = index == 0 ? L("Подключение") : L("Аналитика")
-            // As in 1.5.0 the dots show only while the page moves.
-            control.alpha = 0
-            control.isUserInteractionEnabled = false
-            view.addSubview(control)
-            dotControls.append(control)
-        }
-        updateDots()
-        dotPill.isUserInteractionEnabled = false
-        dotPill.alpha = 0
-        dotPill.backgroundColor = UIColor.label.withAlphaComponent(0.1)
-        dotPill.layer.cornerCurve = .continuous
-        if let first = dotControls.first { view.insertSubview(dotPill, belowSubview: first) }
-        let scrub = UILongPressGestureRecognizer(target: self, action: #selector(scrubbed(_:)))
-        scrub.minimumPressDuration = 0.3
-        scrub.allowableMovement = 12
-        scrub.delegate = scrubGate
-        view.addGestureRecognizer(scrub)
+        // PTLab 3.5 (the owner): the two page dots and their scrubber are gone — the bar of
+        // words says where you are, and the dots did not go with it.
         Prefs.appearanceChanged.observe(self) { [weak self] in
             guard let self else { return }
             self.applyWallpaper()
-            self.updateDots()
         }
     }
 
@@ -270,7 +239,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
             analyticsNavigation.view.frame = CGRect(x: 0, y: size.height, width: size.width, height: size.height)
             pager.contentOffset = CGPoint(x: 0, y: CGFloat(page) * size.height)
         }
-        layoutDots()
         applyAnalyticsInsets()
     }
 
@@ -328,7 +296,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         if !pullingPage {
             pullingPage = true
-            showDots()
         }
         pager.contentOffset = CGPoint(x: 0, y: max(0, height - pull))
     }
@@ -363,120 +330,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analyticsNavigation.additionalSafeAreaInsets = next
     }
 
-    /// 1.5.0 `ModernPagerDots`: two 6 pt dots in 22 pt targets, 4 pt apart,
-    /// 20 pt from the trailing edge and from the bottom of the safe area. (3.6.13
-    /// moved them to the screen's edge; 3.6.15, the owner: back — they fade quickly
-    /// and are not in the way.)
-    private func layoutDots() {
-        var last = view.bounds.height - view.safeAreaInsets.bottom - 20
-        // PTLab 2.88 (the owner): a little higher.
-        // 4.0.1 (the owner): 3 pt higher still.
-        if Trial.bar != .off { last -= 19 }
-        for (index, control) in dotControls.enumerated() {
-            let y = last - 22 - CGFloat(1 - index) * 26
-            control.frame = CGRect(x: view.bounds.width - 20 - 22, y: y, width: 22, height: 22)
-            control.subviews.first?.frame = CGRect(x: 8, y: 8, width: 6, height: 6)
-        }
-        // The pill under both dots: 18 pt wide, 18 pt beyond each dot's centre.
-        if let top = dotControls.first, let bottom = dotControls.last {
-            let pill = CGRect(x: top.frame.midX - 9, y: top.frame.midY - 18, width: 18, height: bottom.frame.midY - top.frame.midY + 36)
-            if dotPill.frame != pill {
-                dotPill.transform = .identity
-                dotPill.frame = pill
-                dotPill.layer.cornerRadius = 9
-            }
-        }
-    }
-
-    // MARK: 3.6.14 beta 1 — the dots as a scrubber
-
-    /// Where a hold starts the scrubber: a 44 pt strip round the dots,
-    /// on Home and the analytics page (not deeper), with nothing presented.
-    fileprivate func acceptsScrub(at point: CGPoint) -> Bool {
-        guard presentedViewController == nil, dotControls.first?.isHidden == false else { return false }
-        let zone = CGRect(x: dotPill.frame.midX - 22, y: dotPill.frame.minY - 24, width: 44, height: dotPill.frame.height + 48)
-        return zone.contains(point)
-    }
-
-    @objc private func scrubbed(_ gesture: UILongPressGestureRecognizer) {
-        let reduce = UIAccessibility.isReduceMotionEnabled
-        switch gesture.state {
-        case .began:
-            scrubbing = true
-            // 3.6.19 (the owner): a small tap says the hold has taken.
-            Haptics.item()
-            showDots()
-            dotPill.transform = CGAffineTransform(scaleX: 0.7, y: 0.85)
-            UIView.animate(withDuration: reduce ? 0 : 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
-                self.dotPill.alpha = 1
-                self.dotPill.transform = .identity
-            }
-            scrub(to: gesture.location(in: view).y)
-        case .changed:
-            scrub(to: gesture.location(in: view).y)
-        default:
-            scrubbing = false
-            UIView.animate(withDuration: reduce ? 0 : 0.25, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-                self.dotPill.alpha = 0
-            }
-            scheduleHideDots()
-        }
-    }
-
-    /// Above the pill's middle: Home; below: analytics — with a few points of
-    /// hysteresis, so a finger resting on the middle does not flicker the page.
-    private func scrub(to y: CGFloat) {
-        let middle = dotPill.frame.midY
-        var target = page
-        if page != 0, y < middle - 6 { target = 0 }
-        if page != 1, y > middle + 6 { target = 1 }
-        guard target != page else { return }
-        go(to: target, animated: true)
-    }
-
-    /// Shows the dots at once when a page change starts.
-    private func showDots() {
-        hideDots?.cancel()
-        hideDots = nil
-        guard dotControls.first?.alpha != 1 else { return }
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
-            for control in self.dotControls { control.alpha = 1 }
-        }
-        for control in dotControls { control.isUserInteractionEnabled = true }
-    }
-
-    /// Fades them out a second after the page has settled.
-    private func scheduleHideDots() {
-        hideDots?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.pageMoving, !self.scrubbing else { return }
-            for control in self.dotControls { control.isUserInteractionEnabled = false }
-            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.14, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-                for control in self.dotControls { control.alpha = 0 }
-            }
-        }
-        hideDots = work
-        // 3.10 (the owner: a touch sooner): 0.8 s after the page stands (was 1 s); 3.10.1: 0.7 s;
-        // 3.10.2: 0.6 s; 3.10.3: 0.3 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
-    }
-
     private func settled() {
         // The page stands: analytics may draw again (before it is told it shows).
         moveEnded()
         applyAnalyticsInsets()
         applyVisibility()
-        scheduleHideDots()
-    }
-
-    private func updateDots() {
-        for (index, dot) in dots.enumerated() {
-            // PTLab 2.79 (the owner: with the accent of the background's colour one dot was
-            // gone): both dots from a colour that reads on the background; the other paler.
-            // PTLab 2.97 (the owner: the dots are to be the app's accent, not black and white).
-            let ink = Prefs.accentDots ? Theme.accent : Theme.text
-            dot.backgroundColor = index == page ? ink : ink.withAlphaComponent(0.35)
-        }
     }
 
     /// The page's offset, stepped every frame (3.0.4; was a Core Animation spring,
@@ -503,7 +361,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         let target = CGFloat(next) * pager.bounds.height
         if animated, !UIAccessibility.isReduceMotionEnabled {
             animatingPage = true
-            showDots()
             // A flick may be faster than the page can take without looking thrown.
             // 3.5.7: a page already moving keeps its speed into the new spring (a
             // second tap on the tab restarted it from rest).
@@ -658,13 +515,12 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analytics.moving = false
     }
 
-    /// During a page change only the dots follow; the analytics streams and timer
+    /// During a page change only the page moves; the analytics streams and timer
     /// switch when the page has settled, so the core's reconnect and the first
     /// redraws never land in the middle of the motion.
     private func setPage(_ next: Int) {
         guard next != page else { return }
         page = next
-        updateDots()
         if !pageMoving { applyVisibility() }
     }
 
@@ -709,7 +565,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
             pageSpring.stop()
             animatingPage = false
         }
-        showDots()
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
@@ -798,7 +653,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         // going back is iOS's own — its dimming view also holds the leaving page, and
         // hiding or clearing it took the log away. Left as iOS draws it; a back swipe of
         // our own is for later.
-        for control in dotControls { control.isHidden = !isRoot }
     }
 
     /// 3.8 beta 5 (the owner: two quick swipes back from diagnostics left the log's back
@@ -809,19 +663,6 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         backSwipe?.refresh()
         if navigationController.isNavigationBarHidden != isRoot { navigationController.setNavigationBarHidden(isRoot, animated: false) }
         pager.isScrollEnabled = isRoot
-        for control in dotControls { control.isHidden = !isRoot }
-    }
-}
-
-/// Lets the dots' scrubber see only touches that start beside the dots; it does
-/// not share them with other gestures (a scroll does not run under it).
-private final class DotScrubGate: NSObject, UIGestureRecognizerDelegate {
-    weak var owner: MinimalHomeViewController?
-    init(owner: MinimalHomeViewController) { self.owner = owner }
-
-    func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let owner, let view = owner.viewIfLoaded else { return false }
-        return owner.acceptsScrub(at: touch.location(in: view))
     }
 }
 

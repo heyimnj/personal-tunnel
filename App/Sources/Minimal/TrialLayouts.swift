@@ -826,6 +826,15 @@ final class TrialGroup: UIView {
         let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0))
+        // PTLab 3.5 (the owner: the wave from the finger ran over an invisible rectangle, the
+        // row's, cut straight inside the round capsule): it runs over the whole capsule,
+        // round like it.
+        for case let control as TapControl in views where control.ripple {
+            control.rippleArea = { [weak self, weak control] in
+                guard let self, let control else { return (.zero, 0) }
+                return (self.convert(self.bounds, to: control), self.layer.cornerRadius)
+            }
+        }
     }
 
     private static func row(_ item: TrialSettings.Item, style: Style) -> [UIView] {

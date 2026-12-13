@@ -1765,6 +1765,8 @@ final class ServerListView: UIScrollView {
     static let rowHeight: CGFloat = 63
     static let rowInset: CGFloat = 8
     static let tail: CGFloat = 5
+    /// What is left under the last card at rest: what an opening card is cut at (PTLab 3.5).
+    static let bottomRoom: CGFloat = rowPitch - rowHeight - 3 + tail
     static let gap: CGFloat = 10
 
     /// Room above the first subscription (the search field lives there).
@@ -2469,7 +2471,13 @@ final class ServerListView: UIScrollView {
                 // 3.1.2: the row spans the container and the card sits inset in it, so
                 // a card moving aside slides under the container's edge.
                 row.cardInset = Self.rowInset
-                let rowFrame = CGRect(x: 0, y: top, width: width, height: max(0, min(Self.rowHeight, frame.height - top)))
+                // PTLab 3.5 (the owner's frames: the edge's lower end grew and shrank as the
+                // subscription opened, and once ran over a server's card): a card cut flat at the
+                // moving bottom covered the card's rounded corner and the edge's end on some frames
+                // and not on others. Cut 8 pt above it — the room under the last card at rest
+                // (3 + 5), so the open list is unchanged — the corner and the edge's end are
+                // never under a card.
+                let rowFrame = CGRect(x: 0, y: top, width: width, height: max(0, min(Self.rowHeight, frame.height - top - Self.bottomRoom)))
                 if row.frame != rowFrame { row.frame = rowFrame }
                 // A card being uncovered settles into place: it fades in and comes
                 // down the last few points as the edge passes it.

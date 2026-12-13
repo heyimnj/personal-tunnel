@@ -801,7 +801,6 @@ final class AppearanceViewController: ColorsViewController {
             // 3.5.24 (the owner): apart from the glass.
             FormSection(L("Другое"), [
                 .toggle(title: L("Только иконки вкладок"), get: { Prefs.hideTabLabels }, set: { Prefs.hideTabLabels = $0 }),
-                .toggle(title: L("Акцентная активная точка"), get: { Prefs.accentDots }, set: { Prefs.accentDots = $0 }),
             ]),
             FormSection([
                 .button(title: L("Сбросить всё"), destructive: true) { [weak self] in self?.confirmResetAll() },
