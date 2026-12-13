@@ -1449,6 +1449,16 @@ final class SurfaceView: UIView {
     let filters = FilterBar()
     private let swipeClip = UIView()
     private let swipeCard = UIView()
+    /// PTLab 3.7 (the owner: swiped, an open subscription's head should part from its
+    /// body as a closed card parts from its actions): the page's colour comes in under the
+    /// head and a gap below it, its lower corners hollowed as the body's top corners — the
+    /// head and the actions stand as cards of their own over the body.
+    private let band = CAShapeLayer()
+    private var bandSize: CGSize = .zero
+    private static let bandGap: CGFloat = 8
+    /// The head card's own coloured edge («strip»), so the head keeps it as it parts.
+    private let swipeEdge = CAShapeLayer()
+    private var swipeEdgeSize: CGSize = .zero
 
     /// 3.5.3 (the owner): what lights when an open subscription is held or
     /// swiped — the title and the provider's line, down to the filters.
@@ -1524,6 +1534,13 @@ final class SurfaceView: UIView {
         swipeCard.layer.cornerRadius = 22
         swipeCard.layer.cornerCurve = .continuous
         swipeClip.addSubview(swipeCard)
+        swipeEdge.isHidden = true
+        swipeCard.layer.addSublayer(swipeEdge)
+        band.opacity = 0
+        band.isHidden = true
+        band.actions = ["opacity": NSNull(), "path": NSNull(), "frame": NSNull(), "bounds": NSNull(), "position": NSNull(), "fillColor": NSNull(), "hidden": NSNull()]
+        swipeEdge.actions = band.actions
+        layer.insertSublayer(band, above: plate.layer)
         addSubview(swipeClip)
         addSubview(filters)
         addSubview(header)
@@ -1675,9 +1692,54 @@ final class SurfaceView: UIView {
             swipeCard.frame = CGRect(x: -pull, y: 0, width: bounds.width, height: height)
             swipeClip.alpha = shown
             swipeClip.isHidden = false
+            placeBand(height: height, shown: shown, edge: showEdge)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
+            band.isHidden = true
+            swipeEdge.isHidden = true
         }
+    }
+
+    /// The page-coloured band behind the swiped head (PTLab 3.7): one outline — the
+    /// head's height and a gap, its lower corners hollowed by the body's corner radius.
+    private func placeBand(height: CGFloat, shown: CGFloat, edge: Bool) {
+        let radius = max(0, min(plate.layer.cornerRadius, (bounds.height - height) / 2))
+        let size = CGSize(width: bounds.width, height: height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if size != bandSize {
+            bandSize = size
+            let w = size.width, top = height + Self.bandGap, r = radius
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: 0, y: 0))
+            path.addLine(to: CGPoint(x: w, y: 0))
+            path.addLine(to: CGPoint(x: w, y: top + r))
+            path.addArc(tangent1End: CGPoint(x: w, y: top), tangent2End: CGPoint(x: w - r, y: top), radius: r)
+            path.addLine(to: CGPoint(x: r, y: top))
+            path.addArc(tangent1End: CGPoint(x: 0, y: top), tangent2End: CGPoint(x: 0, y: top + r), radius: r)
+            path.closeSubpath()
+            band.frame = bounds
+            band.path = path
+        }
+        band.fillColor = MinimalServersViewController.page.resolvedColor(with: traitCollection).cgColor
+        band.opacity = Float(shown)
+        band.isHidden = false
+        // The head card takes the body's corners and, in «strip», its own edge.
+        let corner = edge ? min(plate.layer.cornerRadius, height / 2) : 22
+        if swipeCard.layer.cornerRadius != corner { swipeCard.layer.cornerRadius = corner }
+        let curve: CALayerCornerCurve = edge ? .circular : .continuous
+        if swipeCard.layer.cornerCurve != curve { swipeCard.layer.cornerCurve = curve }
+        if swipeCard.clipsToBounds != edge { swipeCard.clipsToBounds = edge }
+        if edge {
+            swipeEdge.fillColor = accent?.cgColor
+            if swipeCard.bounds.size != swipeEdgeSize {
+                swipeEdgeSize = swipeCard.bounds.size
+                swipeEdge.frame = swipeCard.bounds
+                swipeEdge.path = Self.edgePath(height: swipeEdgeSize.height, radius: corner, outset: 0.5)
+            }
+        }
+        swipeEdge.isHidden = !edge
+        CATransaction.commit()
     }
 
     /// How much of the open head's card shows at `pull`: eased in over the first
