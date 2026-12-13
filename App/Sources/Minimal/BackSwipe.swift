@@ -296,17 +296,23 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 toController.additionalSafeAreaInsets.top = before + height
             }
             to.frame = context.finalFrame(for: toController)
+            // PTLab 3.10 (the owner: going in, the title and the back button stood about the
+            // middle of the page and jumped up as it settled): the picture rode inside the page,
+            // a table, whose content offset moved as the page took the bar's height — the
+            // picture moved with it. Now it rides beside the page, in the container, with the
+            // same move.
             if let picture {
-                picture.frame = navigation.view.convert(barFrame, to: to)
+                picture.frame = navigation.view.convert(barFrame, to: container)
                 picture.isUserInteractionEnabled = false
-                to.addSubview(picture)
             }
         } else {
             to.frame = context.finalFrame(for: toController)
         }
         container.addSubview(to)
+        if let picture { container.addSubview(picture) }
         UIView.performWithoutAnimation { to.layoutIfNeeded() }
         to.transform = CGAffineTransform(translationX: width, y: 0)
+        picture?.transform = to.transform
         to.layer.shadowColor = UIColor.black.cgColor
         to.layer.shadowOpacity = 0.14
         to.layer.shadowRadius = 14
@@ -314,6 +320,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         to.layer.shadowPath = UIBezierPath(rect: to.bounds).cgPath
         animator.addAnimations {
             to.transform = .identity
+            picture?.transform = .identity
             from.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
         }
         animator.addCompletion { [weak self, weak navigation] position in

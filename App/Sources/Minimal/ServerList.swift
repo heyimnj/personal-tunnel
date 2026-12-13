@@ -388,6 +388,9 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     private let clip = PassThroughView()
     /// Height of the content; the view itself may be shorter while it is uncovered.
     var contentHeight: CGFloat = 63
+    /// PTLab 3.10: how much shorter than the content the actions' plate is (an open
+    /// subscription's swiped head is shorter than the head, so the description stays clear).
+    var plateTrim: CGFloat = 0
     /// The card's distance from the row's sides: a row spans its whole
     /// subscription, so a card moving aside slides under the subscription's edge.
     var cardInset: CGFloat = 0 {
@@ -563,7 +566,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         // The gap opens with the swipe, so the plate starts as a sliver right away.
         let gap = Self.gap * min(1, pulled / max(1, full))
         let width = max(0, pulled - gap)
-        let height = contentHeight
+        let height = max(0, contentHeight - plateTrim)
         plate.place(CGRect(x: rail.bounds.width - width, y: 0, width: width, height: height), radius: tileRadius)
         onTint?(width < 1 ? 0 : SurfaceView.cardShown(width, travel: plate.fullWidth))
         let out = pulled > full - 2
@@ -1460,7 +1463,10 @@ final class SurfaceView: UIView {
     /// head and a gap below it, its lower corners hollowed as the body's top corners — the
     /// head and the actions stand as cards of their own over the body.
     private let band = CAShapeLayer()
-    private var bandSize: CGSize = .zero
+    private var bandKey: CGRect = .zero
+    /// PTLab 3.10: the swiped head's outline while it parts (its lower corners round as the gap opens).
+    private let swipeMask = CAShapeLayer()
+    private var swipeKey: CGRect = .zero
     private static let bandGap: CGFloat = 8
     /// The head card's own coloured edge («strip»), so the head keeps it as it parts.
     private let swipeEdge = CAShapeLayer()
@@ -1552,6 +1558,7 @@ final class SurfaceView: UIView {
         swipeEdge.actions = band.actions
         layer.insertSublayer(band, above: plate.layer)
         bodyEdge.actions = band.actions
+        swipeMask.actions = band.actions
         bodyEdge.isHidden = true
         layer.insertSublayer(bodyEdge, above: band)
         addSubview(swipeClip)
@@ -1635,17 +1642,37 @@ final class SurfaceView: UIView {
     /// and the same side 4 pt in, as one outline of circular arcs; `outset` moves its outer
     /// side out past the card's.
     static func edgePath(height: CGFloat, radius: CGFloat, outset: CGFloat = 0, width: CGFloat = 4) -> CGPath {
-        let r = max(0, min(radius, height / 2))
+        edgePath(height: height, top: radius, bottom: radius, outset: outset, width: width)
+    }
+
+    /// The same with its own radius at each end (PTLab 3.10: the swiped head's and the body's
+    /// edges round their parting ends as the gap opens).
+    static func edgePath(height: CGFloat, top: CGFloat, bottom: CGFloat, outset: CGFloat = 0, width: CGFloat = 4) -> CGPath {
+        let rt = max(0, min(top, height / 2)), rb = max(0, min(bottom, height / 2))
         let o = outset
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: r + width, y: -o))
-        path.addArc(tangent1End: CGPoint(x: -o, y: -o), tangent2End: CGPoint(x: -o, y: height + o), radius: r + o)
-        path.addArc(tangent1End: CGPoint(x: -o, y: height + o), tangent2End: CGPoint(x: r + width, y: height + o), radius: r + o)
-        path.addLine(to: CGPoint(x: r + width, y: height + o))
-        path.addLine(to: CGPoint(x: r + width, y: height))
-        path.addArc(tangent1End: CGPoint(x: width, y: height), tangent2End: CGPoint(x: width, y: 0), radius: r)
-        path.addArc(tangent1End: CGPoint(x: width, y: 0), tangent2End: CGPoint(x: r + width, y: 0), radius: r)
-        path.addLine(to: CGPoint(x: r + width, y: 0))
+        path.move(to: CGPoint(x: rt + width, y: -o))
+        path.addArc(tangent1End: CGPoint(x: -o, y: -o), tangent2End: CGPoint(x: -o, y: height + o), radius: rt + o)
+        path.addArc(tangent1End: CGPoint(x: -o, y: height + o), tangent2End: CGPoint(x: rb + width, y: height + o), radius: rb + o)
+        path.addLine(to: CGPoint(x: rb + width, y: height + o))
+        path.addLine(to: CGPoint(x: rb + width, y: height))
+        path.addArc(tangent1End: CGPoint(x: width, y: height), tangent2End: CGPoint(x: width, y: 0), radius: rb)
+        path.addArc(tangent1End: CGPoint(x: width, y: 0), tangent2End: CGPoint(x: rt + width, y: 0), radius: rt)
+        path.addLine(to: CGPoint(x: rt + width, y: 0))
+        path.closeSubpath()
+        return path
+    }
+
+    /// A card's outline with circular corners of one radius on top and another below.
+    static func cardPath(_ size: CGSize, top: CGFloat, bottom: CGFloat) -> CGPath {
+        let w = size.width, h = size.height
+        let rt = max(0, min(top, h / 2, w / 2)), rb = max(0, min(bottom, h / 2, w / 2))
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: rt, y: 0))
+        path.addArc(tangent1End: CGPoint(x: w, y: 0), tangent2End: CGPoint(x: w, y: h), radius: rt)
+        path.addArc(tangent1End: CGPoint(x: w, y: h), tangent2End: CGPoint(x: 0, y: h), radius: rb)
+        path.addArc(tangent1End: CGPoint(x: 0, y: h), tangent2End: CGPoint(x: 0, y: 0), radius: rb)
+        path.addArc(tangent1End: CGPoint(x: 0, y: 0), tangent2End: CGPoint(x: w, y: 0), radius: rt)
         path.closeSubpath()
         return path
     }
@@ -1658,7 +1685,13 @@ final class SurfaceView: UIView {
         let plateFrame = CGRect(x: -shift, y: 0, width: bounds.width, height: bounds.height)
         if plate.frame != plateFrame { plate.frame = plateFrame }
         let showEdge = Trial.servers == .strip && accent != nil && shownStandalone == false && !edgeHeld
-        if edge.isHidden == showEdge { edge.isHidden = !showEdge }
+        // PTLab 3.10 (the owner: swiped, the edge stood in three pieces at once — the card's
+        // whole edge still showing through the fading gap, the head's and the body's): while an
+        // open head parts, the card's own edge is gone; the head's and the body's edges meet
+        // where the card's was and part, their ends rounding, as the gap opens.
+        let parting = open && pull > 0.5 && Trial.servers == .strip
+        let plateEdge = showEdge && !parting
+        if edge.isHidden == plateEdge { edge.isHidden = !plateEdge }
         // PTLab 3.2 (the owner's screenshots: let go, the edge grew its ends and its body
         // thickened): the half-point outset (against a rim of the card's colour) went past the
         // card's top and bottom as a hairline, and made the curve a third thicker than on the
@@ -1701,20 +1734,25 @@ final class SurfaceView: UIView {
         // round, as a closed card does (the list clips them at the screen's edge).
         header.showCard(0, clipped: false)
         info.slide = open ? -pull : 0
-        // PTLab 3.9 (the owner: the description stood over the body's round top): it moves
-        // down into the room it has under it (8 pt) as the head parts.
-        let noteDrop = open ? Self.bandGap * shown : 0
-        let noteShift = CATransform3DMakeTranslation(0, noteDrop, 0)
-        if !CATransform3DEqualToTransform(noteClip.layer.sublayerTransform, noteShift) {
-            noteClip.layer.sublayerTransform = noteShift
-            noteClip.clipsToBounds = noteDrop < 0.01
+        // PTLab 3.8 (the owner: the swiped head was taller than its actions — it took the
+        // description): the head's card is the head alone, as tall as the actions' plate;
+        // the description goes with the body below.
+        var height = header.frame.height > 1 ? header.frame.height : ServerListView.headerHeight
+        if !info.isHidden, info.alpha > 0.01 { height = max(height, info.frame.maxY) }
+        // PTLab 3.10 (the owner: the description must not move, nor cross the body's round
+        // top): the head's card ends a gap above what comes first in the body, so the body's
+        // top is where the description (or the filters) begins; the actions take that height.
+        if Trial.servers == .strip {
+            var first: CGFloat?
+            if !noteClip.isHidden, noteClip.frame.height > 0.5 { first = noteClip.frame.minY }
+            else if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
+            if let first { height = min(height, first - Self.bandGap) }
+            let scale = window?.screen.scale ?? UIScreen.main.scale
+            height = (height * scale).rounded(.down) / scale
         }
+        let trim = open ? max(0, header.contentHeight - height) : 0
+        if header.plateTrim != trim { header.plateTrim = trim }
         if open, pull > 0.5 {
-            // PTLab 3.8 (the owner: the swiped head was taller than its actions — it took the
-            // description): the head's card is the head alone, as tall as the actions' plate;
-            // the description goes with the body below.
-            var height = header.frame.height > 1 ? header.frame.height : ServerListView.headerHeight
-            if !info.isHidden, info.alpha > 0.01 { height = max(height, info.frame.maxY) }
             let clip = CGRect(x: -bounds.width, y: 0, width: 2 * bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
             swipeCard.frame = CGRect(x: bounds.width - pull, y: 0, width: bounds.width, height: height)
@@ -1723,7 +1761,9 @@ final class SurfaceView: UIView {
             // the gap around them (the band) comes in with the swipe.
             swipeClip.alpha = 1
             swipeClip.isHidden = false
-            placeBand(height: height, shown: shown, edge: showEdge)
+            // The parting is done over the first 40 % of the way to the actions.
+            let part = Self.cardShown(pull, travel: header.railWidth * 0.6)
+            placeBand(height: height, shown: parting ? part : shown, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
             band.isHidden = true
@@ -1734,14 +1774,19 @@ final class SurfaceView: UIView {
 
     /// The page-coloured band behind the swiped head (PTLab 3.7): one outline — the
     /// head's height and a gap, its lower corners hollowed by the body's corner radius.
-    private func placeBand(height: CGFloat, shown: CGFloat, edge: Bool) {
-        let radius = max(0, min(plate.layer.cornerRadius, (bounds.height - height) / 2))
-        let size = CGSize(width: bounds.width, height: height)
+    private func placeBand(height: CGFloat, shown: CGFloat, edge: Bool, parting: Bool) {
+        let bodyRadius = max(0, min(plate.layer.cornerRadius, (bounds.height - height) / 2))
+        // Parting (PTLab 3.10), the gap and the body's top corners grow with the swipe and
+        // the band is whole from the start; otherwise the band fades in at its full size.
+        let gap = parting ? Self.bandGap * shown : Self.bandGap
+        let hollow = parting ? bodyRadius * shown : bodyRadius
+        let top = height + gap
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if size != bandSize {
-            bandSize = size
-            let w = size.width, top = height + Self.bandGap, r = radius
+        let key = CGRect(x: hollow, y: top, width: bounds.width, height: bounds.height)
+        if key != bandKey {
+            bandKey = key
+            let w = bounds.width, r = hollow
             let path = CGMutablePath()
             path.move(to: CGPoint(x: 0, y: 0))
             path.addLine(to: CGPoint(x: w, y: 0))
@@ -1754,34 +1799,49 @@ final class SurfaceView: UIView {
             band.path = path
         }
         band.fillColor = MinimalServersViewController.page.resolvedColor(with: traitCollection).cgColor
-        band.opacity = Float(shown)
+        band.opacity = parting ? 1 : Float(shown)
         band.isHidden = false
         if edge {
-            let top = height + Self.bandGap
-            let key = CGRect(x: radius, y: top, width: bounds.width, height: bounds.height - top)
-            if key != bodyEdgeKey {
-                bodyEdgeKey = key
+            let edgeKey = CGRect(x: hollow, y: top, width: bounds.width, height: bounds.height - top)
+            if edgeKey != bodyEdgeKey {
+                bodyEdgeKey = edgeKey
                 bodyEdge.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
-                bodyEdge.path = Self.edgePath(height: bodyEdge.frame.height, radius: radius)
+                bodyEdge.path = Self.edgePath(height: bodyEdge.frame.height, top: hollow, bottom: bodyRadius)
             }
             bodyEdge.fillColor = accent?.cgColor
             bodyEdge.opacity = 1
         }
         bodyEdge.isHidden = !edge
         // The head card takes the body's corners and, in «strip», its own edge.
-        let corner = edge ? min(plate.layer.cornerRadius, height / 2) : 22
-        if swipeCard.layer.cornerRadius != corner { swipeCard.layer.cornerRadius = corner }
-        let curve: CALayerCornerCurve = edge ? .circular : .continuous
-        if swipeCard.layer.cornerCurve != curve { swipeCard.layer.cornerCurve = curve }
-        if swipeCard.clipsToBounds != edge { swipeCard.clipsToBounds = edge }
-        if edge {
-            swipeEdge.fillColor = accent?.cgColor
-            if swipeCard.bounds.size != swipeEdgeSize {
+        let corner = edge || parting ? min(plate.layer.cornerRadius, height / 2) : 22
+        if parting {
+            // Its lower corners round as the gap opens: square where it still meets the body.
+            let bottom = corner * shown
+            if swipeCard.layer.cornerRadius != 0 { swipeCard.layer.cornerRadius = 0 }
+            if swipeCard.clipsToBounds { swipeCard.clipsToBounds = false }
+            if swipeCard.layer.mask !== swipeMask { swipeCard.layer.mask = swipeMask }
+            let cardKey = CGRect(x: bottom, y: corner, width: swipeCard.bounds.width, height: swipeCard.bounds.height)
+            if cardKey != swipeKey {
+                swipeKey = cardKey
+                swipeMask.frame = swipeCard.bounds
+                swipeMask.path = Self.cardPath(swipeCard.bounds.size, top: corner, bottom: bottom)
+                swipeEdge.frame = swipeCard.bounds
+                swipeEdge.path = Self.edgePath(height: swipeCard.bounds.height, top: corner, bottom: bottom, outset: 0.5)
+                swipeEdgeSize = .zero
+            }
+        } else {
+            if swipeCard.layer.mask != nil { swipeCard.layer.mask = nil; swipeKey = .zero }
+            if swipeCard.layer.cornerRadius != corner { swipeCard.layer.cornerRadius = corner }
+            let curve: CALayerCornerCurve = edge ? .circular : .continuous
+            if swipeCard.layer.cornerCurve != curve { swipeCard.layer.cornerCurve = curve }
+            if swipeCard.clipsToBounds != edge { swipeCard.clipsToBounds = edge }
+            if edge, swipeCard.bounds.size != swipeEdgeSize {
                 swipeEdgeSize = swipeCard.bounds.size
                 swipeEdge.frame = swipeCard.bounds
                 swipeEdge.path = Self.edgePath(height: swipeEdgeSize.height, radius: corner, outset: 0.5)
             }
         }
+        if edge { swipeEdge.fillColor = accent?.cgColor }
         swipeEdge.isHidden = !edge
         CATransaction.commit()
     }
