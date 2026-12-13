@@ -254,7 +254,10 @@ final class HoldMenuView: UIView {
         // PTLab 3.1 (the owner: something dark jerked as the menu closed): the pressed head is
         // at 85 % (`TapControl`) and the picture took it so — grey words that turned black at
         // once when the row came back. Pictured at full strength.
-        let pressed = Self.controls(in: surface).filter { $0.alpha < 1 }
+        // PTLab 3.3 (the owner: the words blinked once as the menu came, a server's do not):
+        // only the control the finger holds — 3.2 took every control under the head, the
+        // hidden ones (alpha 0) too, and the picture began empty.
+        let pressed = Self.controls(in: surface).filter { $0.isHighlighted && !$0.isHidden && $0.alpha > 0.01 && $0.alpha < 1 }
         let alphas = pressed.map(\.alpha)
         // PTLab 3.2 (the owner: in 3.1 the dark jerk came at the start instead): the picture
         // starts as pressed and comes to full strength as the card rises.
