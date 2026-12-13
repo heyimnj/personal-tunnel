@@ -2389,7 +2389,9 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
     private let pages: [ConnectionsPage]
     /// The page shown (settled).
     private var index = 0
-    private weak var kinds: UISegmentedControl?
+    /// PTLab 3.6 (the owner chose mock-up 2): the count, a bar of TCP and UDP and the pills
+    /// «Все · TCP · UDP» with their numbers, in the look of «Куда идёт трафик» — no glass switch.
+    private let header = ConnectionsHeader()
     private var pager: UIPageViewController?
     private var offsetWatch: NSKeyValueObservation?
 
@@ -2417,18 +2419,19 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         pages.forEach { $0.loadViewIfNeeded() }
+        header.pills = switchable
+        header.onPick = { [weak self] index in
+            Haptics.selection()
+            self?.go(to: index)
+        }
+        view.addSubview(header)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        ])
         if switchable {
-            let kinds = UISegmentedControl(items: [L("Все"), "TCP", "UDP"])
-            kinds.selectedSegmentIndex = 0
-            kinds.addAction(UIAction { [weak self, weak kinds] _ in
-                guard let self, let kinds else { return }
-                self.go(to: kinds.selectedSegmentIndex)
-            }, for: .valueChanged)
-            // 3.5.27 (the owner): three equal parts — «Все» was narrower than TCP and UDP.
-            kinds.apportionsSegmentWidthsByContent = false
-            for index in 0 ..< kinds.numberOfSegments { kinds.setWidth(72, forSegmentAt: index) }
-            navigationItem.titleView = kinds
-            self.kinds = kinds
             let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: 0])
             pager.dataSource = self
             pager.delegate = self
@@ -2446,15 +2449,21 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
         }
         setContentScrollView(pages[index].table, for: .top)
         App.shared.core.connections.observe(self) { [weak self] connections in
-            self?.pages.forEach { $0.show(connections) }
+            self?.show(connections)
         }
+    }
+
+    private func show(_ connections: CoreConnections) {
+        pages.forEach { $0.show(connections) }
+        let tcp = connections.open.filter { !$0.udp }.count
+        let udp = connections.open.count - tcp
+        header.show(tcp: tcp, udp: udp, only: switchable ? nil : pages.first?.udp ?? nil)
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         App.shared.core.listsConnections = true
-        let connections = App.shared.core.connections.value
-        pages.forEach { $0.show(connections) }
+        show(App.shared.core.connections.value)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -2464,8 +2473,14 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
 
     private func embed(_ child: UIViewController) {
         addChild(child)
-        view.addSubview(child.view)
-        child.view.pin(to: view)
+        view.insertSubview(child.view, belowSubview: header)
+        child.view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            child.view.topAnchor.constraint(equalTo: header.bottomAnchor),
+            child.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            child.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            child.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
         child.didMove(toParent: self)
     }
 
@@ -2491,16 +2506,16 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
     /// While the finger (or the page let go) moves: past half way the segment
     /// already names the page coming in, and back again if it returns.
     private func follow(_ scroll: UIScrollView) {
-        guard let kinds, scroll.isTracking || scroll.isDragging || scroll.isDecelerating else { return }
+        guard scroll.isTracking || scroll.isDragging || scroll.isDecelerating else { return }
         let width = scroll.bounds.width
         guard width > 0 else { return }
         let shift = (scroll.contentOffset.x - width) / width
         let shown = max(0, min(pages.count - 1, index + (shift > 0.5 ? 1 : shift < -0.5 ? -1 : 0)))
-        if kinds.selectedSegmentIndex != shown { kinds.selectedSegmentIndex = shown }
+        header.selected = shown
     }
 
     private func settled() {
-        if kinds?.selectedSegmentIndex != index { kinds?.selectedSegmentIndex = index }
+        header.selected = index
         setContentScrollView(pages[index].table, for: .top)
     }
 
@@ -2527,7 +2542,7 @@ final class ConnectionsViewController: UIViewController, UIPageViewControllerDat
 private final class ConnectionsPage: UIViewController, UITableViewDataSource {
     /// nil: both kinds.
     let udp: Bool?
-    let table = UITableView(frame: .zero, style: .plain)
+    let table = UITableView(frame: .zero, style: .insetGrouped)
     private let empty = UILabel(L("Данные соединений пока недоступны"), font: Theme.font(.body), color: .secondaryLabel, lines: 0)
     private var items: [CoreConnection] = []
     private var latest: CoreConnections?
@@ -2544,19 +2559,20 @@ private final class ConnectionsPage: UIViewController, UITableViewDataSource {
         super.viewDidLoad()
         view.backgroundColor = Theme.background
         table.backgroundColor = .clear
-        table.separatorStyle = .none
         table.allowsSelection = false
         table.dataSource = self
         table.rowHeight = UITableView.automaticDimension
-        table.estimatedRowHeight = 96
-        table.contentInset = UIEdgeInsets(top: 10, left: 0, bottom: 30, right: 0)
+        table.estimatedRowHeight = 60
+        table.sectionHeaderHeight = 6
+        table.sectionHeaderTopPadding = 0
+        table.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 30, right: 0)
         table.register(ConnectionCell.self, forCellReuseIdentifier: "connection")
         view.addSubview(table)
         table.pin(to: view)
         view.addSubview(empty)
         empty.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            empty.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24),
+            empty.topAnchor.constraint(equalTo: view.topAnchor, constant: 24),
             empty.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
             empty.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
         ])
@@ -2591,37 +2607,125 @@ private final class ConnectionsPage: UIViewController, UITableViewDataSource {
     }
 }
 
-/// One connection card (1.5.0): dot and destination, the server, ↑ and ↓.
+/// One connection (PTLab 3.6, mock-up 2): its dot and destination; under it the protocol as a
+/// small tag and the server; on the right what came down, and under it what went up.
 private final class ConnectionCell: UITableViewCell {
     private let dot = UIView()
-    private let destination = UILabel(font: Theme.font(.callout), lines: 2)
-    private let outbound = UILabel(font: Theme.font(.caption1), color: .secondaryLabel)
-    private let traffic = UILabel(font: Theme.digits(Theme.font(.caption1).pointSize, .regular))
+    private let destination = UILabel(font: Theme.font(.callout))
+    private let kind = UILabel(font: Theme.font(10.5, .semibold))
+    private let outbound = UILabel(font: Theme.font(.footnote), color: .secondaryLabel)
+    private let down = UILabel(font: Theme.digits(15, .medium))
+    private let up = UILabel(font: Theme.digits(12, .regular), color: .secondaryLabel)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = .clear
-        let card = AnalyticsCard(insets: UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16))
-        card.stack.spacing = 8
-        dot.backgroundColor = .systemGreen
-        dot.layer.cornerRadius = 3.5
+        dot.layer.cornerRadius = 4
         dot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 7), dot.heightAnchor.constraint(equalToConstant: 7)])
+        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8)])
         destination.lineBreakMode = .byTruncatingMiddle
-        card.stack.addArrangedSubview(UIStackView(.horizontal, spacing: 8, alignment: .center, [dot, destination]))
-        card.stack.addArrangedSubview(outbound)
-        card.stack.addArrangedSubview(traffic)
-        contentView.addSubview(card)
-        card.pin(to: contentView, insets: UIEdgeInsets(top: 8, left: 20, bottom: 8, right: 20))
+        kind.textAlignment = .center
+        kind.layer.cornerRadius = 5
+        kind.layer.cornerCurve = .continuous
+        kind.clipsToBounds = true
+        kind.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([kind.widthAnchor.constraint(equalToConstant: 32), kind.heightAnchor.constraint(equalToConstant: 17)])
+        kind.setContentHuggingPriority(.required, for: .horizontal)
+        outbound.lineBreakMode = .byTruncatingTail
+        for label in [down, up] {
+            label.textAlignment = .right
+            label.setContentCompressionResistancePriority(.required, for: .horizontal)
+            label.setContentHuggingPriority(.required, for: .horizontal)
+        }
+        let route = UIStackView(.horizontal, spacing: 6, alignment: .center, [kind, outbound])
+        let texts = UIStackView(.vertical, spacing: 4, alignment: .fill, [destination, route])
+        let numbers = UIStackView(.vertical, spacing: 3, alignment: .trailing, [down, up])
+        let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [dot, texts, numbers])
+        contentView.addSubview(line)
+        line.pin(to: contentView, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 16))
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
     func show(_ item: CoreConnection) {
-        destination.text = item.destination
-        outbound.text = item.chain.isEmpty ? (item.outbound.isEmpty ? "—" : item.outbound) : item.chain.joined(separator: " → ")
-        traffic.text = "↑ " + Format.bytes(item.uploadTotal) + "   ↓ " + Format.bytes(item.downloadTotal)
+        destination.showText(item.destination)
+        let route = item.chain.isEmpty ? (item.outbound.isEmpty ? "—" : item.outbound) : item.chain.joined(separator: " → ")
+        let direct = item.outbound.lowercased() == "direct" || route.lowercased() == "direct"
+        dot.backgroundColor = direct ? .systemGray3 : .systemGreen
+        outbound.showText(direct ? L("Напрямую") : route)
+        let tint: UIColor = item.udp ? .systemOrange : .systemBlue
+        kind.showText(item.udp ? "UDP" : "TCP")
+        kind.textColor = tint
+        kind.backgroundColor = tint.withAlphaComponent(0.13)
+        down.showText(Format.bytes(item.downloadTotal))
+        up.showText("↑ " + Format.bytes(item.uploadTotal))
+    }
+}
+
+/// Over the pages of connections (PTLab 3.6): how many are open, a bar of TCP and UDP, and
+/// the pills «Все · TCP · UDP» with their numbers — the pages follow them and they the pages.
+private final class ConnectionsHeader: UIView {
+    var onPick: ((Int) -> Void)?
+    var pills = true { didSet { row.isHidden = !pills } }
+    var selected = 0 { didSet { if selected != oldValue { paint() } } }
+    private let count = UILabel(font: Theme.digits(30, .semibold))
+    private let caption = UILabel(L("открыто сейчас"), font: Theme.font(.subheadline), color: .secondaryLabel)
+    private let bar = SharesBar()
+    private let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [])
+    private var buttons: [UIButton] = []
+    private var numbers = [0, 0, 0]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        bar.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        for index in 0 ..< 3 {
+            let button = UIButton(type: .system)
+            button.addAction(UIAction { [weak self] _ in self?.onPick?(index) }, for: .touchUpInside)
+            buttons.append(button)
+            row.addArrangedSubview(button)
+        }
+        row.addArrangedSubview(UIView())
+        let line = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [count, caption, UIView()])
+        let stack = UIStackView(.vertical, spacing: 12, alignment: .fill, [line, bar, row])
+        addSubview(stack)
+        stack.pin(to: self, insets: UIEdgeInsets(top: 8, left: 20, bottom: 10, right: 20))
+        paint()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    /// `only`: a sheet of one kind (no pills) counts that kind alone.
+    func show(tcp: Int, udp: Int, only: Bool?) {
+        let all = only.map { $0 ? udp : tcp } ?? tcp + udp
+        count.showText(String(all))
+        var parts: [(Double, UIColor)] = []
+        if only != true, tcp > 0 { parts.append((Double(tcp), .systemBlue)) }
+        if only != false, udp > 0 { parts.append((Double(udp), .systemOrange)) }
+        bar.parts = parts
+        let next = [tcp + udp, tcp, udp]
+        guard next != numbers else { return }
+        numbers = next
+        paint()
+    }
+
+    private func paint() {
+        let titles = [L("Все"), "TCP", "UDP"]
+        for (index, button) in buttons.enumerated() {
+            let on = index == selected
+            var configuration = UIButton.Configuration.filled()
+            configuration.cornerStyle = .capsule
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14)
+            configuration.baseBackgroundColor = on ? Theme.accent : UIColor.label.withAlphaComponent(0.06)
+            configuration.baseForegroundColor = on ? Theme.onAccent : .label
+            let title = NSMutableAttributedString(string: titles[index], attributes: [.font: Theme.font(14, .semibold)])
+            title.append(NSAttributedString(string: "  " + String(numbers[index]), attributes: [
+                .font: Theme.digits(12.5, .medium),
+                .foregroundColor: (on ? Theme.onAccent : UIColor.label).withAlphaComponent(0.55),
+            ]))
+            configuration.attributedTitle = AttributedString(title)
+            button.configuration = configuration
+        }
     }
 }
 

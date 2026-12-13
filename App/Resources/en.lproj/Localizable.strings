@@ -89,6 +89,7 @@
 "Восстановление туннеля" = "Restoring the tunnel";
 "Восстановлено подписок: %@." = "Subscriptions restored: %@.";
 "Все" = "All";
+"открыто сейчас" = "open now";
 "Все локации" = "All locations";
 "Вставить из буфера обмена" = "Paste from the clipboard";
 "Выбранный сервер" = "Selected server";
