@@ -12,7 +12,11 @@ enum Trial {
     /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
     enum Bar: String { case off, pill, underline }
     /// The settings root (2.80: on the app's rounded rows).
-    enum Settings: String { case off, capsule, strip }
+    /// 2.89 (the owner chose mock-ups 2, 3, 4 and 5 of 12.12): each group one capsule —
+    /// «icons» coloured round signs, the value under the name; «mosaic» the group's items as
+    /// cells of one rounded shape; «switches» the theme and ad blocking right in the capsules;
+    /// «labelled» the group's name inside its capsule, signs in soft squares.
+    enum Settings: String { case off, icons, mosaic, switches, labelled }
 
     static let barKey = "pt.lab.trial.bar"
     static let settingsKey = "pt.lab.trial.settings"
@@ -21,7 +25,7 @@ enum Trial {
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
     static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline }
-    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .capsule }
+    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .icons }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
@@ -56,7 +60,8 @@ enum Trial {
         /// The spring to shut (s); the landing's spring (s) and damping; the list's furthest move (pt).
         var response: CGFloat {
             switch self {
-            case .soft, .calm: return 0.52
+            // 2.89 (the owner: «a little quicker, the very least»): 0.52 → 0.47.
+            case .soft, .calm: return 0.47
             case .slow: return 0.7
             case .lively: return 0.44
             case .app: return 0.36
@@ -119,6 +124,21 @@ final class TrialTopBar: UIView {
     private let capsule = UIView()
     private let marker = UIView()
     private var progress: CGFloat = 0
+    /// The words' centres in the bar's coordinates (for the finger along it).
+    private(set) var wordCenters: [CGFloat] = []
+
+    /// 2.89 (the owner: held and moved along the bar, it should move between the pages):
+    /// the page fraction under a finger at `x` — between two words' centres, the share of
+    /// the way from one to the other.
+    func progress(at x: CGFloat) -> CGFloat {
+        guard wordCenters.count > 1 else { return 0 }
+        if x <= wordCenters[0] { return 0 }
+        for index in 0..<(wordCenters.count - 1) {
+            let a = wordCenters[index], b = wordCenters[index + 1]
+            if x <= b { return CGFloat(index) + (x - a) / max(1, b - a) }
+        }
+        return CGFloat(wordCenters.count - 1)
+    }
 
     init(look: Trial.Bar, titles: [String]) {
         self.look = look
@@ -208,6 +228,7 @@ final class TrialTopBar: UIView {
             }
             marker.frame = Self.blend(frames, progress)
             marker.layer.cornerRadius = marker.bounds.height / 2
+            wordCenters = frames.map { capsule.frame.minX + $0.midX }
         case .underline, .off:
             // 2.82 (the owner: the bar looked shifted right): the words, not equal slots,
             // are centred — «Settings» is longer than «Home», so equal slots put more
@@ -228,6 +249,7 @@ final class TrialTopBar: UIView {
                 centers.append(x + text / 2)
                 x += text + gap
             }
+            wordCenters = centers.map { capsule.frame.minX + $0 }
             let low = max(0, min(centers.count - 1, Int(progress.rounded(.down))))
             let high = min(centers.count - 1, low + 1)
             let t = progress - CGFloat(low)
@@ -251,17 +273,9 @@ final class TrialTopBar: UIView {
 /// The pager's own pan stays out while a page inside has pages pushed (their swipe back wins).
 private final class TrialPager: UIScrollView {
     var blocked: (() -> Bool)?
-    /// Where a swipe may not start (the bar), in the pager's coordinates.
-    var excluded: (() -> CGRect)?
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         if gesture === panGestureRecognizer, blocked?() == true { return false }
-        if gesture === panGestureRecognizer, let area = excluded?(), !area.isNull {
-            // Where the touch began: the pan's own location has moved on by now.
-            let start = panGestureRecognizer.location(in: self).applying(CGAffineTransform(translationX: -panGestureRecognizer.translation(in: self).x,
-                                                                                         y: -panGestureRecognizer.translation(in: self).y))
-            if area.insetBy(dx: 0, dy: -8).contains(start) { return false }
-        }
         return super.gestureRecognizerShouldBegin(gesture)
     }
 }
@@ -289,9 +303,6 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         pager.bounces = false
         pager.delegate = self
         pager.blocked = { [weak self] in self?.pushedInside() ?? false }
-        // 2.88 (the owner: held and moved along the bar, the pages swapped): a swipe that
-        // starts on the bar does not page.
-        pager.excluded = { [weak self] in self.map { $0.bar.convert($0.bar.bounds, to: $0.pager) } ?? .null }
         view.addSubview(pager)
         for controller in pages {
             addChild(controller)
@@ -300,6 +311,11 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
             controller.additionalSafeAreaInsets.top = TrialTopBar.height
         }
         bar.onSelect = { [weak self] index in self?.go(to: index) }
+        // 2.89 (the owner): held and moved along the bar, the finger carries the pages —
+        // from any page, Home included (its own pages take every swipe below the bar).
+        let scrub = UIPanGestureRecognizer(target: self, action: #selector(scrubbed(_:)))
+        scrub.maximumNumberOfTouches = 1
+        bar.addGestureRecognizer(scrub)
         view.addSubview(bar)
         Prefs.appearanceChanged.observe(self) { [weak self] in self?.view.backgroundColor = Theme.background }
     }
@@ -351,6 +367,27 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         pager.setContentOffset(CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0), animated: true)
     }
 
+    @objc private func scrubbed(_ gesture: UIPanGestureRecognizer) {
+        let width = pager.bounds.width
+        guard width > 0 else { return }
+        let fraction = bar.progress(at: gesture.location(in: bar).x)
+        switch gesture.state {
+        case .began, .changed:
+            pager.setContentOffset(CGPoint(x: fraction * width, y: 0), animated: false)
+        case .ended, .cancelled, .failed:
+            // A flick decides by its direction; a slow release by the nearer word.
+            let velocity = gesture.velocity(in: bar).x
+            var target = fraction.rounded()
+            if abs(velocity) > 300 { target = velocity > 0 ? fraction.rounded(.up) : fraction.rounded(.down) }
+            let index = max(0, min(pages.count - 1, Int(target)))
+            if index != page { Haptics.item() }
+            page = index
+            pager.setContentOffset(CGPoint(x: CGFloat(index) * width, y: 0), animated: true)
+        default:
+            break
+        }
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView.bounds.width > 0 else { return }
         bar.setProgress(scrollView.contentOffset.x / scrollView.bounds.width)
@@ -374,43 +411,70 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
 /// rows taller and further in, their values on the right; «strip» — a group is one capsule
 /// across, its items side by side in it, a sign over a short name.
 enum TrialSettings {
+    enum Kind {
+        case push
+        /// A switch in the row (the «switches» look).
+        case toggle(get: () -> Bool, set: (Bool) -> Void)
+        /// The theme chosen right in the capsule (the «switches» look).
+        case themes
+    }
+
     struct Item {
         let symbol: String
         let title: String
         let short: String
         let value: String
+        let tint: UIColor
+        var kind: Kind = .push
         let action: () -> Void
     }
 
-    static func build(push: @escaping (UIViewController) -> Void, rebuild _: @escaping () -> Void) -> [FormSection] {
+    static func build(push: @escaping (UIViewController) -> Void, rebuild: @escaping () -> Void) -> [FormSection] {
         let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
         let library = App.shared.library
         let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
         let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
-        func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ make: @escaping () -> UIViewController) -> Item {
-            Item(symbol: symbol, title: title, short: short, value: value) { push(make()) }
+        let look = Trial.settings
+        func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ tint: UIColor, _ make: @escaping () -> UIViewController) -> Item {
+            Item(symbol: symbol, title: title, short: short, value: value, tint: tint) { push(make()) }
         }
-        let groups: [[Item]] = [
-            [item("paintpalette", L("Внешний вид"), L("Вид"), theme) { AppearanceViewController() }],
-            [item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "") { SubscriptionsViewController() },
-             item("externaldrive.badge.icloud", L("Резервные копии"), L("Копии")) { BackupViewController() }],
-            [item("wifi", L("Подключение"), L("Сеть")) { NetworkSettingsViewController(.connection) },
-             item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking)) { AdBlockViewController() },
-             item("network", "DNS", "DNS", DNSViewController.currentTitle) { DNSViewController() },
-             item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)") { RulesViewController() }],
-            [item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал")) { ServiceLogViewController() },
-             item("hand.raised", L("Конфиденциальность"), L("Данные")) { PrivacyViewController() },
-             item("info.circle", L("О приложении"), L("О нас")) { AboutViewController() }],
+        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { AppearanceViewController() }
+        var ads = item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking), .systemRed) { AdBlockViewController() }
+        if look == .switches {
+            appearance.kind = .themes
+            ads.kind = .toggle(get: { Prefs.adBlocking }, set: { on in
+                Prefs.adBlocking = on
+                App.shared.networkSettingsChanged()
+            })
+        }
+        let groups: [(String, [Item])] = [
+            (L("Оформление"), [appearance]),
+            (L("Данные"), [
+                item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
+                item("externaldrive.badge.icloud", L("Резервные копии"), L("Копии"), "", .systemCyan) { BackupViewController() },
+            ]),
+            (L("Соединение"), [
+                item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController(.connection) },
+                ads,
+                item("network", "DNS", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
+                item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)", .systemOrange) { RulesViewController() },
+            ]),
+            (L("Прочее"), [
+                item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал"), "", .systemGray) { ServiceLogViewController() },
+                item("hand.raised", L("Конфиденциальность"), L("Приватность"), "", .systemTeal) { PrivacyViewController() },
+                item("info.circle", L("О приложении"), L("О нас"), "", .systemBrown) { AboutViewController() },
+            ]),
         ]
-        var sections: [FormSection]
-        switch Trial.settings {
-        case .strip:
-            sections = groups.map { items in FormSection([.plain(height: TrialStrip.height) { TrialStrip(items) }]) }
-        case .capsule, .off:
-            sections = groups.map { items in
-                FormSection([.plain(height: CGFloat(items.count) * TrialCapsuleGroup.rowHeight) { TrialCapsuleGroup(items) }])
+        var sections: [FormSection] = groups.map { name, items in
+            switch look {
+            case .mosaic:
+                return FormSection([.plain(height: TrialMosaic.height(items.count)) { TrialMosaic(items) }])
+            default:
+                let style: TrialGroup.Style = look == .labelled ? .labelled : look == .switches ? .switches : .icons
+                return FormSection([.plain(height: TrialGroup.height(items, style: style)) { TrialGroup(items, style: style, title: name) }])
             }
         }
+        _ = rebuild
         sections.append(FormSection([.plain(height: 24) {
             let label = UILabel(AboutViewController.version, font: Theme.font(12.5), color: .tertiaryLabel)
             label.textAlignment = .center
@@ -419,128 +483,212 @@ enum TrialSettings {
         return sections
     }
 
-    static func sign(_ symbol: String, size: CGFloat) -> UIImageView {
+    static func sign(_ symbol: String, size: CGFloat, tint: UIColor = Theme.accentInk) -> UIImageView {
         let view = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)))
-        view.tintColor = Theme.accentInk
+        view.tintColor = tint
         view.contentMode = .center
         return view
     }
+
+    static func chevron() -> UIImageView {
+        let view = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        view.tintColor = .tertiaryLabel
+        view.setContentHuggingPriority(.required, for: .horizontal)
+        return view
+    }
+
+    static func box(_ size: CGFloat, _ view: UIView) -> UIView {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant: size), view.heightAnchor.constraint(equalToConstant: size)])
+        return view
+    }
+
+    /// A pressable row: the content laid in, the tap pushing the item's page.
+    static func pressable(_ item: Item, _ content: UIView, insets: UIEdgeInsets, tappable: Bool = true) -> UIView {
+        let control = TapControl()
+        control.pressScale = 1
+        control.ripple = tappable
+        control.rippleCornerRadius = 0
+        if tappable { control.onTap = { Haptics.item(); item.action() } }
+        control.addSubview(content)
+        content.pin(to: control, insets: insets)
+        control.isAccessibilityElement = tappable
+        control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
+        control.accessibilityTraits = .button
+        return control
+    }
 }
 
-/// «capsule»: a group as one round capsule; rows 56 pt, from 24 pt in, values on the right.
-final class TrialCapsuleGroup: UIView {
-    static let rowHeight: CGFloat = 56
+/// «icons», «switches», «labelled»: a group as one capsule, no lines between its rows.
+final class TrialGroup: UIView {
+    enum Style { case icons, switches, labelled }
 
-    init(_ items: [TrialSettings.Item]) {
+    static func rowHeight(_ style: Style) -> CGFloat {
+        switch style {
+        case .icons: return 56
+        case .switches: return 52
+        case .labelled: return 50
+        }
+    }
+
+    static func height(_ items: [TrialSettings.Item], style: Style) -> CGFloat {
+        var total: CGFloat = 12
+        if style == .labelled { total += 26 }
+        for item in items {
+            if case .themes = item.kind { total += 52 + 48 } else { total += rowHeight(style) }
+        }
+        return total
+    }
+
+    init(_ items: [TrialSettings.Item], style: Style, title: String) {
         super.init(frame: .zero)
         backgroundColor = FormViewController.cellColor
-        layer.cornerRadius = min(40, CGFloat(items.count) * Self.rowHeight / 2)
+        layer.cornerRadius = min(30, Self.height(items, style: style) / 2)
         layer.cornerCurve = .continuous
         clipsToBounds = true
         var views: [UIView] = []
-        for (index, item) in items.enumerated() {
-            let control = TapControl()
-            control.pressScale = 1
-            control.ripple = true
-            control.rippleCornerRadius = 0
-            control.onTap = { Haptics.item(); item.action() }
-            let sign = TrialSettings.sign(item.symbol, size: 16)
-            sign.widthAnchor.constraint(equalToConstant: 26).isActive = true
-            let name = UILabel(item.title, font: Theme.font(17))
-            name.setContentCompressionResistancePriority(.required, for: .horizontal)
-            let value = UILabel(item.value, font: Theme.font(17), color: .secondaryLabel)
-            value.textAlignment = .right
-            value.lineBreakMode = .byTruncatingMiddle
-            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-            chevron.tintColor = .tertiaryLabel
-            chevron.setContentHuggingPriority(.required, for: .horizontal)
-            let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, value, chevron])
-            line.isUserInteractionEnabled = false
-            control.addSubview(line)
-            line.pin(to: control, insets: UIEdgeInsets(top: 0, left: 24, bottom: 0, right: 24))
-            if index > 0 {
-                let rule = UIView()
-                rule.backgroundColor = .separator
-                rule.isUserInteractionEnabled = false
-                control.addSubview(rule)
-                rule.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([
-                    rule.topAnchor.constraint(equalTo: control.topAnchor),
-                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor, constant: 24 + 26 + 12),
-                    rule.trailingAnchor.constraint(equalTo: control.trailingAnchor, constant: -24),
-                    rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
-                ])
-            }
-            control.isAccessibilityElement = true
-            control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
-            control.accessibilityTraits = .button
-            views.append(control)
+        if style == .labelled {
+            let label = UILabel(title.uppercased(), font: Theme.font(12, .semibold), color: .secondaryLabel)
+            let holder = UIView()
+            holder.addSubview(label)
+            label.pin(to: holder, insets: UIEdgeInsets(top: 8, left: 20, bottom: 0, right: 20))
+            holder.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            views.append(holder)
+        }
+        for item in items {
+            views.append(contentsOf: Self.row(item, style: style))
         }
         let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
-        stack.distribution = .fillEqually
         addSubview(stack)
-        stack.pin(to: self, insets: .zero)
+        stack.pin(to: self, insets: UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0))
+    }
+
+    private static func row(_ item: TrialSettings.Item, style: Style) -> [UIView] {
+        let name = UILabel(item.title, font: Theme.font(17))
+        name.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let value = UILabel(item.value, font: Theme.font(style == .icons ? 13 : 17), color: .secondaryLabel)
+        value.lineBreakMode = .byTruncatingMiddle
+        var parts: [UIView]
+        switch style {
+        case .icons:
+            let circle = UIView()
+            circle.backgroundColor = item.tint
+            circle.layer.cornerRadius = 17
+            let glyph = TrialSettings.sign(item.symbol, size: 15, tint: .white)
+            circle.addSubview(glyph)
+            glyph.pin(to: circle, insets: .zero)
+            let texts = UIStackView(.vertical, spacing: 1, alignment: .leading, item.value.isEmpty ? [name] : [name, value])
+            parts = [TrialSettings.box(34, circle), texts, UIView(), TrialSettings.chevron()]
+        case .labelled:
+            let square = UIView()
+            square.backgroundColor = item.tint.withAlphaComponent(0.14)
+            square.layer.cornerRadius = 9
+            square.layer.cornerCurve = .continuous
+            let glyph = TrialSettings.sign(item.symbol, size: 15, tint: item.tint)
+            square.addSubview(glyph)
+            glyph.pin(to: square, insets: .zero)
+            value.textAlignment = .right
+            parts = [TrialSettings.box(32, square), name, value, TrialSettings.chevron()]
+        case .switches:
+            let sign = TrialSettings.box(26, TrialSettings.sign(item.symbol, size: 16))
+            value.textAlignment = .right
+            switch item.kind {
+            case let .toggle(get, set):
+                let toggle = UISwitch()
+                toggle.isOn = get()
+                toggle.onTintColor = Theme.accent
+                toggle.addAction(UIAction { [weak toggle] _ in Haptics.item(); set(toggle?.isOn ?? false) }, for: .valueChanged)
+                let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, UIView(), toggle])
+                let holder = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20), tappable: false)
+                holder.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
+                return [holder]
+            case .themes:
+                let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, UIView()])
+                line.isUserInteractionEnabled = false
+                let head = UIView()
+                head.addSubview(line)
+                line.pin(to: head, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
+                head.heightAnchor.constraint(equalToConstant: 52).isActive = true
+                let options = [("light", L("Светлая")), ("dark", L("Тёмная")), ("system", L("Системная"))]
+                let picker = UISegmentedControl(items: options.map(\.1))
+                picker.selectedSegmentIndex = options.firstIndex { $0.0 == Prefs.theme } ?? 2
+                picker.addAction(UIAction { [weak picker] _ in
+                    Haptics.item()
+                    Prefs.theme = options[max(0, picker?.selectedSegmentIndex ?? 2)].0
+                }, for: .valueChanged)
+                let holder = UIView()
+                holder.addSubview(picker)
+                picker.pin(to: holder, insets: UIEdgeInsets(top: 0, left: 14, bottom: 12, right: 14))
+                holder.heightAnchor.constraint(equalToConstant: 48).isActive = true
+                return [head, holder]
+            case .push:
+                parts = [sign, name, value, TrialSettings.chevron()]
+            }
+        }
+        let line = UIStackView(.horizontal, spacing: 12, alignment: .center, parts)
+        line.isUserInteractionEnabled = false
+        let control = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: style == .icons ? 14 : 18, bottom: 0, right: 20))
+        control.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
+        return [control]
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 }
 
-/// «strip»: a group as one capsule across; its items side by side, a sign over a short name,
-/// thin lines between them.
-final class TrialStrip: UIView {
-    static let height: CGFloat = 72
+/// «mosaic»: a group as one rounded shape, its items cells inside it, 3 pt apart — one
+/// across; two or three side by side; four as a square.
+final class TrialMosaic: UIView {
+    static let gap: CGFloat = 3
+    static let cell: CGFloat = 86
+    static let single: CGFloat = 58
+
+    static func height(_ count: Int) -> CGFloat {
+        switch count {
+        case 1: return single
+        case 4: return 2 * cell + gap
+        default: return cell
+        }
+    }
 
     init(_ items: [TrialSettings.Item]) {
         super.init(frame: .zero)
-        backgroundColor = FormViewController.cellColor
-        layer.cornerRadius = Self.height / 2
+        layer.cornerRadius = 28
         layer.cornerCurve = .continuous
         clipsToBounds = true
-        var views: [UIView] = []
-        for (index, item) in items.enumerated() {
-            let control = TapControl()
-            control.pressScale = 1
-            control.ripple = true
-            control.rippleCornerRadius = 0
-            control.onTap = { Haptics.item(); item.action() }
-            let sign = TrialSettings.sign(item.symbol, size: 19)
-            let name = UILabel(items.count == 1 ? item.title : item.short, font: Theme.font(12.5, .medium), color: .secondaryLabel)
-            name.textAlignment = .center
-            name.adjustsFontSizeToFitWidth = true
-            name.minimumScaleFactor = 0.8
-            let column = UIStackView(.vertical, spacing: 5, alignment: .center, [sign, name])
-            column.isUserInteractionEnabled = false
-            control.addSubview(column)
-            column.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                column.centerXAnchor.constraint(equalTo: control.centerXAnchor),
-                column.centerYAnchor.constraint(equalTo: control.centerYAnchor),
-                column.leadingAnchor.constraint(greaterThanOrEqualTo: control.leadingAnchor, constant: 4),
-                column.trailingAnchor.constraint(lessThanOrEqualTo: control.trailingAnchor, constant: -4),
-            ])
-            if index > 0 {
-                let rule = UIView()
-                rule.backgroundColor = .separator
-                rule.isUserInteractionEnabled = false
-                control.addSubview(rule)
-                rule.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([
-                    rule.leadingAnchor.constraint(equalTo: control.leadingAnchor),
-                    rule.centerYAnchor.constraint(equalTo: control.centerYAnchor),
-                    rule.heightAnchor.constraint(equalToConstant: 32),
-                    rule.widthAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale),
-                ])
-            }
-            control.isAccessibilityElement = true
-            control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
-            control.accessibilityTraits = .button
-            views.append(control)
+        let cells = items.map { Self.cell(for: $0, single: items.count == 1) }
+        let rows: [[UIView]] = items.count == 4 ? [Array(cells[0 ..< 2]), Array(cells[2 ..< 4])] : [cells]
+        let lines = rows.map { row -> UIStackView in
+            let line = UIStackView(.horizontal, spacing: Self.gap, alignment: .fill, row)
+            line.distribution = .fillEqually
+            return line
         }
-        let stack = UIStackView(.horizontal, spacing: 0, alignment: .fill, views)
+        let stack = UIStackView(.vertical, spacing: Self.gap, alignment: .fill, lines)
         stack.distribution = .fillEqually
         addSubview(stack)
-        stack.pin(to: self, insets: UIEdgeInsets(top: 0, left: items.count > 1 ? 10 : 0, bottom: 0, right: items.count > 1 ? 10 : 0))
+        stack.pin(to: self, insets: .zero)
+    }
+
+    private static func cell(for item: TrialSettings.Item, single: Bool) -> UIView {
+        let sign = TrialSettings.sign(item.symbol, size: single ? 16 : 19, tint: item.tint)
+        sign.contentMode = .left
+        let name = UILabel(single ? item.title : item.short, font: Theme.font(single ? 17 : 15.5, .medium))
+        name.adjustsFontSizeToFitWidth = true
+        name.minimumScaleFactor = 0.8
+        let value = UILabel(item.value, font: Theme.font(single ? 17 : 13), color: .secondaryLabel)
+        value.lineBreakMode = .byTruncatingMiddle
+        let content: UIView
+        if single {
+            value.textAlignment = .right
+            content = UIStackView(.horizontal, spacing: 12, alignment: .center, [TrialSettings.box(26, sign), name, value, TrialSettings.chevron()])
+        } else {
+            content = UIStackView(.vertical, spacing: 4, alignment: .leading, [sign, UIView(), name] + (item.value.isEmpty ? [] : [value]))
+        }
+        content.isUserInteractionEnabled = false
+        let control = TrialSettings.pressable(item, content, insets: single ? UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 20)
+                                                                           : UIEdgeInsets(top: 14, left: 16, bottom: 12, right: 12))
+        control.backgroundColor = FormViewController.cellColor
+        return control
     }
 
     @available(*, unavailable)

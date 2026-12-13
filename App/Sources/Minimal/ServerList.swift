@@ -1817,7 +1817,14 @@ final class ServerListView: UIScrollView {
         dropPicture(section.id)
         let look = CloseLook.current
         guard look != .live else { return }
-        let top = max(rowsTop(section), contentOffset.y - surface.frame.minY)
+        var first = rowsTop(section)
+        #if LAB
+        // PTLab 2.89 (the owner: the subscription's line and description went into the title
+        // while the servers fell apart): with the particles they fall apart too.
+        // The line rises into the head (`infoRise`): the picture starts there, its edge at the head's bottom.
+        if look == .dust { first = Self.headerHeight - (section.hasInfo ? Self.infoRise : 0) }
+        #endif
+        let top = max(first, contentOffset.y - surface.frame.minY)
         let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
         guard bottom - top > 8 else { return }
         let rect = CGRect(x: 0, y: top, width: surface.bounds.width, height: bottom - top)
@@ -1826,7 +1833,9 @@ final class ServerListView: UIScrollView {
         clip.isUserInteractionEnabled = false
         clip.clipsToBounds = true
         surface.addSubview(clip)
-        let item = ClosePicture(clip: clip, whole: whole, top: top, height: rect.height, look: look)
+        let shift = max(0, Self.headerHeight - top)
+        let item = ClosePicture(clip: clip, whole: whole, top: top + shift, height: rect.height - shift, look: look)
+        item.shift = shift
         switch look {
         case .wave, .stack, .suck:
             // A strip a server: their edges fall at the rows' pitch.
@@ -1847,7 +1856,11 @@ final class ServerListView: UIScrollView {
             // The upper strips over the lower: a deck gathers under the top one.
             for strip in item.strips.reversed() { clip.addSubview(strip.view) }
         case .dust:
-            Self.scatter(whole.image, into: item, rows: rowsTop(section) + 3 - rect.minY, size: rect.size)
+            // The line, the description and the filters: one block over the cards, above them.
+            let strip = CGRect(x: Self.rowInset, y: 0, width: rect.width - 2 * Self.rowInset, height: max(0, rowsTop(section) - rect.minY))
+                .intersection(CGRect(origin: .zero, size: rect.size))
+            Self.scatter(whole.image, into: item, rows: rowsTop(section) + 3 - rect.minY, size: rect.size, shift: shift,
+                         blocks: strip.isNull || strip.height < 2 ? [] : [strip])
         case .blur:
             // PTLab 2.60 (the owner: «nice, but too quick to see»): not cut by the edge
             // and not tied to it — the picture stays where the servers were, over the
@@ -1889,7 +1902,7 @@ final class ServerListView: UIScrollView {
     /// over the pixels), at most about 600, all showing parts of the one picture (no
     /// copies) — each with its way on a stopped clock (`ClosePicture.clock`), set from
     /// how far the subscription has closed.
-    private static func scatter(_ image: UIImage?, into item: ClosePicture, rows firstTop: CGFloat, size: CGSize) {
+    private static func scatter(_ image: UIImage?, into item: ClosePicture, rows firstTop: CGFloat, size: CGSize, shift: CGFloat = 0, blocks: [CGRect] = []) {
         guard let image, let cg = image.cgImage, size.width > 1, size.height > 1 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1900,7 +1913,7 @@ final class ServerListView: UIScrollView {
         item.clip.layer.addSublayer(clock)
         item.clock = clock
         // The cards in the picture.
-        var cards: [CGRect] = []
+        var cards: [CGRect] = blocks
         var top = firstTop
         while top < size.height {
             let card = CGRect(x: rowInset, y: top, width: size.width - 2 * rowInset, height: rowHeight).intersection(CGRect(origin: .zero, size: size))
@@ -1911,7 +1924,9 @@ final class ServerListView: UIScrollView {
         let side = max(5, ceil((area / 600).squareRoot()))
         for card in cards {
             // Done as the edge reaches the card's top; the lower part of it a little sooner.
-            let end = max(0.04, 1 - card.minY / size.height)
+            // `shift`: the picture's part above the edge's travel (the line in the head) goes last.
+            let travel = max(1, size.height - shift)
+            let end = min(1, max(0.04, 1 - (card.minY - shift) / travel))
             var y = card.minY
             while y < card.maxY - 0.5 {
                 let height = min(side, card.maxY - y)
@@ -1927,7 +1942,7 @@ final class ServerListView: UIScrollView {
                     layer.minificationFilter = .nearest
                     layer.frame = cell
                     clock.addSublayer(layer)
-                    layer.add(way(for: cell, in: card, end: end, span: rowPitch / size.height), forKey: "dust")
+                    layer.add(way(for: cell, in: card, end: end, span: rowPitch / travel), forKey: "dust")
                     x += side
                 }
                 y += side
@@ -1991,7 +2006,7 @@ final class ServerListView: UIScrollView {
         let left = max(0, min(height, surface.bounds.height - item.top))
         guard left > 0.5, (springs[id]?.target ?? 0) < 0.5 else { dropPicture(id); return }
         let width = surface.bounds.width
-        item.clip.frame = CGRect(x: 0, y: item.top, width: width, height: left)
+        item.clip.frame = CGRect(x: 0, y: item.top - item.shift, width: width, height: left + item.shift)
         let part = left / height
         let gone = 1 - part
         func clamp(_ value: CGFloat) -> CGFloat { max(0, min(1, value)) }
@@ -2302,6 +2317,14 @@ final class ServerListView: UIScrollView {
                 }
             }
             if pictures[section.id] != nil { placePicture(section.id, surface) }
+            #if LAB
+            // The live line, description and filters give way to their particles.
+            if pictures[section.id]?.look == .dust {
+                surface.info.alpha = 0
+                surface.noteClip.alpha = 0
+                surface.filters.alpha = 0
+            }
+            #endif
             y += height + Self.gap
             #if LAB
             // PTLab 2.86: a closing that has landed bounces the list below it a few points.
@@ -2536,6 +2559,8 @@ private final class ClosePicture {
     var strips: [(view: UIImageView, frame: CGRect)] = []
     /// `.dust`: the stopped clock the squares hang on.
     var clock: CALayer?
+    /// How far the picture starts above `top` (the line risen into the head).
+    var shift: CGFloat = 0
 
     init(clip: UIView, whole: UIImageView, top: CGFloat, height: CGFloat, look: CloseLook) {
         self.clip = clip
