@@ -615,16 +615,6 @@ enum TrialSettings {
                 App.shared.networkSettingsChanged()
             })
         }
-        // 4.0 (as the app's settings): the app lock is gone; shown only while it is on, to turn it off.
-        var lock: [Item] = []
-        if Prefs.appLock {
-            var row = Item(symbol: "lock", title: L("Блокировка приложения"), short: L("Блокировка приложения"), value: onOff(true), tint: .systemGray) {}
-            row.kind = .toggle(get: { Prefs.appLock }, set: { on in
-                Prefs.appLock = on
-                rebuild()
-            })
-            lock = [row]
-        }
         let groups: [(String, [Item])] = [
             (L("Оформление"), [appearance]),
             (L("Данные"), [
@@ -641,7 +631,7 @@ enum TrialSettings {
                 item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал"), "", .systemGray) { ServiceLogViewController() },
                 item("hand.raised", L("Конфиденциальность"), L("Приватность"), "", .systemTeal) { PrivacyViewController() },
                 item("info.circle", L("О приложении"), L("О нас"), "", .systemBrown) { AboutViewController() },
-            ] + lock),
+            ]),
         ]
         var sections: [FormSection] = groups.map { name, items in
             switch look {
@@ -652,6 +642,7 @@ enum TrialSettings {
                 return FormSection([.plain(height: TrialGroup.height(items, style: style)) { TrialGroup(items, style: style, title: name) }])
             }
         }
+        _ = rebuild
         sections.append(FormSection([.plain(height: 24) {
             let label = UILabel(AboutViewController.version, font: Theme.font(12.5), color: .tertiaryLabel)
             label.textAlignment = .center
@@ -765,17 +756,6 @@ final class TrialGroup: UIView {
             square.addSubview(glyph)
             glyph.pin(to: square, insets: .zero)
             value.textAlignment = .right
-            // 4.0: the app lock (shown only while it is on, to turn it off) — a switch in the row.
-            if case let .toggle(get, set) = item.kind {
-                let toggle = UISwitch()
-                toggle.isOn = get()
-                toggle.onTintColor = Theme.accent
-                toggle.addAction(UIAction { [weak toggle] _ in Haptics.item(); set(toggle?.isOn ?? false) }, for: .valueChanged)
-                let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [TrialSettings.box(32, square), name, UIView(), toggle])
-                let holder = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 20), tappable: false)
-                holder.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
-                return [holder]
-            }
             parts = [TrialSettings.box(32, square), name, value, TrialSettings.chevron()]
         case .switches:
             let sign = TrialSettings.box(26, TrialSettings.sign(item.symbol, size: 16))
