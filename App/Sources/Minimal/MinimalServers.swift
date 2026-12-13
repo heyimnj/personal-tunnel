@@ -789,6 +789,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         Self.shown.set(true)
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        list.prewarm()
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if isBeingDismissed || presentingViewController == nil { Self.shown.set(false) }

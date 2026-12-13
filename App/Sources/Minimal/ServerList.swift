@@ -2508,6 +2508,83 @@ final class ServerListView: UIScrollView {
         return row
     }
 
+    private var prewarmed = false
+
+    /// PTLab 3.3 (the owner's video: a big subscription, tapped the first time after the
+    /// panel opened, stood still for about a third of a second before it moved — longer
+    /// right after launch): the first open built everything at once — the filter chips,
+    /// the description, the first server cards, and drew their names (emoji and flags the
+    /// first time are slow to draw). Once the panel is up, that is done ahead, a piece per
+    /// run-loop turn so nothing on screen waits: the chips and the description laid out,
+    /// a few cards made, filled with the subscription's first servers, drawn once
+    /// offscreen and kept for the open.
+    func prewarm() {
+        guard !prewarmed, bounds.width > 0 else { return }
+        prewarmed = true
+        var steps: [() -> Void] = []
+        let width = bounds.width - 2 * Self.margin
+        for section in sections where !section.standalone {
+            let id = section.id
+            if !section.tags.isEmpty {
+                steps.append { [weak self] in
+                    guard let surface = self?.surfaces[id] else { return }
+                    surface.filters.show(tags: section.tags, selected: section.selected)
+                    surface.filters.frame.size.width = width
+                    surface.filters.layoutIfNeeded()
+                }
+            }
+            if section.hasNote, let note = section.note {
+                steps.append { [weak self] in
+                    guard let self, let surface = self.surfaces[id] else { return }
+                    let height = self.noteHeight(section)
+                    surface.note.text = note
+                    surface.note.frame.size = CGSize(width: width - 2 * Self.noteInset, height: height)
+                    Self.draw(surface.note)
+                }
+            }
+        }
+        // The first servers of each subscription, about a screen's worth in all.
+        let perSection = max(4, 16 / max(1, sections.filter { !$0.standalone }.count))
+        var count = 0
+        for section in sections where !section.standalone {
+            for node in section.nodes.prefix(perSection) where count < 16 {
+                count += 1
+                let id = section.id
+                steps.append { [weak self] in
+                    guard let self, self.pool.count < 24 else { return }
+                    let row = self.makeRow()
+                    self.configureRow?(row, id, node)
+                    row.frame = CGRect(x: 0, y: 0, width: width, height: Self.rowHeight)
+                    row.contentHeight = Self.rowHeight
+                    row.cardInset = Self.rowInset
+                    Self.draw(row)
+                    row.close(animated: false)
+                    self.pool.append(row)
+                }
+            }
+        }
+        func run(_ index: Int) {
+            guard index < steps.count else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) {
+                steps[index]()
+                run(index + 1)
+            }
+        }
+        run(0)
+    }
+
+    /// Lays out and draws `view` once into a scrap picture (its texts' glyphs cached).
+    private static func draw(_ view: UIView) {
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
+        let size = CGSize(width: max(1, view.bounds.width), height: max(1, view.bounds.height))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        _ = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            view.layer.render(in: context.cgContext)
+        }
+    }
+
     private func makeRow() -> ServerRowView {
         let row = ServerRowView()
         row.card.onTap = { [weak self, weak row] in
