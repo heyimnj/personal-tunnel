@@ -102,10 +102,32 @@ enum Trial {
     static let dustKey = "pt.lab.trial.dust"
     static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
 
+    /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12): «strip» — a closed
+    /// subscription shows its servers' count and best ping, a coloured edge and a thin
+    /// traffic bar; «pages» — the current server on top, the subscriptions as segments of one
+    /// capsule, each opening as a page of its own.
+    enum Servers: String, CaseIterable { case off, strip, pages }
+    static let serversKey = "pt.lab.trial.servers"
+    /// Read on every frame of the list's layout (`headerHeight`): kept, dropped on `set`.
+    private static var keptServers: Servers?
+    static var servers: Servers {
+        if let kept = keptServers { return kept }
+        let value = Servers(rawValue: UserDefaults.standard.string(forKey: serversKey) ?? "") ?? .strip
+        keptServers = value
+        return value
+    }
+
+    /// A subscription's own colour (the «strip» edge and bar, the «pages» sign).
+    static func tint(_ id: Int64) -> UIColor {
+        let colors: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemPink, .systemTeal, .systemIndigo]
+        return colors[Int(UInt64(bitPattern: id) % UInt64(colors.count))]
+    }
+
     static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)" }
 
     static func set(_ value: Any, for key: String) {
         UserDefaults.standard.set(value, forKey: key)
+        keptServers = nil
         Prefs.appearanceChanged.fire()
     }
 }

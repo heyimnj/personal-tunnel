@@ -1108,13 +1108,37 @@ final class SubscriptionHeaderView: SwipeRow {
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, title, pin, UIView(), spinner, count, chevron])
+        var titled: UIView = title
+        var rowInsets = UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20)
+        #if LAB
+        if Trial.servers == .strip {
+            // PTLab 2.90 («strip»): the name over «N servers · best X ms», a coloured edge on
+            // the left, under them a thin traffic bar and its line; no count pill.
+            let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [title, summary])
+            names.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            titled = names
+            rowInsets = UIEdgeInsets(top: 6, left: 22, bottom: 30, right: 20)
+            count.isHidden = true
+            countPill.isHidden = true
+            summary.lineBreakMode = .byTruncatingTail
+            edge.layer.cornerRadius = 2
+            edge.isUserInteractionEnabled = false
+            track.layer.cornerRadius = 2
+            track.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+            track.isUserInteractionEnabled = false
+            fill.layer.cornerRadius = 2
+            track.addSubview(fill)
+            meterLine.isUserInteractionEnabled = false
+            for part in [edge, track, meterLine] as [UIView] { sliding.addSubview(part) }
+        }
+        #endif
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, titled, pin, UIView(), spinner, count, chevron])
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
         headRow = row
         row.isUserInteractionEnabled = false
         sliding.addSubview(row)
-        row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
+        row.pin(to: sliding, insets: rowInsets)
         NSLayoutConstraint.activate([count.heightAnchor.constraint(equalToConstant: 24), count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34)])
         // With the count it belongs to: both move with the card.
         sliding.insertSubview(countPill, at: 0)
@@ -1127,6 +1151,42 @@ final class SubscriptionHeaderView: SwipeRow {
     }
 
     private weak var headRow: UIStackView?
+
+    #if LAB
+    /// PTLab 2.90 («strip»): the second line, the coloured edge, the traffic bar and its line.
+    let summary = UILabel(font: Theme.font(13), color: .secondaryLabel)
+    private let edge = UIView()
+    private let track = UIView()
+    private let fill = UIView()
+    private let meterLine = UILabel(font: Theme.font(12), color: .secondaryLabel)
+    private var share: CGFloat?
+
+    func showSummary(_ text: String, tint: UIColor, share: CGFloat?, line: String?) {
+        if summary.text != text { summary.text = text }
+        edge.backgroundColor = tint
+        fill.backgroundColor = tint
+        self.share = share
+        track.isHidden = share == nil
+        if meterLine.text != line { meterLine.text = line }
+        meterLine.isHidden = line == nil
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard Trial.servers == .strip else { return }
+        let height = ServerListView.headerHeight
+        edge.frame = CGRect(x: 9, y: 16, width: 4, height: height - 32)
+        let width = sliding.bounds.width
+        if share != nil {
+            track.frame = CGRect(x: 22, y: height - 26, width: max(0, width * 0.42), height: 4)
+            fill.frame = CGRect(x: 0, y: 0, width: track.bounds.width * max(0.02, min(1, share ?? 0)), height: 4)
+            meterLine.frame = CGRect(x: track.frame.maxX + 10, y: height - 32, width: max(0, width - track.frame.maxX - 30), height: 16)
+        } else {
+            meterLine.frame = CGRect(x: 22, y: height - 32, width: max(0, width - 42), height: 16)
+        }
+    }
+    #endif
 
     /// 3.5.21 (the owner: the name shrank at the end of the way into a selection):
     /// while selecting the chevron gives its room to the circle — a tap selects
@@ -1581,7 +1641,12 @@ final class ServerListView: UIScrollView {
     }
 
     static let margin: CGFloat = 16
+    #if LAB
+    /// PTLab 2.90: «strip» heads are taller — a second line and the traffic bar.
+    static var headerHeight: CGFloat { Trial.servers == .strip ? 84 : 66 }
+    #else
     static let headerHeight: CGFloat = 66
+    #endif
     static let rowPitch: CGFloat = 69
     static let rowHeight: CGFloat = 63
     static let rowInset: CGFloat = 8

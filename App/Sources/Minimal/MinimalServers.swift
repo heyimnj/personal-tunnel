@@ -180,8 +180,30 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         #endif
     }
 
-    static func wrapped() -> UIViewController {
+    #if LAB
+    /// PTLab 2.90 («pages»): the subscription this page shows alone, opened from the overview.
+    private var only: Int64?
+    private var overview: TrialServerOverview?
+
+    convenience init(only: Int64) {
+        self.init(nibName: nil, bundle: nil)
+        self.only = only
+    }
+
+    private var pageTitle: String {
+        if let only, let subscription = App.shared.library.subscription(only) { return subscription.name }
+        return L("Серверы")
+    }
+    #else
+    private var pageTitle: String { L("Серверы") }
+    #endif
+
+    static func wrapped(only: Int64? = nil) -> UIViewController {
+        #if LAB
+        let controller = only.map { MinimalServersViewController(only: $0) } ?? MinimalServersViewController()
+        #else
         let controller = MinimalServersViewController()
+        #endif
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -202,6 +224,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         buildHeader()
         buildSearch()
         buildEdgeClose()
+        #if LAB
+        if only == nil, Trial.servers == .pages { buildOverview() }
+        #endif
         App.shared.store.library.observe(self) { [weak self] _ in
             self?.reload()
             self?.showBar()
@@ -276,7 +301,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// order, «+», update and «…» in a bar at the bottom of the sheet.
     private func buildHeaderB() {
         let bar = addBar()
-        let title = UILabel(L("Серверы"), font: Theme.font(22, .bold))
+        let title = UILabel(pageTitle, font: Theme.font(22, .bold))
         title.textAlignment = .center
         title.accessibilityTraits = .header
         subtitle.textAlignment = .center
@@ -446,7 +471,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         grabber.accessibilityTraits = .button
         grabber.isUserInteractionEnabled = true
         grabber.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(closeTapped)))
-        let title = UILabel(L("Серверы"), font: Theme.font(28, .bold))
+        let title = UILabel(pageTitle, font: Theme.font(28, .bold))
+        title.lineBreakMode = .byTruncatingTail
         title.accessibilityTraits = .header
         subtitle.lineBreakMode = .byTruncatingTail
 
@@ -1168,6 +1194,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             header.pin.isHidden = !Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
+            #if LAB
+            if Trial.servers == .strip {
+                var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
+                if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
+                let line = [Self.trafficText(subscription.info), Self.expiryText(subscription.info)].compactMap { $0 }.joined(separator: " · ")
+                header.showSummary(text, tint: Trial.tint(id), share: Self.trafficShare(subscription.info), line: line.isEmpty ? nil : line)
+            }
+            #endif
         }
         list.configureRow = { [weak self] row, id, tag in
             guard let subscription = App.shared.library.subscription(id), let node = subscription.node(tag) else { return }
@@ -1190,6 +1224,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         list.onFilter = { [weak self] id, tag in self?.pickFilter(id, tag) }
         list.onToggle = { [weak self] id in
             guard let self else { return }
+            #if LAB
+            if self.only != nil, !self.selecting { return }
+            #endif
             if self.selecting { self.toggleSelected(subscription: id) } else { self.toggle(id) }
         }
         list.onSelect = { [weak self] id, tag in
@@ -1307,10 +1344,68 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return nodes
     }
 
+    #if LAB
+    /// The quickest answered server of a subscription.
+    static func bestPing(_ subscription: Subscription) -> Int? {
+        var best: Int?
+        for node in subscription.nodes {
+            if case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result, value > 0 {
+                best = min(best ?? value, value)
+            }
+        }
+        return best
+    }
+
+    /// «pages»: the current server, then the subscriptions as segments of one capsule.
+    private func buildOverview() {
+        let overview = TrialServerOverview()
+        overview.frame = view.bounds
+        overview.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        overview.contentInset.top = barHeight + 6
+        overview.verticalScrollIndicatorInsets.top = barHeight + 6
+        overview.onOpen = { [weak self] id in
+            guard let self, self.presentedViewController == nil else { return }
+            Haptics.item()
+            self.present(MinimalServersViewController.wrapped(only: id), animated: true)
+        }
+        overview.onCurrent = { [weak self] in
+            guard let self, let subscription = App.shared.library.activeSubscription, self.presentedViewController == nil else { return }
+            Haptics.item()
+            self.present(MinimalServersViewController.wrapped(only: subscription.id), animated: true)
+        }
+        // Under the bar: the list (and its search) stays behind, unused.
+        view.insertSubview(overview, aboveSubview: list)
+        list.isHidden = true
+        self.overview = overview
+        updateOverview()
+    }
+
+    private func updateOverview() {
+        guard let overview else { return }
+        let library = App.shared.library
+        var current: TrialServerOverview.Current?
+        if let subscription = library.activeSubscription, let tag = library.selectedNodeID(in: subscription), let node = subscription.node(tag) {
+            let model = model(node, subscription)
+            var ping: Int?
+            if case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result { ping = value }
+            current = .init(flag: model.flag, name: model.name, ping: ping)
+        }
+        let items = ordered.map { subscription -> TrialServerOverview.Item in
+            var line = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
+            if let traffic = Self.trafficText(subscription.info) { line += " · " + traffic }
+            return .init(id: subscription.id, name: subscription.name, line: line, ping: Self.bestPing(subscription), tint: Trial.tint(subscription.id))
+        }
+        overview.show(current: current, items: items)
+    }
+    #endif
+
     private func reload() {
         rowModels = [:]
         let library = App.shared.library
         ordered = Prefs.arrangement.sorted(library.subscriptions.filter { !$0.nodes.isEmpty }, key: { Arrangement.subscription($0.id) }, name: { $0.name })
+        #if LAB
+        if let only { ordered = ordered.filter { $0.id == only }; expanded.insert(only) }
+        #endif
         let filters = Prefs.serverFilters
         let needle = query.lowercased()
         var found = Set<Int64>()
@@ -1334,6 +1429,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             #if LAB
             // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
             if Trial.ring { section.share = Self.trafficShare(subscription.info) }
+            // 2.90 («strip»): the traffic is in the head already.
+            if Trial.servers == .strip { section.traffic = nil; section.expiry = nil }
             #endif
             return section
         }
@@ -1341,6 +1438,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // Subscriptions found by their servers open to show them; the user's own
         // open/closed choice is kept for when the search is cleared.
         list.set(sections, open: needle.isEmpty ? expanded : expanded.union(found))
+        #if LAB
+        updateOverview()
+        #endif
     }
 
     /// «65 GB из 500 GB»; without a limit «65 GB из ∞». Nothing when the provider
@@ -1412,6 +1512,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             return
         }
         list.reconfigureRows { id, tag in keys.contains(LatencyService.key(id, tag)) }
+        #if LAB
+        list.reconfigureHeaders()
+        updateOverview()
+        #endif
     }
 
     private func collapse(_ ids: [Int64]) {
@@ -1798,3 +1902,118 @@ final class PingDial: UIControl {
         didSet { alpha = isHighlighted ? 0.5 : 1 }
     }
 }
+
+#if LAB
+/// PTLab 2.90 («pages», the owner's mock-up 2): the current server on top; the subscriptions
+/// as segments of one capsule — outer corners round, 3 pt between them, nearly square inside.
+final class TrialServerOverview: UIScrollView {
+    struct Current { let flag: String?; let name: String; let ping: Int? }
+    struct Item: Equatable {
+        let id: Int64
+        let name: String
+        let line: String
+        let ping: Int?
+        let tint: UIColor
+    }
+
+    var onOpen: ((Int64) -> Void)?
+    var onCurrent: (() -> Void)?
+    private let stack = UIStackView(.vertical, spacing: 3, alignment: .fill, [])
+    private var shown: (String?, [Item])?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        alwaysBounceVertical = true
+        backgroundColor = .clear
+        addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor, constant: ServerListView.margin),
+            stack.trailingAnchor.constraint(equalTo: frameLayoutGuide.trailingAnchor, constant: -ServerListView.margin),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func pingText(_ ping: Int?) -> String { ping.map { "\($0) ms" } ?? "—" }
+    private static func pingColor(_ ping: Int?) -> UIColor {
+        guard let ping else { return .tertiaryLabel }
+        return ping < 150 ? .systemGreen : ping < 400 ? .systemOrange : .systemRed
+    }
+
+    func show(current: Current?, items: [Item]) {
+        let key = current.map { "\($0.name)|\($0.ping ?? -1)" }
+        if let shown, shown.0 == key, shown.1 == items { return }
+        shown = (key, items)
+        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        if let current {
+            let flag = UILabel(current.flag ?? "🌐", font: .systemFont(ofSize: 24))
+            let small = UILabel(L("Сейчас"), font: Theme.font(13), color: .secondaryLabel)
+            let name = UILabel(current.name, font: Theme.font(17, .semibold))
+            name.lineBreakMode = .byTruncatingTail
+            let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [small, name])
+            names.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let ping = UILabel(Self.pingText(current.ping), font: Theme.font(15, .semibold), color: Self.pingColor(current.ping))
+            ping.setContentHuggingPriority(.required, for: .horizontal)
+            let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [flag, names, ping])
+            let card = Self.control(line, height: 68, color: Theme.accent.withAlphaComponent(0.1), insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 18)) { [weak self] in self?.onCurrent?() }
+            card.layer.cornerRadius = 24
+            stack.addArrangedSubview(card)
+            stack.setCustomSpacing(14, after: card)
+        }
+        for (index, item) in items.enumerated() {
+            let sign = UILabel(String(item.name.trimmingCharacters(in: .whitespaces).prefix(1)).uppercased(), font: Theme.font(16, .semibold), color: .white)
+            sign.textAlignment = .center
+            sign.backgroundColor = item.tint
+            sign.layer.cornerRadius = 18
+            sign.clipsToBounds = true
+            sign.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([sign.widthAnchor.constraint(equalToConstant: 36), sign.heightAnchor.constraint(equalToConstant: 36)])
+            let name = UILabel(item.name, font: Theme.font(17, .semibold))
+            name.lineBreakMode = .byTruncatingTail
+            let detail = UILabel(item.line, font: Theme.font(13), color: .secondaryLabel)
+            detail.lineBreakMode = .byTruncatingTail
+            let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [name, detail])
+            names.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            let ping = UILabel(Self.pingText(item.ping), font: Theme.font(15, .semibold), color: Self.pingColor(item.ping))
+            ping.setContentHuggingPriority(.required, for: .horizontal)
+            ping.setContentCompressionResistancePriority(.required, for: .horizontal)
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+            chevron.tintColor = .tertiaryLabel
+            chevron.setContentHuggingPriority(.required, for: .horizontal)
+            let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, names, ping, chevron])
+            let id = item.id
+            let segment = Self.control(line, height: 66, color: SurfaceView.card, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 16)) { [weak self] in self?.onOpen?(id) }
+            let first = index == 0, last = index == items.count - 1
+            segment.layer.cornerRadius = 22
+            var corners: CACornerMask = []
+            if first { corners.formUnion([.layerMinXMinYCorner, .layerMaxXMinYCorner]) }
+            if last { corners.formUnion([.layerMinXMaxYCorner, .layerMaxXMaxYCorner]) }
+            // Round outside, square inside: the segments read as one capsule.
+            segment.layer.maskedCorners = corners
+            if corners.isEmpty { segment.layer.cornerRadius = 0 }
+            segment.accessibilityLabel = item.name + ", " + item.line
+            stack.addArrangedSubview(segment)
+        }
+    }
+
+    private static func control(_ content: UIView, height: CGFloat, color: UIColor, insets: UIEdgeInsets, action: @escaping () -> Void) -> UIView {
+        let control = TapControl()
+        control.pressScale = 0.98
+        control.backgroundColor = color
+        control.layer.cornerCurve = .continuous
+        control.clipsToBounds = true
+        control.onTap = action
+        content.isUserInteractionEnabled = false
+        control.addSubview(content)
+        content.pin(to: control, insets: insets)
+        control.heightAnchor.constraint(equalToConstant: height).isActive = true
+        control.isAccessibilityElement = true
+        control.accessibilityTraits = .button
+        return control
+    }
+}
+#endif
