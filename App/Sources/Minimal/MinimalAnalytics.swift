@@ -2418,15 +2418,19 @@ final class ConnectionsViewController: UITableViewController {
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         tableView.allowsSelection = false
-        tableView.rowHeight = 64
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 64
         tableView.register(ConnectionCell.self, forCellReuseIdentifier: "connection")
         empty.textAlignment = .center
         tableView.backgroundView = empty
-        header.filters.isHidden = only != nil
-        header.filters.onPick = { [weak self] tag in
+        header.pills = only == nil
+        header.onPick = { [weak self] index in
             guard let self else { return }
-            let picked: Bool? = tag == "UDP" ? true : tag == "TCP" ? false : nil
-            self.filter = picked == self.filter ? nil : picked
+            let picked: Bool? = index == 2 ? true : index == 1 ? false : nil
+            guard picked != self.filter else { return }
+            Haptics.selection()
+            self.filter = picked
+            self.header.selected = index
             self.show(self.latest)
         }
         show(App.shared.core.connections.value)
@@ -2447,7 +2451,6 @@ final class ConnectionsViewController: UITableViewController {
     private func show(_ connections: CoreConnections) {
         latest = connections
         guard isViewLoaded else { return }
-        if only == nil { header.filters.show(tags: ["TCP", "UDP"], selected: filter.map { [$0 ? "UDP" : "TCP"] } ?? []) }
         let tcp = connections.open.filter { !$0.udp }.count
         let udp = connections.open.count - tcp
         header.show(tcp: tcp, udp: udp, only: filter)
@@ -2486,7 +2489,7 @@ final class ConnectionsViewController: UITableViewController {
 /// small tag and the server; on the right what came down, and under it what went up.
 private final class ConnectionCell: UITableViewCell {
     private let dot = UIView()
-    private let destination = UILabel(font: Theme.font(.body, .medium))
+    private let destination = UILabel(font: Theme.font(.callout))
     private let kind = UILabel(font: Theme.font(10.5, .semibold))
     private let outbound = UILabel(font: Theme.font(.footnote), color: .secondaryLabel)
     private let down = UILabel(font: Theme.digits(15, .medium))
@@ -2494,12 +2497,12 @@ private final class ConnectionCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        dot.layer.cornerRadius = 5
+        dot.layer.cornerRadius = 4
         dot.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 10), dot.heightAnchor.constraint(equalToConstant: 10)])
+        NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 8), dot.heightAnchor.constraint(equalToConstant: 8)])
         destination.lineBreakMode = .byTruncatingMiddle
         kind.textAlignment = .center
-        kind.layer.cornerRadius = 5
+        kind.layer.cornerRadius = 4
         kind.layer.cornerCurve = .continuous
         kind.clipsToBounds = true
         kind.translatesAutoresizingMaskIntoConstraints = false
@@ -2512,11 +2515,11 @@ private final class ConnectionCell: UITableViewCell {
             label.setContentHuggingPriority(.required, for: .horizontal)
         }
         let route = UIStackView(.horizontal, spacing: 6, alignment: .center, [kind, outbound])
-        let texts = UIStackView(.vertical, spacing: 2, alignment: .fill, [destination, route])
+        let texts = UIStackView(.vertical, spacing: 4, alignment: .fill, [destination, route])
         let numbers = UIStackView(.vertical, spacing: 3, alignment: .trailing, [down, up])
         let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [dot, texts, numbers])
         contentView.addSubview(line)
-        line.pin(to: contentView, insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16))
+        line.pin(to: contentView, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 16))
     }
 
     @available(*, unavailable)
@@ -2537,35 +2540,69 @@ private final class ConnectionCell: UITableViewCell {
     }
 }
 
-/// Over the connections (PTLab 3.7, as «Куда идёт трафик»): how many are open, a bar of
-/// TCP and UDP, and the same filter chips «Все · TCP · UDP».
+/// Over the connections: how many are open, a bar of TCP and UDP, and the pills «Все · TCP · UDP»
+/// with their numbers (PTLab 3.6). PTLab 3.7: a pill shows its list at once, no pages.
 private final class ConnectionsHeader: UIView {
+    var onPick: ((Int) -> Void)?
+    var pills = true { didSet { row.isHidden = !pills } }
+    var selected = 0 { didSet { if selected != oldValue { paint() } } }
     private let count = UILabel(font: Theme.digits(30, .semibold))
     private let caption = UILabel(L("открыто сейчас"), font: Theme.font(.subheadline), color: .secondaryLabel)
     private let bar = SharesBar()
-    let filters = FilterBar()
+    private let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [])
+    private var buttons: [UIButton] = []
+    private var numbers = [0, 0, 0]
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         bar.heightAnchor.constraint(equalToConstant: 12).isActive = true
-        filters.contentInset = .zero
-        filters.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        for index in 0 ..< 3 {
+            let button = UIButton(type: .system)
+            button.addAction(UIAction { [weak self] _ in self?.onPick?(index) }, for: .touchUpInside)
+            buttons.append(button)
+            row.addArrangedSubview(button)
+        }
+        row.addArrangedSubview(UIView())
         let line = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [count, caption, UIView()])
-        let stack = UIStackView(.vertical, spacing: 12, alignment: .fill, [line, bar, filters])
+        let stack = UIStackView(.vertical, spacing: 12, alignment: .fill, [line, bar, row])
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 8, left: 20, bottom: 14, right: 20))
+        paint()
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    /// `only`: one kind shown — the count is that kind's, the bar too.
+    /// `only`: one kind shown — the count and the bar are that kind's.
     func show(tcp: Int, udp: Int, only: Bool?) {
         count.showText(String(only.map { $0 ? udp : tcp } ?? tcp + udp))
         var parts: [(Double, UIColor)] = []
         if only != true, tcp > 0 { parts.append((Double(tcp), .systemBlue)) }
         if only != false, udp > 0 { parts.append((Double(udp), .systemOrange)) }
         bar.parts = parts
+        let next = [tcp + udp, tcp, udp]
+        guard next != numbers else { return }
+        numbers = next
+        paint()
+    }
+
+    private func paint() {
+        let titles = [L("Все"), "TCP", "UDP"]
+        for (index, button) in buttons.enumerated() {
+            let on = index == selected
+            var configuration = UIButton.Configuration.filled()
+            configuration.cornerStyle = .capsule
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 14)
+            configuration.baseBackgroundColor = on ? Theme.accent : UIColor.label.withAlphaComponent(0.06)
+            configuration.baseForegroundColor = on ? Theme.onAccent : .label
+            let title = NSMutableAttributedString(string: titles[index], attributes: [.font: Theme.font(14, .semibold)])
+            title.append(NSAttributedString(string: "  " + String(numbers[index]), attributes: [
+                .font: Theme.digits(12.5, .medium),
+                .foregroundColor: (on ? Theme.onAccent : UIColor.label).withAlphaComponent(0.55),
+            ]))
+            configuration.attributedTitle = AttributedString(title)
+            button.configuration = configuration
+        }
     }
 }
 
