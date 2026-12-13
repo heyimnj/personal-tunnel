@@ -285,10 +285,13 @@ final class TrialTopBar: UIView {
         // unless that barely shows there.
         let behind = behindColor ?? Theme.background.resolvedColor(with: traitCollection)
         let ink = Theme.isLight(behind) ? UIColor(white: 0.08, alpha: 1) : UIColor.white
-        var on = Theme.accentInk.resolvedColor(with: traitCollection)
-        if Theme.contrast(on, behind) < 2 { on = ink }
+        // PTLab 2.97 (the owner: the bar's colour is to be chosen in the settings): with
+        // «Акцентная верхняя панель» the chosen word and its line are the accent; without it,
+        // black or white by the background.
+        let accent = Theme.accent.resolvedColor(with: traitCollection)
+        let on = Prefs.accentTopBar ? accent : ink
         let off = ink.withAlphaComponent(0.5)
-        if look != .pill, marker.backgroundColor != ink { marker.backgroundColor = ink }
+        if look != .pill, marker.backgroundColor != on { marker.backgroundColor = on }
         for (index, button) in buttons.enumerated() {
             let near = max(0, 1 - abs(progress - CGFloat(index)))
             let eased = near * near * (3 - 2 * near)
@@ -750,9 +753,29 @@ final class TrialGroup: UIView {
         return total
     }
 
+    /// PTLab 2.97 (the owner: the capsules «cut the eye» — too sharp a colour on light, too
+    /// dark on dark): a soft veil of the page under them instead of a solid grey — white
+    /// over Home's colours, a whisper of grey or white on a plain page — and a hairline edge
+    /// so a capsule still shows where the colours run to white.
+    static let fill = UIColor { traits in
+        let dark = traits.userInterfaceStyle == .dark
+        if Wallpaper.active(traits) { return dark ? UIColor(white: 1, alpha: 0.1) : UIColor(white: 1, alpha: 0.55) }
+        return dark ? UIColor(white: 1, alpha: 0.075) : UIColor(white: 0, alpha: 0.035)
+    }
+    static let edge = UIColor { traits in
+        UIColor(white: traits.userInterfaceStyle == .dark ? 1 : 0, alpha: traits.userInterfaceStyle == .dark ? 0.07 : 0.05)
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        layer.borderColor = Self.edge.resolvedColor(with: traitCollection).cgColor
+    }
+
     init(_ items: [TrialSettings.Item], style: Style, title: String) {
         super.init(frame: .zero)
-        backgroundColor = FormViewController.cellColor
+        backgroundColor = Self.fill
+        layer.borderWidth = 1 / UIScreen.main.scale
+        layer.borderColor = Self.edge.resolvedColor(with: traitCollection).cgColor
         layer.cornerRadius = min(30, Self.height(items, style: style) / 2)
         layer.cornerCurve = .continuous
         clipsToBounds = true

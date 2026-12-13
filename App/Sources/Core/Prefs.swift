@@ -60,6 +60,13 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.hideTabLabels"); appearanceChanged.fire() }
     }
 
+    /// PTLab 2.97 (the owner): the top bar's chosen word and its line in the accent;
+    /// off — black or white by the background under the bar.
+    static var accentTopBar: Bool {
+        get { bool("personal.accentTopBar", false) }
+        set { defaults.set(newValue, forKey: "personal.accentTopBar"); appearanceChanged.fire() }
+    }
+
     static var accentDots: Bool {
         get { bool("personal.accentDots", true) }
         set { defaults.set(newValue, forKey: "personal.accentDots"); appearanceChanged.fire() }

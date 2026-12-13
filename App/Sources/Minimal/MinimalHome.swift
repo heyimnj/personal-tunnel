@@ -473,7 +473,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         for (index, dot) in dots.enumerated() {
             // PTLab 2.79 (the owner: with the accent of the background's colour one dot was
             // gone): both dots from a colour that reads on the background; the other paler.
-            let ink = Prefs.accentDots ? Theme.accentInk : Theme.text
+            // PTLab 2.97 (the owner: the dots are to be the app's accent, not black and white).
+            let ink = Prefs.accentDots ? Theme.accent : Theme.text
             dot.backgroundColor = index == page ? ink : ink.withAlphaComponent(0.35)
         }
     }
