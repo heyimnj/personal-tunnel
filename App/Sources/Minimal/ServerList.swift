@@ -2421,7 +2421,12 @@ final class ServerListView: UIScrollView {
             let progress = max(0, springs[section.id]?.value ?? 0)
             let head = section.head
             let height = head + revealed(section)
-            let frame = CGRect(x: Self.margin, y: y, width: width, height: height)
+            // PTLab 3.9 (the owner's video: closing one subscription, the top end of the next
+            // one's edge flickered): moving by fractions of a pixel through the close and its
+            // landing, the thin edge and the card's clipped corner were smoothed differently
+            // on each frame. The cards now stand on whole pixels.
+            let pixel = window?.screen.scale ?? UIScreen.main.scale
+            let frame = CGRect(x: Self.margin, y: (y * pixel).rounded() / pixel, width: width, height: height)
             if surface.frame != frame { surface.frame = frame }
             let headerFrame = CGRect(x: 0, y: 0, width: width, height: head)
             if surface.header.frame != headerFrame { surface.header.frame = headerFrame }

@@ -45,7 +45,10 @@ final class MinimalSettingsViewController: FormViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if Self.trial, navigationController?.topViewController !== self {
+        // PTLab 3.9: going in, our move (`BackSwipe`) shows the bar with its picture riding on
+        // the page coming in; iOS's own showing slid the title and back button in after it.
+        let ours = animated && BackSwipe.enabled && !UIAccessibility.isReduceMotionEnabled
+        if Self.trial, navigationController?.topViewController !== self, !ours {
             navigationController?.setNavigationBarHidden(false, animated: animated)
         }
     }

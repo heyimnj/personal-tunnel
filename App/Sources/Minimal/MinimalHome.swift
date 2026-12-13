@@ -469,8 +469,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     private var backSwipe: BackSwipe?
 
     func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
-                              from _: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        backSwipe?.animator(for: operation, to: to)
+                              from: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        backSwipe?.animator(for: operation, from: from, to: to)
     }
 
     func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
@@ -634,7 +634,10 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         // iOS's own apps never do): the bar is not hidden as a move back begins — iOS
         // takes the arrow away itself, as in Settings — only once analytics is shown
         // (`didShow`). Going in, it shows at once.
-        if !isRoot { navigationController.setNavigationBarHidden(false, animated: animated) }
+        // PTLab 3.9: going in from analytics, our move shows the bar (its picture rides on the page).
+        let ours = animated && backSwipe?.pushesBar(from: analytics) == true && navigationController.viewControllers.count == 2
+            && navigationController.isNavigationBarHidden
+        if !isRoot, !ours { navigationController.setNavigationBarHidden(false, animated: animated) }
         // 3.8.1 (the owner: analytics came in dimmed for its first second, and brightened
         // with a jump): the bar now fades with the move back, still there (not hidden
         // in the middle of it — that left the arrow behind), and goes when it ends.

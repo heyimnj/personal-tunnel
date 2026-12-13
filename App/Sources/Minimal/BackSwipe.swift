@@ -52,20 +52,37 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
 
     /// For a delegate of its own to hand on (`navigationController(_:animationControllerFor:…)`):
     /// ours for a way back to the first page, iOS's for any other.
-    func animator(for operation: UINavigationController.Operation, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+    func animator(for operation: UINavigationController.Operation, from: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        // PTLab 3.9 (the owner's video: going into a page, its title and back button slid in
+        // after it, as iOS moves them on their own): ours also going in from the first page,
+        // the bar's picture riding on the page coming in.
+        if operation == .push { return pushesBar(from: from) ? self : nil }
         // Ours for our swipe (any depth) and for a way back to the first page; a tap on
         // «back» deeper keeps iOS's move.
-        operation == .pop && (interaction != nil || to === navigation?.viewControllers.first) ? self : nil
+        return operation == .pop && (interaction != nil || to === navigation?.viewControllers.first) ? self : nil
+    }
+
+    /// Going in from the first page (no bar) to one with a bar, animated: the bar is shown
+    /// by our move, not by the page (`MinimalHome`, `MinimalSettingsViewController`).
+    func pushesBar(from: UIViewController) -> Bool {
+        guard rootHasNoBar, !UIAccessibility.isReduceMotionEnabled, let navigation else { return false }
+        return from === navigation.viewControllers.first
     }
 
     // MARK: UINavigationControllerDelegate (when it is the delegate)
 
     func navigationController(_: UINavigationController, animationControllerFor operation: UINavigationController.Operation,
-                              from _: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        animator(for: operation, to: to)
+                              from: UIViewController, to: UIViewController) -> UIViewControllerAnimatedTransitioning? {
+        animator(for: operation, from: from, to: to)
     }
 
-    func navigationController(_: UINavigationController, didShow _: UIViewController, animated _: Bool) { refresh() }
+    func navigationController(_ navigation: UINavigationController, didShow shown: UIViewController, animated _: Bool) {
+        refresh()
+        // A page past the first always has its bar (if our move did not show it).
+        if shown !== navigation.viewControllers.first, navigation.isNavigationBarHidden {
+            UIView.performWithoutAnimation { navigation.setNavigationBarHidden(false, animated: false) }
+        }
+    }
 
     func navigationController(_: UINavigationController, interactionControllerFor _: UIViewControllerAnimatedTransitioning) -> UIViewControllerInteractiveTransitioning? {
         interaction
@@ -185,6 +202,11 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         }
         let container = context.containerView
         let width = container.bounds.width
+        if let navigation, let fromController = context.viewController(forKey: .from),
+           let toAt = navigation.viewControllers.firstIndex(of: toController),
+           let fromAt = navigation.viewControllers.firstIndex(of: fromController), toAt > fromAt {
+            return pushAnimator(animator, context, navigation: navigation, from: from, to: to, toController: toController, width: width)
+        }
         to.frame = context.finalFrame(for: toController)
         container.insertSubview(to, belowSubview: from)
         to.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
@@ -240,6 +262,71 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             to.transform = .identity
             from.layer.shadowOpacity = 0
             from.layer.shadowPath = nil
+            if !done { to.removeFromSuperview() }
+            self?.running = nil
+            context.completeTransition(done)
+        }
+        running = animator
+        return animator
+    }
+
+    /// PTLab 3.9: in from the first page. The bar is shown at once (no iOS move of its
+    /// items), pictured, and taken away again for the move; its picture rides on the page
+    /// coming in from the right (the page keeps its place under it by its safe area), and
+    /// the real bar is back as the page lands.
+    private func pushAnimator(_ animator: UIViewPropertyAnimator, _ context: UIViewControllerContextTransitioning, navigation: UINavigationController,
+                              from: UIView, to: UIView, toController: UIViewController, width: CGFloat) -> UIViewPropertyAnimator {
+        let container = context.containerView
+        var picture: UIView?
+        var kept: CGFloat?
+        if navigation.isNavigationBarHidden {
+            let bar = navigation.navigationBar
+            UIView.performWithoutAnimation {
+                navigation.setNavigationBarHidden(false, animated: false)
+                navigation.view.layoutIfNeeded()
+                bar.layoutIfNeeded()
+            }
+            let barFrame = bar.frame
+            let height = barFrame.height
+            picture = bar.snapshotView(afterScreenUpdates: true)
+            let before = toController.additionalSafeAreaInsets.top
+            kept = before
+            UIView.performWithoutAnimation {
+                navigation.setNavigationBarHidden(true, animated: false)
+                toController.additionalSafeAreaInsets.top = before + height
+            }
+            to.frame = context.finalFrame(for: toController)
+            if let picture {
+                picture.frame = navigation.view.convert(barFrame, to: to)
+                picture.isUserInteractionEnabled = false
+                to.addSubview(picture)
+            }
+        } else {
+            to.frame = context.finalFrame(for: toController)
+        }
+        container.addSubview(to)
+        UIView.performWithoutAnimation { to.layoutIfNeeded() }
+        to.transform = CGAffineTransform(translationX: width, y: 0)
+        to.layer.shadowColor = UIColor.black.cgColor
+        to.layer.shadowOpacity = 0.14
+        to.layer.shadowRadius = 14
+        to.layer.shadowOffset = CGSize(width: -3, height: 0)
+        to.layer.shadowPath = UIBezierPath(rect: to.bounds).cgPath
+        animator.addAnimations {
+            to.transform = .identity
+            from.transform = CGAffineTransform(translationX: -width * 0.3, y: 0)
+        }
+        animator.addCompletion { [weak self, weak navigation] position in
+            let done = position == .end && !context.transitionWasCancelled
+            UIView.performWithoutAnimation {
+                picture?.removeFromSuperview()
+                if let kept { toController.additionalSafeAreaInsets.top = kept }
+                if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
+            }
+            from.transform = .identity
+            to.transform = .identity
+            to.layer.shadowOpacity = 0
+            to.layer.shadowPath = nil
             if !done { to.removeFromSuperview() }
             self?.running = nil
             context.completeTransition(done)
