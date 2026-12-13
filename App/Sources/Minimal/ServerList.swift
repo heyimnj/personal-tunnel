@@ -130,8 +130,11 @@ struct DisclosureSpring {
             return
         }
         let opening = target > 0.5
-        let response: CGFloat = opening ? 0.42 : 0.36
-        let ratio: CGFloat = opening ? 0.86 : 1
+        // PTLab 3.8 (the owner's frames: opening, the card all but changed in one frame at the
+        // start — 40 pt a frame by the third): a softer spring to open, about half the speed in
+        // its first frames, the same small bounce as it lands.
+        let response: CGFloat = opening ? 0.54 : 0.36
+        let ratio: CGFloat = opening ? 0.88 : 1
         let omega = 2 * .pi / response
         let stiffness = omega * omega
         let damping = 2 * ratio * omega
@@ -1459,6 +1462,10 @@ final class SurfaceView: UIView {
     /// The head card's own coloured edge («strip»), so the head keeps it as it parts.
     private let swipeEdge = CAShapeLayer()
     private var swipeEdgeSize: CGSize = .zero
+    /// PTLab 3.8 (the owner: the body below a swiped head is a card with the same round
+    /// corners and all): its edge starts again at its own top corner, over the band.
+    private let bodyEdge = CAShapeLayer()
+    private var bodyEdgeKey: CGRect = .zero
 
     /// 3.5.3 (the owner): what lights when an open subscription is held or
     /// swiped — the title and the provider's line, down to the filters.
@@ -1541,6 +1548,9 @@ final class SurfaceView: UIView {
         band.actions = ["opacity": NSNull(), "path": NSNull(), "frame": NSNull(), "bounds": NSNull(), "position": NSNull(), "fillColor": NSNull(), "hidden": NSNull()]
         swipeEdge.actions = band.actions
         layer.insertSublayer(band, above: plate.layer)
+        bodyEdge.actions = band.actions
+        bodyEdge.isHidden = true
+        layer.insertSublayer(bodyEdge, above: band)
         addSubview(swipeClip)
         addSubview(filters)
         addSubview(header)
@@ -1686,7 +1696,11 @@ final class SurfaceView: UIView {
         header.showCard(0, clipped: open && pull > 0.5)
         info.slide = open ? -pull : 0
         if shown > 0.001 {
-            let height = headLightHeight
+            // PTLab 3.8 (the owner: the swiped head was taller than its actions — it took the
+            // description): the head's card is the head alone, as tall as the actions' plate;
+            // the description goes with the body below.
+            var height = header.frame.height > 1 ? header.frame.height : ServerListView.headerHeight
+            if !info.isHidden, info.alpha > 0.01 { height = max(height, info.frame.maxY) }
             let clip = CGRect(x: 0, y: 0, width: bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
             swipeCard.frame = CGRect(x: -pull, y: 0, width: bounds.width, height: height)
@@ -1697,6 +1711,7 @@ final class SurfaceView: UIView {
             swipeClip.isHidden = true
             band.isHidden = true
             swipeEdge.isHidden = true
+            bodyEdge.isHidden = true
         }
     }
 
@@ -1724,6 +1739,18 @@ final class SurfaceView: UIView {
         band.fillColor = MinimalServersViewController.page.resolvedColor(with: traitCollection).cgColor
         band.opacity = Float(shown)
         band.isHidden = false
+        if edge {
+            let top = height + Self.bandGap
+            let key = CGRect(x: radius, y: top, width: bounds.width, height: bounds.height - top)
+            if key != bodyEdgeKey {
+                bodyEdgeKey = key
+                bodyEdge.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
+                bodyEdge.path = Self.edgePath(height: bodyEdge.frame.height, radius: radius)
+            }
+            bodyEdge.fillColor = accent?.cgColor
+            bodyEdge.opacity = Float(shown)
+        }
+        bodyEdge.isHidden = !edge
         // The head card takes the body's corners and, in «strip», its own edge.
         let corner = edge ? min(plate.layer.cornerRadius, height / 2) : 22
         if swipeCard.layer.cornerRadius != corner { swipeCard.layer.cornerRadius = corner }
@@ -2437,14 +2464,28 @@ final class ServerListView: UIScrollView {
             // 3.5.3 (the owner's video): while the card folds, the filters reach its
             // bottom and the last, half-shown tag stuck out past its round corner;
             // there the bar takes the card's bottom corners.
+            // PTLab 3.8 (the owner's frames: opening, the rightmost tag stood past the card's
+            // round corner): the bar's own rounded bottom matched the card's only when their
+            // bottoms met. Now, while the bar is within the card's lower corners, it is masked
+            // by the card's own outline (circular corners, as the card's), wherever it stands.
             if hasFilters {
-                let atBottom = surface.filters.frame.maxY >= surface.bounds.height - 0.5
-                let corner = atBottom ? surface.layer.cornerRadius : 0
-                if surface.filters.layer.cornerRadius != corner {
-                    surface.filters.layer.cornerRadius = corner
-                    surface.filters.layer.cornerCurve = .continuous
-                    surface.filters.layer.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
+                let radius = surface.shownCornerRadius
+                let inCorner = surface.filters.frame.maxY > surface.bounds.height - radius - 0.5
+                if inCorner {
+                    // The card in the mask's space (the mask covers the bar's visible area).
+                    let card = CGRect(x: -surface.filters.frame.minX, y: -surface.filters.frame.minY,
+                                      width: surface.bounds.width, height: surface.bounds.height)
+                    let mask = (surface.filters.layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    mask.frame = CGRect(origin: CGPoint(x: surface.filters.contentOffset.x, y: surface.filters.contentOffset.y), size: surface.filters.bounds.size)
+                    mask.path = CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil)
+                    CATransaction.commit()
+                    if surface.filters.layer.mask !== mask { surface.filters.layer.mask = mask }
+                } else if surface.filters.layer.mask != nil {
+                    surface.filters.layer.mask = nil
                 }
+                if surface.filters.layer.cornerRadius != 0 { surface.filters.layer.cornerRadius = 0 }
             }
             if pictures[section.id] != nil { placePicture(section.id, surface) }
             y += height + Self.gap
