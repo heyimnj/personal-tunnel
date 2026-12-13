@@ -256,6 +256,9 @@ final class HoldMenuView: UIView {
         // once when the row came back. Pictured at full strength.
         let pressed = Self.controls(in: surface).filter { $0.alpha < 1 }
         let alphas = pressed.map(\.alpha)
+        // PTLab 3.2 (the owner: in 3.1 the dark jerk came at the start instead): the picture
+        // starts as pressed and comes to full strength as the card rises.
+        let pressedAlpha = pressed.map { $0.layer.presentation()?.opacity ?? Float($0.alpha) }.min().map { CGFloat($0) } ?? 1
         for control in pressed {
             control.layer.removeAnimation(forKey: "opacity")
             control.alpha = 1
@@ -305,6 +308,10 @@ final class HoldMenuView: UIView {
             picture.frame.origin.x = -4
         }
         content.addSubview(picture)
+        if pressedAlpha < 0.99 {
+            picture.alpha = pressedAlpha
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { picture.alpha = 1 }
+        }
         var lines: [UILabel] = []
         if let detail, !detail.isEmpty {
             let font = ServerListView.noteFont

@@ -27,7 +27,19 @@ final class MinimalSettingsViewController: FormViewController {
         // The tiles' values (a rule added, the DNS changed) as they are now.
         if Self.tiles || Self.trial { rebuild() }
         // PTLab 2.80: the variants have no large title on their root page (the version is at the top).
-        if Self.trial { navigationController?.setNavigationBarHidden(true, animated: animated) }
+        // PTLab 3.2: coming back, our way back (`BackSwipe`) takes the bar away as the move
+        // begins and its picture leaves with the page; an animated hide here as well made iOS
+        // animate the bar over it. Otherwise (or if nothing took it) — hidden as it ends.
+        if Self.trial, let navigation = navigationController {
+            if animated, let coordinator = navigation.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self, weak navigation] context in
+                    guard !context.isCancelled, let self, navigation?.topViewController === self else { return }
+                    navigation?.setNavigationBarHidden(true, animated: false)
+                }
+            } else {
+                navigation.setNavigationBarHidden(true, animated: false)
+            }
+        }
         super.viewWillAppear(animated)
     }
 

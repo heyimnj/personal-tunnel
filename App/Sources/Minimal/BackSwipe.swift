@@ -194,19 +194,33 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         from.layer.shadowRadius = 14
         from.layer.shadowOffset = CGSize(width: -3, height: 0)
         from.layer.shadowPath = UIBezierPath(rect: from.bounds).cgPath
-        // PTLab 3.1 (the owner: the title and the back button stayed where they were while the
-        // page left, and went only once it had gone — in the settings, and before in the log
-        // and analytics): back to a first page without a bar, the bar is part of the page that
-        // leaves. A picture of it rides on that page, and the bar itself is out of sight meanwhile.
-        let bar = navigation?.navigationBar
+        // PTLab 3.2 (the owner: the title and the back button stayed where they were, doubled,
+        // and in 3.1 jumped about): the bar is not part of the page — it lies over the whole
+        // stack, and in a move of our own iOS only cross-fades its contents (in 3.1 the bar
+        // was made invisible, but iOS went on animating it — hence the double and the jumps).
+        // Back to a first page without a bar, the bar is now taken away at the start for good
+        // and a picture of it rides on the leaving page; the page keeps its place under where
+        // the bar was (its safe area made up by the bar's height).
         var barPicture: UIView?
-        if rootHasNoBar, let navigation, let bar, toController === navigation.viewControllers.first, !bar.isHidden,
-           let picture = bar.snapshotView(afterScreenUpdates: false) {
-            picture.frame = bar.convert(bar.bounds, to: from)
-            picture.isUserInteractionEnabled = false
-            from.addSubview(picture)
-            barPicture = picture
-            bar.alpha = 0
+        var keptInset: (UIViewController, CGFloat)?
+        if rootHasNoBar, let navigation, toController === navigation.viewControllers.first, !navigation.isNavigationBarHidden,
+           let fromController = context.viewController(forKey: .from) {
+            let bar = navigation.navigationBar
+            if let picture = bar.snapshotView(afterScreenUpdates: false) {
+                picture.frame = bar.convert(bar.bounds, to: from)
+                picture.isUserInteractionEnabled = false
+                from.addSubview(picture)
+                barPicture = picture
+            }
+            let height = bar.frame.height
+            let before = fromController.additionalSafeAreaInsets.top
+            keptInset = (fromController, before)
+            UIView.performWithoutAnimation {
+                navigation.setNavigationBarHidden(true, animated: false)
+                fromController.additionalSafeAreaInsets.top = before + height
+                from.layoutIfNeeded()
+                to.layoutIfNeeded()
+            }
         }
         animator.addAnimations {
             from.transform = CGAffineTransform(translationX: width, y: 0)
@@ -215,7 +229,13 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         animator.addCompletion { [weak self] position in
             let done = position == .end && !context.transitionWasCancelled
             barPicture?.removeFromSuperview()
-            if barPicture != nil { bar?.alpha = 1 }
+            if let kept = keptInset {
+                UIView.performWithoutAnimation {
+                    kept.0.additionalSafeAreaInsets.top = kept.1
+                    // Let go short of the way: the page stays, and so does its bar.
+                    if !done { self?.navigation?.setNavigationBarHidden(false, animated: false) }
+                }
+            }
             from.transform = .identity
             to.transform = .identity
             from.layer.shadowOpacity = 0

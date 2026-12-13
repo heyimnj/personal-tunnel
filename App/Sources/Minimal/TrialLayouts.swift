@@ -400,6 +400,17 @@ private final class TrialPager: UIScrollView {
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         if gesture === panGestureRecognizer, blocked?() == true { return false }
+        // PTLab 3.1 (the owner: swiped between Home and the settings and at once up or down,
+        // the page went only sideways until the move had ended): caught between two pages,
+        // a finger going up or down is the page's own — the pages go on to the nearer one.
+        if gesture === panGestureRecognizer, bounds.width > 0 {
+            let place = contentOffset.x / bounds.width
+            let velocity = panGestureRecognizer.velocity(in: self)
+            if abs(place - place.rounded()) > 0.002, abs(velocity.y) > abs(velocity.x) {
+                setContentOffset(CGPoint(x: place.rounded() * bounds.width, y: 0), animated: true)
+                return false
+            }
+        }
         return super.gestureRecognizerShouldBegin(gesture)
     }
 }
@@ -623,7 +634,10 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         if glideLink == nil { bar.lively = false }
         settle()
     }
-    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { settle() }
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        if glideLink == nil { bar.lively = false }
+        settle()
+    }
 
     private func settle() {
         guard pager.bounds.width > 0 else { return }
