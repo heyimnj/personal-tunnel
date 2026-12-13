@@ -1985,13 +1985,13 @@ final class ServerListView: UIScrollView {
             if !card.isNull, card.height > 1 { cards.append(card) }
             top += rowPitch
         }
+        // 2.91 (the owner: shards flew up too slowly and were still seen after the close —
+        // «a spray, not shards?»): finer grains, a short drift, gone before the card shuts.
         let area = cards.reduce(0) { $0 + $1.width * $1.height }
-        let side = max(5, ceil((area / 600).squareRoot()))
+        let side = max(3.5, ceil((area / 1100).squareRoot() * 2) / 2)
+        // `shift`: the picture's part above the edge's travel (the line in the head).
+        let travel = max(1, size.height - shift)
         for card in cards {
-            // Done as the edge reaches the card's top; the lower part of it a little sooner.
-            // `shift`: the picture's part above the edge's travel (the line in the head) goes last.
-            let travel = max(1, size.height - shift)
-            let end = min(1, max(0.04, 1 - (card.minY - shift) / travel))
             var y = card.minY
             while y < card.maxY - 0.5 {
                 let height = min(side, card.maxY - y)
@@ -2007,6 +2007,10 @@ final class ServerListView: UIScrollView {
                     layer.minificationFilter = .nearest
                     layer.frame = cell
                     clock.addSublayer(layer)
+                    // Each grain by its own line (2.91: the description and the filters, one tall
+                    // block, went by the block's top — the edge cut its lower tags first): gone
+                    // as the edge comes to the grain's bottom, and all of it before the shut.
+                    let end = min(0.9, max(0.04, 1 - (cell.maxY - shift) / travel))
                     layer.add(way(for: cell, in: card, end: end, span: rowPitch / travel), forKey: "dust")
                     x += side
                 }
@@ -2020,25 +2024,27 @@ final class ServerListView: UIScrollView {
     /// the right of a card and its lower part go first, so the card crumbles from a corner.
     private static func way(for cell: CGRect, in card: CGRect, end: CGFloat, span: CGFloat) -> CAAnimation {
         let across = (cell.midX - card.minX) / max(1, card.width)
-        let down = (cell.midY - card.minY) / max(1, card.height)
-        let window = min(end, max(0.12, span * 2.6))
-        let length = window * 0.55
-        let lead = (1 - across) * 0.3 + (1 - down) * 0.1 + CGFloat.random(in: 0 ... 0.05)
-        let start = max(0.0001, end - window + (window - length) * min(1, lead / 0.45))
+        let window = min(end, max(0.1, span * 1.6))
+        let length = window * 0.6
+        // The right of a line goes first: the spray runs from right to left along it.
+        let lead = (1 - across) * 0.75 + CGFloat.random(in: 0 ... 0.25)
+        let start = max(0.0001, end - window + (window - length) * min(1, lead))
         let home = CGPoint(x: cell.midX, y: cell.midY)
-        let away = CGPoint(x: home.x + CGFloat.random(in: -26 ... 18), y: home.y - CGFloat.random(in: 24 ... 70))
+        let away = CGPoint(x: home.x + CGFloat.random(in: -10 ... 16), y: home.y - CGFloat.random(in: 4 ... 18))
         let position = CABasicAnimation(keyPath: "position")
         position.fromValue = NSValue(cgPoint: home)
         position.toValue = NSValue(cgPoint: away)
-        let opacity = CABasicAnimation(keyPath: "opacity")
-        opacity.fromValue = 1
-        opacity.toValue = 0
+        position.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        // It thins out from the start: half gone a third of the way.
+        let opacity = CAKeyframeAnimation(keyPath: "opacity")
+        opacity.values = [1, 0.5, 0]
+        opacity.keyTimes = [0, 0.35, 1]
         let transform = CABasicAnimation(keyPath: "transform")
         transform.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        transform.toValue = NSValue(caTransform3D: CATransform3DRotate(CATransform3DMakeScale(0.3, 0.3, 1), CGFloat.random(in: -1.4 ... 1.4), 0, 0, 1))
+        let scale = CGFloat.random(in: 0.15 ... 0.45)
+        transform.toValue = NSValue(caTransform3D: CATransform3DMakeScale(scale, scale, 1))
         let group = CAAnimationGroup()
         group.animations = [position, opacity, transform]
-        group.timingFunction = CAMediaTimingFunction(name: .easeIn)
         group.beginTime = CFTimeInterval(start)
         group.duration = CFTimeInterval(max(0.02, min(length, end - start)))
         group.fillMode = .both

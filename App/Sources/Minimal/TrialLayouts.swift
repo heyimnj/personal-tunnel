@@ -25,7 +25,7 @@ enum Trial {
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
     static var bar: Bar { Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline }
-    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .icons }
+    static var settings: Settings { Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .labelled }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
@@ -335,8 +335,11 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         bar.onSelect = { [weak self] index in self?.go(to: index) }
         // 2.89 (the owner): held and moved along the bar, the finger carries the pages —
         // from any page, Home included (its own pages take every swipe below the bar).
-        let scrub = UIPanGestureRecognizer(target: self, action: #selector(scrubbed(_:)))
-        scrub.maximumNumberOfTouches = 1
+        // 2.91 (the owner): held — a tick and the bar goes to the place under the finger at
+        // once, before any move; then it follows the finger.
+        let scrub = UILongPressGestureRecognizer(target: self, action: #selector(scrubbed(_:)))
+        scrub.minimumPressDuration = 0.18
+        scrub.allowableMovement = .greatestFiniteMagnitude
         bar.addGestureRecognizer(scrub)
         view.addSubview(bar)
         Prefs.appearanceChanged.observe(self) { [weak self] in self?.view.backgroundColor = Theme.background }
@@ -363,7 +366,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         for (index, controller) in pages.enumerated() {
             controller.view.frame = CGRect(x: CGFloat(index) * width, y: 0, width: width, height: view.bounds.height)
         }
-        if !pager.isDragging, !pager.isDecelerating {
+        if !pager.isDragging, !pager.isDecelerating, glideLink == nil {
             pager.contentOffset.x = CGFloat(page) * width
         }
         view.bringSubviewToFront(bar)
@@ -386,29 +389,94 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
             return
         }
         page = index
-        pager.setContentOffset(CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0), animated: true)
+        glide(to: CGFloat(index), settling: true)
     }
 
-    @objc private func scrubbed(_ gesture: UIPanGestureRecognizer) {
+    // MARK: The bar's glide
+
+    /// 2.91 (the owner: the line went «too sharp and quick»): the pages follow a soft,
+    /// critically damped spring towards where the finger or the tap points.
+    private var glideLink: CADisplayLink?
+    private var glideValue: CGFloat = 0
+    private var glideVelocity: CGFloat = 0
+    private var glideTarget: CGFloat = 0
+    private var glideSettling = false
+    private var heldWord = 0
+    private var lastHold: (x: CGFloat, time: CFTimeInterval)?
+    private var holdSpeed: CGFloat = 0
+
+    private func glide(to target: CGFloat, settling: Bool) {
         let width = pager.bounds.width
         guard width > 0 else { return }
-        let fraction = bar.progress(at: gesture.location(in: bar).x)
+        glideTarget = max(0, min(CGFloat(pages.count - 1), target))
+        glideSettling = settling
+        if glideLink == nil {
+            glideValue = pager.contentOffset.x / width
+            glideVelocity = 0
+            let link = CADisplayLink(target: self, selector: #selector(glideStep(_:)))
+            link.add(to: .main, forMode: .common)
+            glideLink = link
+        }
+    }
+
+    private func stopGlide() {
+        glideLink?.invalidate()
+        glideLink = nil
+    }
+
+    @objc private func glideStep(_ link: CADisplayLink) {
+        let width = pager.bounds.width
+        guard width > 0 else { stopGlide(); return }
+        let dt = CGFloat(min(1 / 30, max(1 / 240, link.targetTimestamp - link.timestamp)))
+        // A response of 0.42 s, critically damped: no overshoot, a soft arrival.
+        let omega = 2 * CGFloat.pi / 0.42
+        let accel = omega * omega * (glideTarget - glideValue) - 2 * omega * glideVelocity
+        glideVelocity += accel * dt
+        glideValue += glideVelocity * dt
+        if glideSettling, abs(glideTarget - glideValue) < 0.0015, abs(glideVelocity) < 0.02 {
+            glideValue = glideTarget
+            pager.contentOffset.x = glideValue * width
+            stopGlide()
+            settle()
+            return
+        }
+        pager.contentOffset.x = max(0, min(CGFloat(pages.count - 1), glideValue)) * width
+    }
+
+    @objc private func scrubbed(_ gesture: UILongPressGestureRecognizer) {
+        let width = pager.bounds.width
+        guard width > 0 else { return }
+        let x = gesture.location(in: bar).x
+        let fraction = bar.progress(at: x)
         switch gesture.state {
-        case .began, .changed:
-            pager.setContentOffset(CGPoint(x: fraction * width, y: 0), animated: false)
+        case .began:
+            Haptics.item()
+            heldWord = Int(fraction.rounded())
+            lastHold = (x, CACurrentMediaTime())
+            holdSpeed = 0
+            glide(to: fraction, settling: false)
+        case .changed:
+            let now = CACurrentMediaTime()
+            if let last = lastHold, now - last.time > 0.001 { holdSpeed = (x - last.x) / CGFloat(now - last.time) }
+            lastHold = (x, now)
+            // A tick as the finger passes onto the other word.
+            let word = Int(fraction.rounded())
+            if word != heldWord { heldWord = word; Haptics.item() }
+            glide(to: fraction, settling: false)
         case .ended, .cancelled, .failed:
             // A flick decides by its direction; a slow release by the nearer word.
-            let velocity = gesture.velocity(in: bar).x
             var target = fraction.rounded()
-            if abs(velocity) > 300 { target = velocity > 0 ? fraction.rounded(.up) : fraction.rounded(.down) }
+            if abs(holdSpeed) > 300 { target = holdSpeed > 0 ? fraction.rounded(.up) : fraction.rounded(.down) }
             let index = max(0, min(pages.count - 1, Int(target)))
-            if index != page { Haptics.item() }
             page = index
-            pager.setContentOffset(CGPoint(x: CGFloat(index) * width, y: 0), animated: true)
+            lastHold = nil
+            glide(to: CGFloat(index), settling: true)
         default:
             break
         }
     }
+
+    func scrollViewWillBeginDragging(_: UIScrollView) { stopGlide() }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView.bounds.width > 0 else { return }
