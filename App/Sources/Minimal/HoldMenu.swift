@@ -322,7 +322,7 @@ final class HoldMenuView: UIView {
                 line.transform = .identity
             }
         }
-        let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, stay: open)
+        let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, stay: open, holdPlace: !open)
         if !open {
             surface.isHidden = true
             hiddenRow = surface
@@ -353,22 +353,46 @@ final class HoldMenuView: UIView {
     /// The lifted card rises from `start` — 4 % larger, a soft shadow under it — and grows
     /// to `height`; returns where it ends, for the menu.
     /// `stay`: it rises where it is (an open subscription's head over its own servers).
-    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView, stay: Bool = false) -> CGRect {
+    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView, stay: Bool = false,
+                       holdPlace: Bool = false) -> CGRect {
         liftedLayout = layout
         var end = start
         end.size.height = height
-        if !stay, end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
-        // 3.10.8 (the owner: with the menu above, it covered the top of a tall card; below
-        // it was fine): the menu goes below if it fits there; otherwise the card moves down
-        // as far as it takes for the menu to fit above it, as a card at the bottom moves up.
         let menu = ceil(max(44, items.systemLayoutSizeFitting(CGSize(width: HoldMenuMetrics.width, height: UIView.layoutFittingCompressedSize.height),
                                                              withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel).height))
         let grown = end.height * 0.02
         let top = bounds.minY + safeAreaInsets.top + 8, bottom = bounds.maxY - safeAreaInsets.bottom - 8
+        if holdPlace {
+            // 4.0.1 (the owner: «why does the subscription move, not the menu?»): a held
+            // subscription stays where it is, growing down with its description; the menu goes
+            // below it, or above it if it fits there. Only when it fits on neither side does the
+            // card go up — as little as lets the menu fit under it, never over its description.
+            if end.maxY + grown > bottom { end.origin.y = max(top + grown, bottom - grown - end.height) }
+            let below = end.maxY + grown + HoldMenuMetrics.gap + menu <= bottom
+            let above = end.minY - grown - HoldMenuMetrics.gap - menu >= top
+            if !below, !above {
+                let need = end.maxY + grown + HoldMenuMetrics.gap + menu - bottom
+                end.origin.y = max(top + grown, end.minY - need)
+            }
+        } else {
+            if !stay, end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
+            raisePlace(&end, menu: menu, grown: grown, top: top, bottom: bottom, stay: stay)
+        }
+        return lift(card, to: end, from: start, source: view)
+    }
+
+    private func raisePlace(_ end: inout CGRect, menu: CGFloat, grown: CGFloat, top: CGFloat, bottom: CGFloat, stay: Bool) {
+        // 3.10.8 (the owner: with the menu above, it covered the top of a tall card; below
+        // it was fine): the menu goes below if it fits there; otherwise the card moves down
+        // as far as it takes for the menu to fit above it, as a card at the bottom moves up.
         if !stay, end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
             let lowest = top + menu + HoldMenuMetrics.gap + grown
             if end.minY < lowest { end.origin.y = min(lowest, bottom - grown - end.height) }
         }
+    }
+
+    private func lift(_ card: UIView, to end: CGRect, from start: CGRect, source view: UIView) -> CGRect {
+        let layout = liftedLayout
         let holder = UIView(frame: start)
         holder.isUserInteractionEnabled = false
         holder.layer.shadowColor = UIColor.black.cgColor
@@ -387,7 +411,7 @@ final class HoldMenuView: UIView {
         rise.addAnimations {
             holder.frame = end
             holder.transform = CGAffineTransform(scaleX: 1.04, y: 1.04)
-            layout(true)
+            layout?(true)
         }
         let shade = CABasicAnimation(keyPath: "shadowOpacity")
         shade.fromValue = 0

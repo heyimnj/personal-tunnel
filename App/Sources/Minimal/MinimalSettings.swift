@@ -211,7 +211,9 @@ final class MinimalSettingsViewController: FormViewController {
             wallpaper?.removeFromSuperview()
             wallpaper = nil
             tableView.backgroundView = nil
-            tableView.backgroundColor = Theme.background
+            // 4.0.1 (the owner): on Home's background, which lies under both pages.
+            tableView.backgroundColor = .clear
+            navigationController?.view.backgroundColor = .clear
             // 2.91 (the owner: too far below the bar): the first capsule closer to it.
             if tableView.contentInset.top != -22 { tableView.contentInset.top = -22 }
             return TrialSettings.build(push: { [weak self] in self?.push($0) }, rebuild: { [weak self] in self?.rebuild() })

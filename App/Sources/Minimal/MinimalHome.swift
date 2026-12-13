@@ -151,10 +151,24 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
 
     /// 3.5: the owner's own colours behind both pages (`Wallpaper`).
     private var wallpaper: UIImageView?
+    /// 4.0.1 (the owner: Home's colours and the plain settings side by side were too sharp a
+    /// change): under the bar of words one background lies behind both pages
+    /// (`TrialRootViewController`), and Home draws none of its own.
+    var sharedBackdrop = false
+
+    private func applyWallpaper() {
+        if sharedBackdrop {
+            wallpaper?.removeFromSuperview()
+            wallpaper = nil
+            view.backgroundColor = .clear
+        } else {
+            Wallpaper.apply(to: view, holder: &wallpaper)
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        Wallpaper.apply(to: view, holder: &wallpaper)
+        applyWallpaper()
         // 3.5: the connection events come while Home is up, so analytics has its
         // data the first time it is opened (they are prepared off the main thread
         // and drawn only while the page shows).
@@ -233,7 +247,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         view.addGestureRecognizer(scrub)
         Prefs.appearanceChanged.observe(self) { [weak self] in
             guard let self else { return }
-            Wallpaper.apply(to: self.view, holder: &self.wallpaper)
+            self.applyWallpaper()
             self.updateDots()
         }
     }
@@ -241,7 +255,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// 3.6.21: the light and the dark theme have their own backgrounds.
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { Wallpaper.apply(to: view, holder: &wallpaper) }
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { applyWallpaper() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -356,7 +370,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     private func layoutDots() {
         var last = view.bounds.height - view.safeAreaInsets.bottom - 20
         // PTLab 2.88 (the owner): a little higher.
-        if Trial.bar != .off { last -= 16 }
+        // 4.0.1 (the owner): 3 pt higher still.
+        if Trial.bar != .off { last -= 19 }
         for (index, control) in dotControls.enumerated() {
             let y = last - 22 - CGFloat(1 - index) * 26
             control.frame = CGRect(x: view.bounds.width - 20 - 22, y: y, width: 22, height: 22)

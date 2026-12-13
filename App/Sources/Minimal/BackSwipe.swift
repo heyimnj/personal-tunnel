@@ -29,12 +29,6 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         swipe.pan.delegate = swipe
         swipe.pan.maximumNumberOfTouches = 1
         navigation.view.addGestureRecognizer(swipe.pan)
-        swipe.probe.addTarget(swipe, action: #selector(probed(_:)))
-        swipe.probe.delegate = swipe
-        swipe.probe.cancelsTouchesInView = false
-        swipe.probe.delaysTouchesBegan = false
-        swipe.probe.delaysTouchesEnded = false
-        navigation.view.addGestureRecognizer(swipe.probe)
         if delegate { navigation.delegate = swipe }
         swipe.refresh()
         return swipe
@@ -77,68 +71,9 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     // MARK: The swipe
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        if gesture === probe { return true }
-        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else {
-            probeNote = "нет страницы для возврата или идёт переход"
-            return false
-        }
+        guard let navigation, navigation.viewControllers.count > 1, navigation.transitionCoordinator == nil else { return false }
         let velocity = pan.velocity(in: navigation.view)
-        let begins = velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
-        probeNote = begins ? "наш жест начался" : String(format: "наш жест не начался: скорость x %.0f, y %.0f", velocity.x, velocity.y)
-        return begins
-    }
-
-    // MARK: PTLab 2.76 — why a swipe to the right did not go back
-
-    /// Watches every touch with the page's own gestures (never takes one): a swipe to the
-    /// right that did not go back writes to the service log what took it instead.
-    private let probe = UIPanGestureRecognizer()
-    private var probeNote: String?
-    private var probeStart: (pages: Int, view: UIView?)?
-    private var probeRivals: Set<String> = []
-
-    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool {
-        gesture === probe
-    }
-
-    @objc private func probed(_ gesture: UIPanGestureRecognizer) {
-        guard let navigation else { return }
-        switch gesture.state {
-        case .began:
-            probeNote = probeNote ?? "наш жест не спрошен"
-            let point = gesture.location(in: navigation.view)
-            probeStart = (navigation.viewControllers.count, navigation.view.hitTest(point, with: nil))
-            probeRivals = []
-            noteRivals(from: probeStart?.view)
-        case .changed:
-            noteRivals(from: probeStart?.view)
-        case .ended, .cancelled:
-            defer { probeStart = nil; probeNote = nil }
-            guard let start = probeStart, start.pages > 1 else { return }
-            let move = gesture.translation(in: navigation.view)
-            guard move.x > 60, move.x > abs(move.y) * 1.5 else { return }
-            // Went back: nothing to say.
-            if navigation.viewControllers.count < start.pages || navigation.transitionCoordinator != nil { return }
-            let page = navigation.topViewController?.title ?? String(describing: type(of: navigation.topViewController as Any))
-            let rivals = probeRivals.isEmpty ? "никто" : probeRivals.sorted().joined(separator: ", ")
-            let edge = gesture.location(in: navigation.view).x - move.x
-            App.shared.core.note(String(format: "[свайп] вправо на «%@» с x=%.0f не стал «назад»: %@; жест взяли: %@", page, edge, probeNote ?? "—", rivals), level: 3)
-        default:
-            break
-        }
-    }
-
-    /// The gestures that have begun on the way from the touched view up to the window.
-    private func noteRivals(from view: UIView?) {
-        var current = view
-        while let view = current {
-            for other in view.gestureRecognizers ?? [] where other !== probe && other !== pan {
-                if other.state == .began || other.state == .changed || other.state == .ended {
-                    probeRivals.insert("\(type(of: other)) на \(type(of: view))")
-                }
-            }
-            current = view.superview
-        }
+        return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.2
     }
 
     /// PTLab 2.68 (the owner: «only from the left edge»): a page's vertical scrolling took
@@ -147,7 +82,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     /// PTLab 2.76: every drag on the page waits for ours (not only a scroll's), unless it
     /// scrolls sideways and can still go left.
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-        guard gesture === pan, other !== probe, other is UIPanGestureRecognizer,
+        guard gesture === pan, other is UIPanGestureRecognizer,
               let view = other.view, let root = navigation?.view, view.isDescendant(of: root) else { return false }
         if let scroll = view as? UIScrollView, other === scroll.panGestureRecognizer, Self.canGoLeft(scroll) { return false }
         return true
@@ -160,18 +95,32 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
 
     /// Not from something that scrolls sideways and can still go left (a chart's pages).
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if gesture === probe { return true }
         var view = touch.view
         while let current = view, current !== navigation?.view {
-            if let scroll = current as? UIScrollView, Self.canGoLeft(scroll) {
-                probeNote = "касание на прокрутке вбок (\(type(of: scroll)))"
-                return false
-            }
+            if let scroll = current as? UIScrollView, Self.canGoLeft(scroll) { return false }
             view = current.superview
         }
-        probeNote = nil
         return true
     }
+
+    /// 4.0.1 (the owner: at first the way back felt like 60 Hz): a page moved by the
+    /// finger is drawn at the rate the system picks, which can start at 60. A display link
+    /// asking for 120 while the page moves keeps the screen at its full rate.
+    private var fast: CADisplayLink?
+
+    private func keepFast(_ on: Bool) {
+        if on, fast == nil {
+            let link = CADisplayLink(target: self, selector: #selector(tick))
+            if #available(iOS 15.0, *) { link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) }
+            link.add(to: .main, forMode: .common)
+            fast = link
+        } else if !on {
+            fast?.invalidate()
+            fast = nil
+        }
+    }
+
+    @objc private func tick() {}
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
         guard let navigation else { return }
@@ -179,6 +128,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         let progress = max(0, min(1, gesture.translation(in: navigation.view).x / width))
         switch gesture.state {
         case .began:
+            keepFast(true)
             let interaction = UIPercentDrivenInteractiveTransition()
             self.interaction = interaction
             navigation.popViewController(animated: true)
@@ -197,6 +147,10 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             interaction.completionSpeed = 1
             if finish { interaction.finish() } else { interaction.cancel() }
             self.interaction = nil
+            // Through the rest of the way, which runs on by itself.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                if self?.interaction == nil { self?.keepFast(false) }
+            }
         default:
             break
         }

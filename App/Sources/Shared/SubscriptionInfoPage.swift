@@ -22,7 +22,6 @@ final class SubscriptionInfoViewController: FormViewController {
         let info = subscription.info
         var sections: [FormSection] = []
         let note = (info.announcement ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        sections.append(FormSection(L("Описание"), [.note(note.isEmpty ? L("Провайдер не прислал описания.") : note)]))
         var facts: [FormRow] = [.value(title: L("Серверов"), detail: { "\(subscription.nodes.count)" })]
         if let traffic = MinimalServersViewController.trafficText(info) { facts.append(.value(title: L("Трафик"), detail: { traffic })) }
         if let expiry = MinimalServersViewController.expiryText(info) { facts.append(.value(title: L("Срок"), detail: { expiry })) }
@@ -39,6 +38,9 @@ final class SubscriptionInfoViewController: FormViewController {
             links.append(.button(title: title, destructive: false) { UIApplication.shared.open(url) })
         }
         if !links.isEmpty { sections.append(FormSection(links)) }
+        // 4.0.1 (the owner: the held subscription already shows the description in full):
+        // at the very bottom, for reading it with the rest in one place.
+        if !note.isEmpty { sections.append(FormSection(L("Описание"), [.note(note)])) }
         return sections
     }
 }

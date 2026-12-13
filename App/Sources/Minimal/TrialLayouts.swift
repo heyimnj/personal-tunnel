@@ -279,8 +279,16 @@ final class TrialTopBar: UIView {
     private func recolor() {
         let current = Int(progress.rounded())
         if look == .pill { capsule.layer.borderColor = UIColor.label.withAlphaComponent(0.14).cgColor }
-        let on = Theme.accentInk.resolvedColor(with: traitCollection)
-        let off = Theme.text.withAlphaComponent(0.55).resolvedColor(with: traitCollection)
+        // 4.0.1 (the owner: the line should be black on light and white on dark; on some
+        // backgrounds the other word could not be read): both from the colour right under
+        // the bar — black or white, whichever reads on it; the chosen word keeps the accent
+        // unless that barely shows there.
+        let behind = behindColor ?? Theme.background.resolvedColor(with: traitCollection)
+        let ink = Theme.isLight(behind) ? UIColor(white: 0.08, alpha: 1) : UIColor.white
+        var on = Theme.accentInk.resolvedColor(with: traitCollection)
+        if Theme.contrast(on, behind) < 2 { on = ink }
+        let off = ink.withAlphaComponent(0.5)
+        if look != .pill, marker.backgroundColor != ink { marker.backgroundColor = ink }
         for (index, button) in buttons.enumerated() {
             let near = max(0, 1 - abs(progress - CGFloat(index)))
             let eased = near * near * (3 - 2 * near)
@@ -299,11 +307,30 @@ final class TrialTopBar: UIView {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
+        refreshBehind()
+    }
+
+    /// The background's colour under the bar (the owner's colours where they are on).
+    private var behindColor: UIColor?
+    private var behindY: CGFloat = -1
+
+    func refreshBehind() {
+        guard let window else { return }
+        let y = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil).y / max(1, window.bounds.height)
+        behindY = y
+        behindColor = Wallpaper.color(at: CGPoint(x: 0.5, y: y), traits: traitCollection)
+            ?? Theme.background.resolvedColor(with: traitCollection)
         recolor()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        refreshBehind()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let window, abs(convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil).y / max(1, window.bounds.height) - behindY) > 0.001 { refreshBehind() }
         let widths = buttons.map { ceil(($0.titleLabel?.intrinsicContentSize.width ?? 60) + 36) }
         switch look {
         case .pill:
@@ -389,9 +416,15 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
     private var pages: [UIViewController] { [home, settings] }
     private var page = 0
 
+    /// 4.0.1 (the owner): Home's background behind both pages, still as the pages move.
+    private var wallpaper: UIImageView?
+
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = Theme.background
+        home.sharedBackdrop = true
+        settings.view.backgroundColor = .clear
+        Wallpaper.apply(to: view, holder: &wallpaper)
+        pager.backgroundColor = .clear
         pager.isPagingEnabled = true
         pager.showsHorizontalScrollIndicator = false
         pager.contentInsetAdjustmentBehavior = .never
@@ -415,7 +448,16 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         scrub.allowableMovement = .greatestFiniteMagnitude
         bar.addGestureRecognizer(scrub)
         view.addSubview(bar)
-        Prefs.appearanceChanged.observe(self) { [weak self] in self?.view.backgroundColor = Theme.background }
+        Prefs.appearanceChanged.observe(self) { [weak self] in
+            guard let self else { return }
+            Wallpaper.apply(to: self.view, holder: &self.wallpaper)
+            self.bar.refreshBehind()
+        }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if previous?.userInterfaceStyle != traitCollection.userInterfaceStyle { Wallpaper.apply(to: view, holder: &wallpaper) }
     }
 
     /// The page shown has a navigation stack deeper than its root.
