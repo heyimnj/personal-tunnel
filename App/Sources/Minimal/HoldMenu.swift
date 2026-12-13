@@ -263,6 +263,32 @@ final class HoldMenuView: UIView {
         picture.autoresizingMask = []
         card.addSubview(picture)
         var height = head.height
+        // 2.94 (the owner: the edge stayed at the head's height as the card grew with the
+        // description): the «strip» look's edge is drawn on the card itself, from its top to its
+        // bottom as it grows — round ends that stay at the card's corners, a straight part between.
+        if Trial.servers == .strip, let accent = surface.accent, !open {
+            card.layer.cornerCurve = .circular
+            let radius = card.layer.cornerRadius
+            let cap = CGSize(width: radius + 4, height: radius)
+            let path = SurfaceView.edgePath(height: radius * 2 + 2, radius: radius)
+            let topCap = UIView(frame: CGRect(origin: .zero, size: cap))
+            let bottomCap = UIView(frame: CGRect(x: 0, y: head.height - radius, width: cap.width, height: radius))
+            for (view, offset) in [(topCap, CGFloat(0)), (bottomCap, -(radius + 2))] {
+                view.clipsToBounds = true
+                view.isUserInteractionEnabled = false
+                let shape = CAShapeLayer()
+                shape.path = path
+                shape.fillColor = accent.cgColor
+                shape.frame = CGRect(x: 0, y: offset, width: cap.width, height: radius * 2 + 2)
+                view.layer.addSublayer(shape)
+            }
+            bottomCap.autoresizingMask = [.flexibleTopMargin]
+            let middle = UIView(frame: CGRect(x: 0, y: radius, width: 4, height: max(0, head.height - 2 * radius)))
+            middle.backgroundColor = accent
+            middle.autoresizingMask = [.flexibleHeight]
+            middle.isUserInteractionEnabled = false
+            for view in [middle, topCap, bottomCap] { card.addSubview(view) }
+        }
         var lines: [UILabel] = []
         if let detail, !detail.isEmpty {
             let font = ServerListView.noteFont

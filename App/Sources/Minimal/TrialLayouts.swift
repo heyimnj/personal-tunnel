@@ -102,6 +102,25 @@ enum Trial {
     static let dustKey = "pt.lab.trial.dust"
     static var dust: Bool { UserDefaults.standard.object(forKey: dustKey) as? Bool ?? true }
 
+    /// 2.94 (the owner: «a style like dissolving, evaporating — the letters go more like
+    /// vapour»): how a closing subscription's servers leave — particles, vapour (each row
+    /// blurs, swells a little, rises and fades as the edge comes to it) or as in the app.
+    enum Vanish: String, CaseIterable {
+        case dust, vapor, app
+        var title: String {
+            switch self {
+            case .dust: "Частицы"
+            case .vapor: "Пар"
+            case .app: "Как в приложении"
+            }
+        }
+    }
+    static let vanishKey = "pt.lab.trial.vanish"
+    static var vanish: Vanish {
+        if let value = UserDefaults.standard.string(forKey: vanishKey), let vanish = Vanish(rawValue: value) { return vanish }
+        return dust ? .dust : .app
+    }
+
     /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12; 2.92: 1 and 4): «strip» — a
     /// closed subscription shows its servers' count and best ping, a coloured edge along the
     /// card and a thin traffic bar; «tinted» — each subscription's card in a soft colour of its
