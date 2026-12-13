@@ -249,7 +249,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         // collect garbage earlier than its default (40 MiB, 4/5 of the limit given):
         // with Xray-core linked in the footprint reached 38 MiB under load.
         options.oomKillerEnabled = true
-        options.oomMemoryLimit = 42 * 1024 * 1024
+        // 4.0.2 (the owner's log: 12 % of the battery in a day, 7200 s of processor an hour,
+        // 876 000 collections an hour): this number only sets Go's soft limit, at 4/5 of it
+        // (the core's own watch takes the extension's 50 MiB on iOS). At 42 the soft limit was
+        // 33.6 MiB, and Go's memory outside the heap alone (stacks, buffers) went past it —
+        // the heap at 19 MiB, the runtime at 34.6: Go then collects after every allocation,
+        // without end, and a restart of the core did not bring it back under. 50 gives a soft
+        // limit of 40 MiB; the heap is still kept small by the 50 % growth below, and near the
+        // extension's real limit the core's watch resets its connections as before.
+        options.oomMemoryLimit = 50 * 1024 * 1024
         var error: NSError?
         LibboxSetup(options, &error)
         if let error { throw TunnelError("Ядро не инициализировалось: \(error.localizedDescription)") }
@@ -532,11 +540,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard span >= 8 * 60 else { return }
         let cpu = last.cpu - first.cpu
         let bytes = last.bytes - first.bytes
-        guard cpu > 120 * span / 600, bytes < 2_000_000 else { return }
-        if let restarted = burnRestartedAt, now.timeIntervalSince(restarted) < 3600 { return }
+        // 4.0.2 (the owner's log): Go collecting without end burned 2 processors with traffic
+        // going through too (1 GB in the day), and the check above needed almost none. A busy
+        // hour of ordinary use takes under a minute of processor: more than half of it for ten
+        // minutes is never traffic.
+        let idle = cpu > 120 * span / 600 && bytes < 2_000_000
+        let runaway = cpu > 300 * span / 600
+        guard idle || runaway else { return }
+        if let restarted = burnRestartedAt, now.timeIntervalSince(restarted) < (runaway ? 1800 : 3600) { return }
         burnRestartedAt = now
-        var line = CoreText.f("[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново",
-                              String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
+        var line = idle
+            ? CoreText.f("[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново",
+                         String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
+            : CoreText.f("[cpu] %@ с процессора за %@ мин: ядро запускается заново",
+                         String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
         #if TUNNEL_XRAY
         line += " (" + PtbridgeRuntimeStats() + ")"
         #endif
@@ -547,6 +564,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } catch {
             log(CoreText.f("перезапуск ядра: %@", error.localizedDescription), level: .warn)
         }
+        // 4.0.2: the old core's memory handed back at once, so the runtime is under its
+        // soft limit again (in the owner's log the restart left it above, still collecting).
+        #if TUNNEL_XRAY
+        PtbridgeFreeMemory()
+        memoryFreedAt = now
+        #endif
         recentUsage.removeAll()
     }
 
