@@ -588,6 +588,9 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             return
         }
         // Opening lands with a hint of give; closing glides home without it.
+        // PTLab 3.9 (the owner's video: a hard swipe carried the card well past its actions):
+        // the flick's speed is taken only up to an ordinary one.
+        let velocity = max(-1100, min(1100, velocity))
         spring.run(from: offset, to: target, velocity: velocity, feel: target < 0 ? .snappy : .smooth)
     }
 
@@ -1693,18 +1696,32 @@ final class SurfaceView: UIView {
         let shown = open ? Self.cardShown(pull, travel: header.railWidth) : 0
         // The head's own card covers the title only; the taller one below it
         // takes the provider's line too (3.5.3).
-        header.showCard(0, clipped: open && pull > 0.5)
+        // PTLab 3.9 (the owner: swiped, the head's card turned square on its left): the head
+        // is no longer clipped at the surface's side, nor its card — they go out past it,
+        // round, as a closed card does (the list clips them at the screen's edge).
+        header.showCard(0, clipped: false)
         info.slide = open ? -pull : 0
-        if shown > 0.001 {
+        // PTLab 3.9 (the owner: the description stood over the body's round top): it moves
+        // down into the room it has under it (8 pt) as the head parts.
+        let noteDrop = open ? Self.bandGap * shown : 0
+        let noteShift = CATransform3DMakeTranslation(0, noteDrop, 0)
+        if !CATransform3DEqualToTransform(noteClip.layer.sublayerTransform, noteShift) {
+            noteClip.layer.sublayerTransform = noteShift
+            noteClip.clipsToBounds = noteDrop < 0.01
+        }
+        if open, pull > 0.5 {
             // PTLab 3.8 (the owner: the swiped head was taller than its actions — it took the
             // description): the head's card is the head alone, as tall as the actions' plate;
             // the description goes with the body below.
             var height = header.frame.height > 1 ? header.frame.height : ServerListView.headerHeight
             if !info.isHidden, info.alpha > 0.01 { height = max(height, info.frame.maxY) }
-            let clip = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+            let clip = CGRect(x: -bounds.width, y: 0, width: 2 * bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
-            swipeCard.frame = CGRect(x: -pull, y: 0, width: bounds.width, height: height)
-            swipeClip.alpha = shown
+            swipeCard.frame = CGRect(x: bounds.width - pull, y: 0, width: bounds.width, height: height)
+            // PTLab 3.9 (the owner: the edge stood in two places at once as it faded): the
+            // head's card and its edge are whole from the first point and move as one; only
+            // the gap around them (the band) comes in with the swipe.
+            swipeClip.alpha = 1
             swipeClip.isHidden = false
             placeBand(height: height, shown: shown, edge: showEdge)
         } else if !swipeClip.isHidden {
@@ -1748,7 +1765,7 @@ final class SurfaceView: UIView {
                 bodyEdge.path = Self.edgePath(height: bodyEdge.frame.height, radius: radius)
             }
             bodyEdge.fillColor = accent?.cgColor
-            bodyEdge.opacity = Float(shown)
+            bodyEdge.opacity = 1
         }
         bodyEdge.isHidden = !edge
         // The head card takes the body's corners and, in «strip», its own edge.
@@ -2636,11 +2653,14 @@ final class ServerListView: UIScrollView {
         prewarmed = true
         var steps: [() -> Void] = []
         let width = bounds.width - 2 * Self.margin
-        for section in sections where !section.standalone {
+        // PTLab 3.9 (the owner's video: an open subscription's description jumped once as the
+        // panel came up): an open one is laid out already — it is left alone; the note is
+        // sized as the layout sizes it.
+        for section in sections where !section.standalone && !isOpen(section.id) {
             let id = section.id
             if !section.tags.isEmpty {
                 steps.append { [weak self] in
-                    guard let surface = self?.surfaces[id] else { return }
+                    guard let self, let surface = self.surfaces[id], !self.isOpen(id) else { return }
                     surface.filters.show(tags: section.tags, selected: section.selected)
                     surface.filters.frame.size.width = width
                     surface.filters.layoutIfNeeded()
@@ -2648,8 +2668,8 @@ final class ServerListView: UIScrollView {
             }
             if section.hasNote, let note = section.note {
                 steps.append { [weak self] in
-                    guard let self, let surface = self.surfaces[id] else { return }
-                    let height = self.noteHeight(section)
+                    guard let self, let surface = self.surfaces[id], !self.isOpen(id) else { return }
+                    let height = max(1, self.noteHeight(section) - 8)
                     surface.note.text = note
                     surface.note.frame.size = CGSize(width: width - 2 * Self.noteInset, height: height)
                     Self.draw(surface.note)
