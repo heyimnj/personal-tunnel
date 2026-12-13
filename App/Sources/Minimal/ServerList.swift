@@ -1615,7 +1615,12 @@ final class SurfaceView: UIView {
         path.addArc(tangent1End: CGPoint(x: width, y: 0), tangent2End: CGPoint(x: r + width, y: 0), radius: r)
         path.addLine(to: CGPoint(x: r + width, y: 0))
         path.closeSubpath()
-        return path
+        // PTLab 3.2 (the owner's screenshots: let go, the edge «grew» its ends): the outset
+        // went past the card's top and bottom too — a hairline along them to the end of the
+        // curve, which the lifted card (clipped by its corners) does not have. Kept only on
+        // the left, where it covers the card's rim; cut at the card's top and bottom.
+        guard o > 0 else { return path }
+        return path.intersection(CGPath(rect: CGRect(x: -o - 1, y: 0, width: r + width + o + 2, height: height), transform: nil))
     }
 
     private func placePlates() {
