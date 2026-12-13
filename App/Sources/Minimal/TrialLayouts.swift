@@ -759,11 +759,13 @@ final class TrialGroup: UIView {
     /// so a capsule still shows where the colours run to white.
     static let fill = UIColor { traits in
         let dark = traits.userInterfaceStyle == .dark
-        if Wallpaper.active(traits) { return dark ? UIColor(white: 1, alpha: 0.1) : UIColor(white: 1, alpha: 0.55) }
+        // 2.99 (the owner: dark is right; light still too sharp): light is a thinner veil.
+        if Wallpaper.active(traits) { return dark ? UIColor(white: 1, alpha: 0.1) : UIColor(white: 1, alpha: 0.3) }
         return dark ? UIColor(white: 1, alpha: 0.075) : UIColor(white: 0, alpha: 0.035)
     }
     static let edge = UIColor { traits in
-        UIColor(white: traits.userInterfaceStyle == .dark ? 1 : 0, alpha: traits.userInterfaceStyle == .dark ? 0.07 : 0.05)
+        // 2.99: in light a soft white rim, not a dark line — the capsule's edge as glass.
+        UIColor(white: 1, alpha: traits.userInterfaceStyle == .dark ? 0.07 : 0.5)
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {

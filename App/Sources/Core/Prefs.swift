@@ -204,7 +204,14 @@ enum Prefs {
         appearanceChanged.fire()
     }
 
-    static func textHex(dark: Bool) -> String? { themedHex("personal.textHex", dark: dark) }
+    /// PTLab 2.99 (the owner: after switching to the dark theme the text stayed black until a
+    /// colour was changed): unlike the other colours, the text's is never taken from the
+    /// other theme — black text chosen for light is unreadable on dark. A theme without its
+    /// own has the system's (the 1.x shared value counts for the light theme only).
+    static func textHex(dark: Bool) -> String? {
+        if let own = defaults.string(forKey: "personal.textHex" + (dark ? ".dark" : ".light")) { return own }
+        return dark ? nil : defaults.string(forKey: "personal.textHex")
+    }
     static var textHex: String? {
         get { textHex(dark: editingDark) }
         set { setThemedHex(newValue, "personal.textHex") }
