@@ -301,10 +301,20 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             // riding in — its glass pictured with nothing behind it; the real bar, once it is
             // back, is light): the picture is taken with the glass's backdrop layers hidden, so
             // it shows the chevron and the title only, as the light glass on the page looks.
+            // PTLab 3.18 (the owner: still dark): the picture is drawn from the bar's layers
+            // rather than snapshotted — a drawing takes the chevron and the title, and leaves out
+            // the glass, which only the screen's compositor draws.
             let backdrops = Self.backdropLayers(in: bar.layer)
             backdrops.forEach { $0.isHidden = true }
-            picture = bar.snapshotView(afterScreenUpdates: true)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = bar.window?.screen.scale ?? UIScreen.main.scale
+            format.opaque = false
+            let drawn = UIGraphicsImageRenderer(bounds: bar.bounds, format: format).image { context in
+                bar.layer.render(in: context.cgContext)
+            }
             backdrops.forEach { $0.isHidden = false }
+            picture = UIImageView(image: drawn)
+            picture?.frame = CGRect(origin: .zero, size: bar.bounds.size)
             #if LAB
             BackSwipe.listGlass(in: bar, hidden: backdrops.count)
             #endif
@@ -371,16 +381,12 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             #if LAB
             if done, kept != nil, let scroll { BackSwipe.report(scroll, L("конец перехода")) }
             #endif
-            // PTLab 3.16 (the owner: since 3.13 the back button came in dark and lightened a
-            // second later; in 3.12 it did not): 3.13–3.15 gave the page its own inset back and
-            // laid the whole navigation out again after the move was complete, under a bar already
-            // shown, and the bar's glass settled anew. As in 3.12, the inset goes back and the bar
-            // comes back together, in the move's last frame; what 3.13 fixed (the page a few
-            // points off its top until the first touch) is kept by setting the page at its top
-            // after the move, without laying the navigation out again.
+            // PTLab 3.18 (the owner: in 3.16–3.17 the page jerked again at the first touch): 3.16
+            // brought back 3.12's order on a wrong guess — the dark button was the bar's picture
+            // (3.17's frames), not the order. 3.13–3.15's order is back: the bar in the move's last
+            // frame, the page's own inset after the move is complete.
             UIView.performWithoutAnimation {
                 picture?.removeFromSuperview()
-                if let kept { toController.additionalSafeAreaInsets.top = kept }
                 if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
             }
             from.transform = .identity
@@ -390,9 +396,18 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             if !done { to.removeFromSuperview() }
             self?.running = nil
             context.completeTransition(done)
+            UIView.performWithoutAnimation {
+                if let kept { toController.additionalSafeAreaInsets.top = kept }
+                if done, kept != nil, let navigation {
+                    navigation.view.setNeedsLayout()
+                    navigation.view.layoutIfNeeded()
+                }
+            }
             guard done, kept != nil, let scroll, let fromTop, fromTop < 1 else { return }
-            let settle = { [weak scroll] in
+            let settle = { [weak scroll, weak navigation] in
                 guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { return }
+                navigation?.view.layoutIfNeeded()
+                scroll.layoutIfNeeded()
                 let top = -scroll.adjustedContentInset.top
                 if abs(scroll.contentOffset.y - top) > 0.5 {
                     scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: false)
