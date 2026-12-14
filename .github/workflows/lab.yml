@@ -11,12 +11,16 @@ on:
       - "Packages/TunnelCore/**"
       - ".github/workflows/lab.yml"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Машина macOS (macos-26 или macos-26-intel)"
+        default: macos-26
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +28,9 @@ jobs:
     name: Неподписанный IPA PTLab
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
-    runs-on: macos-26
+    # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
+    # выбрать очередь Intel, чтобы ждать сразу в обеих.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
