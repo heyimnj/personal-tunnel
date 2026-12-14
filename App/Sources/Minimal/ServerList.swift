@@ -312,7 +312,7 @@ private final class ActionPlate: UIView {
         // actions): a card taller than the plate is wide never let the drop reach its height —
         // the drop was only as tall as the plate was wide. Over the opening the drop now grows
         // to the card's full height by the time the plate is out.
-        let grown = fullWidth > 0 && full > fullWidth ? frame.width * full / fullWidth : frame.width
+        let grown: CGFloat = fullWidth > 0 && full > fullWidth ? frame.width * (full / fullWidth) : frame.width
         let height = min(full, max(0, grown))
         let shaped = CGRect(x: frame.minX, y: frame.minY + (full - height) / 2, width: frame.width, height: height)
         if self.frame != shaped { self.frame = shaped }
@@ -1842,8 +1842,10 @@ final class SurfaceView: UIView {
             let part = 1 - (1 - t) * (1 - t) * (1 - t)
             // PTLab 3.16 (the owner: at the very start the corners were still sharp): the corners
             // are more than half round from the first point and fully round within 8 pt.
-            let early = max(0, min(1, (pull - 0.5) / 8))
-            let round = max(part, 0.6 + 0.4 * (1 - (1 - early) * (1 - early)))
+            let early: CGFloat = max(0, min(1, (pull - 0.5) / 8))
+            let rest: CGFloat = (1 - early) * (1 - early)
+            let soon: CGFloat = 0.6 + 0.4 * (1 - rest)
+            let round: CGFloat = max(part, soon)
             placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
