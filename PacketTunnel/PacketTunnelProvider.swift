@@ -189,7 +189,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Reloads and notes it in the extension's log; nil when the new configuration runs.
     private func reloadNoted() -> String? {
         do {
-            try reload()
+            // 4.0.3 (the owner's log: seven reloads in 18 s at night, 44 MiB, and the extension
+            // was gone): a configuration the same as the running one is not loaded again —
+            // each reload builds a new core while the old one's memory is still held.
+            guard try reload(force: false) else {
+                event("перезагрузка не нужна: конфигурация не изменилась")
+                return nil
+            }
             event("перезагрузка конфигурации")
             sampleMemory()
             return nil
@@ -219,7 +225,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let paths = SharedPaths(container: container)
         try paths.prepare()
         self.paths = paths
-        let configuration = try withXray(try loadConfiguration(options, paths: paths), paths: paths)
+        let text = try loadConfiguration(options, paths: paths)
+        let configuration = try withXray(text, paths: paths)
+        loadedKey = loadKey(text, paths: paths)
         try setUpCore(paths)
         try startCommandServer()
         xrayRuntime = configuration.xray
@@ -389,12 +397,30 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return path.availableInterfaces.first { $0.type != .other && $0.type != .loopback }?.name
     }
 
+    /// What the running core was loaded from: the configuration, Xray's part, the
+    /// diagnostic log's state and the kill switch (4.0.3).
+    private var loadedKey: Int?
+
+    private func loadKey(_ text: String, paths: SharedPaths) -> Int {
+        var hasher = Hasher()
+        hasher.combine(text)
+        hasher.combine((try? Data(contentsOf: paths.activeXrayConfig)) ?? Data())
+        hasher.combine(AppGroup.defaults.double(forKey: SharedKey.diagnosticLogUntil) > Date().timeIntervalSince1970)
+        hasher.combine(platform.includeAllNetworks())
+        return hasher.finalize()
+    }
+
     /// Reads the stored configuration again; called by the app and by the core.
-    func reload() throws {
+    /// Without `force`, nothing is done (false) when it is what already runs.
+    @discardableResult
+    func reload(force: Bool = true) throws -> Bool {
         guard let paths else { throw TunnelError("Туннель не запущен.") }
+        let text = try readStoredConfiguration(paths)
+        let key = loadKey(text, paths: paths)
+        if !force, key == loadedKey { return false }
         reasserting = true
         defer { reasserting = false }
-        let configuration = try withXray(try readStoredConfiguration(paths), paths: paths)
+        let configuration = try withXray(text, paths: paths)
         // 3.3 beta 4: Xray-core keeps running when its part did not change (a change
         // between servers sing-box runs itself). Each restart left memory behind, and
         // five quick changes ended in a crash of the core.
@@ -402,11 +428,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         xrayRuntime = configuration.xray
         if !sameXray { try startXray(paths) }
         try startService(configuration.config)
+        loadedKey = key
         // What the previous instance held goes back to the system now, not at the
         // next collection: every reload added about 2 MiB on the device.
         #if TUNNEL_XRAY
         PtbridgeFreeMemory()
         #endif
+        return true
     }
 
     /// Called by the core when it stops itself.

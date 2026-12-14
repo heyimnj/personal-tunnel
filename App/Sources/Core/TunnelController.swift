@@ -580,7 +580,16 @@ final class TunnelController {
             let waiting = self.reloadWaiting
             self.reloadWaiting = []
             guard !waiting.isEmpty else { return }
-            self.reload { result in waiting.forEach { $0(result) } }
+            // 4.0.3 (the owner's log: seven reloads in 18 s, then the extension was gone): the
+            // next one waits 2 s after the last, so a burst of changes becomes one reload.
+            self.reloadRunning = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self else { waiting.forEach { $0(L("туннель не готов к перезагрузке")) }; return }
+                self.reloadRunning = false
+                let more = self.reloadWaiting
+                self.reloadWaiting = []
+                self.reload { result in (waiting + more).forEach { $0(result) } }
+            }
         }
     }
 

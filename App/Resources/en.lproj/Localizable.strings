@@ -501,6 +501,7 @@
 "ядро закрыто за %@ с" = "core closed in %@ s";
 "ядро закрывается дольше 1,5 с: остановка без ожидания" = "the core takes longer than 1.5 s to close: stopping without waiting";
 "перезагрузка конфигурации" = "reloading the configuration";
+"перезагрузка не нужна: конфигурация не изменилась" = "no reload needed: the configuration has not changed";
 "перезагрузка не удалась: %@" = "reload failed: %@";
 "Нет доступа к общей группе приложения (%@). Проверьте подпись приложения и расширения." = "No access to the app group (%@). Check how the app and the extension are signed.";
 "Ядро не инициализировалось: %@" = "The core did not initialize: %@";
