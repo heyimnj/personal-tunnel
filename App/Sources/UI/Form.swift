@@ -336,6 +336,26 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].header }
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? { sections[section].footer }
 
+    /// PTLab 3.21 (the owner: the imported font did not reach the new info and settings
+    /// rows): the groups' names and the notes under them take it too.
+    override func tableView(_: UITableView, willDisplayHeaderView view: UIView, forSection _: Int) {
+        Self.applyFont(to: view)
+    }
+
+    override func tableView(_: UITableView, willDisplayFooterView view: UIView, forSection _: Int) {
+        Self.applyFont(to: view)
+    }
+
+    private static func applyFont(to view: UIView) {
+        guard let view = view as? UITableViewHeaderFooterView else { return }
+        if var content = view.contentConfiguration as? UIListContentConfiguration {
+            content.textProperties.font = Theme.font(13)
+            view.contentConfiguration = content
+        } else {
+            view.textLabel?.font = Theme.font(13)
+        }
+    }
+
     /// Б: the cards of one group close together.
     override func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
         guard look == .single, section > 0, sections[section].header == nil else { return UITableView.automaticDimension }
@@ -954,7 +974,7 @@ final class MenuButton: UIButton {
 /// PTLab 3.20, mock-up В: the page's switches as pills — a tap turns one on or off.
 final class FormPills: UIView {
     private var pills: [UIButton] = []
-    private static let font = Theme.font(15, .medium)
+    private static var font: UIFont { Theme.font(15, .medium) }
     private static let spacing: CGFloat = 8
     private static let pillHeight: CGFloat = 36
 
