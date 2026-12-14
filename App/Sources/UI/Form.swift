@@ -1111,8 +1111,11 @@ final class FormSwipeRow: SwipeRow {
         super.init(frame: .zero)
         contentHeight = Self.height
         tileRadius = 14
-        tileColor = FormViewController.cellColor
-        card.backgroundColor = FormViewController.cellColor
+        // PTLab 3.24 (the owner: a new rule stayed a white plate): the inner pages' veil.
+        let fill = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
+        tileColor = fill
+        card.backgroundColor = fill
+        InnerLook.edge(card)
         card.layer.cornerRadius = 14
         card.layer.cornerCurve = .continuous
         card.pressScale = 1

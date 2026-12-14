@@ -131,6 +131,7 @@ final class SubscriptionEditorViewController: UITableViewController {
     private func reordered() {
         moved = true
         Haptics.selection()
+        InnerLook.settle(tableView)
         tableView.reloadSections(IndexSet(integer: 2), with: .automatic)
     }
 
@@ -293,8 +294,9 @@ final class SubscriptionEditorViewController: UITableViewController {
     override func tableView(_: UITableView, canMoveRowAt indexPath: IndexPath) -> Bool { indexPath.section == 2 }
 
     override func tableView(_: UITableView, targetIndexPathForMoveFromRowAt source: IndexPath, toProposedIndexPath proposed: IndexPath) -> IndexPath {
-        guard proposed.section == 2 else { return IndexPath(row: 0, section: 2) }
-        return proposed
+        let target = proposed.section == 2 ? proposed : IndexPath(row: 0, section: 2)
+        InnerLook.reorder(tableView, from: source, to: target)
+        return target
     }
 
     override func tableView(_: UITableView, moveRowAt source: IndexPath, to destination: IndexPath) {
@@ -302,5 +304,6 @@ final class SubscriptionEditorViewController: UITableViewController {
         nodes.insert(node, at: destination.row)
         moved = true
         Haptics.selection()
+        InnerLook.settle(tableView)
     }
 }

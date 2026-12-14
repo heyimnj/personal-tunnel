@@ -873,9 +873,12 @@ final class TrialGroup: UIView {
         // row's, cut straight inside the round capsule): it runs over the whole capsule,
         // round like it.
         for case let control as TapControl in views where control.ripple {
-            control.rippleArea = { [weak self, weak control] in
-                guard let self, let control else { return (.zero, 0) }
-                return (self.convert(self.bounds, to: control), self.layer.cornerRadius)
+            // PTLab 3.24 (the owner, 14.12: the wave within the row it answers, as a rounded
+            // plate of its own, like a server's on Home — not over the whole group).
+            control.rippleArea = { [weak control] in
+                guard let control else { return (.zero, 0) }
+                let plate = control.bounds.insetBy(dx: 6, dy: 2)
+                return (plate, min(18, plate.height / 2))
             }
         }
     }
@@ -1085,6 +1088,49 @@ enum InnerLook {
     }
 }
 
+extension InnerLook {
+    /// PTLab 3.24 (the owner: a server moved in «Изменить» kept its square top and the one
+    /// that took the first place stayed square): while a row is moved, each row of its group
+    /// is drawn for the place it is about to take; the moved row itself as a card of its own.
+    static func reorder(_ tableView: UITableView, from source: IndexPath, to proposed: IndexPath) {
+        guard on, proposed.section == source.section else { return }
+        let count = tableView.numberOfRows(inSection: source.section)
+        let s = source.row, p = proposed.row
+        for cell in tableView.visibleCells {
+            guard let path = tableView.indexPath(for: cell), path.section == source.section,
+                  let back = cell.backgroundView as? InnerCellBack else { continue }
+            let r = path.row
+            let first: Bool, last: Bool
+            if r == s {
+                first = true
+                last = true
+            } else {
+                var place = r
+                if s < p, r > s, r <= p { place -= 1 }
+                if p < s, r >= p, r < s { place += 1 }
+                first = place == 0
+                last = place == count - 1
+            }
+            guard back.first != first || back.last != last else { continue }
+            back.first = first
+            back.last = last
+            back.setNeedsLayout()
+            (cell.selectedBackgroundView as? InnerCellBack)?.first = first
+            (cell.selectedBackgroundView as? InnerCellBack)?.last = last
+        }
+    }
+
+    /// After a drop: every visible row drawn for its real place again.
+    static func settle(_ tableView: UITableView) {
+        guard on else { return }
+        DispatchQueue.main.async {
+            for cell in tableView.visibleCells {
+                if let path = tableView.indexPath(for: cell) { dress(cell, at: path, in: tableView) }
+            }
+        }
+    }
+}
+
 final class InnerCellBack: UIView {
     var shade = false
     var first = false
@@ -1111,6 +1157,11 @@ final class InnerCellBack: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // PTLab 3.24 (the owner: moving a row looked like 60 Hz): the shape follows the cell
+        // in the same frame, never through the layers' own quarter-second fade.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         let w = bounds.width, h = bounds.height
         let r = min(InnerLook.radius, (first && last) ? h / 2 : h)
         var corners: UIRectCorner = []

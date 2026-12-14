@@ -23,7 +23,9 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
     private let dock = FormDock()
 
     static func wrapped() -> UIViewController {
-        let navigation = UINavigationController(rootViewController: ModernServerOrderViewController())
+        // PTLab 3.24: the inner pages' look has its own page (the mock-up's variant 1).
+        let page: UIViewController = InnerLook.on ? CardServerOrderViewController() : ModernServerOrderViewController()
+        let navigation = UINavigationController(rootViewController: page)
         navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
         return navigation
     }
