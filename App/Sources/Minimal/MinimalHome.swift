@@ -630,6 +630,12 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
         let isRoot = viewController === analytics
         pager.isScrollEnabled = isRoot
+        // PTLab 3.19: a page past analytics has its own bar (`PageBar`); iOS's stays hidden.
+        if BackSwipe.pageBars, backSwipe != nil {
+            PageBar.install(on: viewController, in: navigationController)
+            if !navigationController.isNavigationBarHidden { navigationController.setNavigationBarHidden(true, animated: false) }
+            return
+        }
         // 3.8 beta 5 (the owner: two quick swipes back left the back arrow on analytics;
         // iOS's own apps never do): the bar is not hidden as a move back begins — iOS
         // takes the arrow away itself, as in Settings — only once analytics is shown
@@ -664,7 +670,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated _: Bool) {
         let isRoot = viewController === analytics
         backSwipe?.refresh()
-        if navigationController.isNavigationBarHidden != isRoot { navigationController.setNavigationBarHidden(isRoot, animated: false) }
+        let hidden = isRoot || (BackSwipe.pageBars && backSwipe != nil)
+        if navigationController.isNavigationBarHidden != hidden { navigationController.setNavigationBarHidden(hidden, animated: false) }
         pager.isScrollEnabled = isRoot
     }
 }

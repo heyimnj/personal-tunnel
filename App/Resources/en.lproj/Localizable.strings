@@ -1033,3 +1033,4 @@
 "скрыта" = "hidden";
 "[lab] Вход в раздел, %@: отступ сверху %@, смещение %@, безопасная зона %@, низ панели %@" = "[lab] Entering a page, %@: inset top %@, offset %@, safe area %@, bar bottom %@";
 "[lab] Панель состоит из: %@; скрыто слоёв стекла: %@" = "[lab] The bar is made of: %@; glass layers hidden: %@";
+"Назад" = "Back";

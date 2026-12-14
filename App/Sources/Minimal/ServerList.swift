@@ -1846,11 +1846,12 @@ final class SurfaceView: UIView {
             // first (the corners round in the first points), and done 3 pt before the card is
             // back, ahead of the spring's slow last points.
             let reach = max(20, header.railWidth * 0.3)
-            let t = max(0, min(1, (pull - 3) / (reach - 3)))
-            // PTLab 3.18 (the owner: the gap should open more seamlessly): it opens gently from
-            // nothing and gently to its full width (it used to leap open in its first points), over
-            // the first 30 % of the way.
-            var part: CGFloat = t * t * (3 - 2 * t)
+            let t: CGFloat = max(0, min(1, (pull - 0.5) / (reach - 0.5)))
+            // PTLab 3.19 (the owner's screenshots: at the start the parting corners were still
+            // sharp, all the movement came in the middle and at the end): the gap opens from the
+            // first point, quickest at first and easing out to its full width (3.18 started it
+            // slowly, and the corners, held to the gap, waited for it).
+            var part: CGFloat = 1 - (1 - t) * (1 - t)
             // PTLab 3.17 (the owner: closing with a flick, the head and the body met slowly, after
             // the card — on the spring's slow last points): let go to close, they meet in step
             // with the card's own way home, done 2 pt before it is back.
@@ -1865,12 +1866,12 @@ final class SurfaceView: UIView {
             let rest: CGFloat = (1 - quick) * (1 - quick) * (1 - quick)
             var round: CGFloat = max(part, 1 - rest)
             // PTLab 3.18 (the owner: the left edge came together crooked): the corners round no
-            // further than the gap allows — at most three times its width — so the two edges' ends bend
+            // further than the gap allows — at most four times its width — so the two edges' ends bend
             // apart as the gap opens and straighten into one line exactly as it closes, rather
             // than meeting as two round ends that turn square in the last frame.
             let corner: CGFloat = max(1, plate.layer.cornerRadius)
             let gapNow: CGFloat = Self.bandGap * part
-            round = min(round, min(1, 3 * gapNow / corner))
+            round = min(round, min(1, 4 * gapNow / corner))
             if let from = header.closingFrom, from > 4 { round = min(round, max(0, min(1, (pull - 2) / (from - 2))) * 1.6) }
             placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {

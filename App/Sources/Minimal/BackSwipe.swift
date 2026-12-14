@@ -10,6 +10,10 @@ import UIKit
 final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestureRecognizerDelegate, UINavigationControllerDelegate {
     static let key = "pt.lab.backSwipe"
 
+    /// PTLab 3.19: pages past the first carry their own bar (`PageBar`); iOS's bar stays
+    /// hidden in these stacks and is never pictured, hidden or shown on the way.
+    static let pageBars = true
+
     static var enabled: Bool {
         UserDefaults.standard.object(forKey: key) == nil ? true : UserDefaults.standard.bool(forKey: key)
     }
@@ -33,6 +37,10 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         swipe.pan.maximumNumberOfTouches = 1
         navigation.view.addGestureRecognizer(swipe.pan)
         if delegate { navigation.delegate = swipe }
+        if pageBars {
+            navigation.setNavigationBarHidden(true, animated: false)
+            navigation.viewControllers.forEach { PageBar.install(on: $0, in: navigation) }
+        }
         swipe.refresh()
         return swipe
     }
@@ -76,8 +84,16 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         animator(for: operation, from: from, to: to)
     }
 
+    func navigationController(_ navigation: UINavigationController, willShow shown: UIViewController, animated _: Bool) {
+        if Self.pageBars { PageBar.install(on: shown, in: navigation) }
+    }
+
     func navigationController(_ navigation: UINavigationController, didShow shown: UIViewController, animated _: Bool) {
         refresh()
+        if Self.pageBars {
+            if !navigation.isNavigationBarHidden { navigation.setNavigationBarHidden(true, animated: false) }
+            return
+        }
         // A page past the first always has its bar (if our move did not show it).
         if shown !== navigation.viewControllers.first, navigation.isNavigationBarHidden {
             UIView.performWithoutAnimation { navigation.setNavigationBarHidden(false, animated: false) }
@@ -289,7 +305,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         let container = context.containerView
         var picture: UIView?
         var kept: CGFloat?
-        if navigation.isNavigationBarHidden {
+        if !Self.pageBars, navigation.isNavigationBarHidden {
             let bar = navigation.navigationBar
             UIView.performWithoutAnimation {
                 navigation.setNavigationBarHidden(false, animated: false)

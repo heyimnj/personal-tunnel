@@ -684,6 +684,14 @@ final class InfoBubble: UIView {
 
 /// The settings' list: a touch that starts on a control still scrolls the list.
 final class FormTableView: UITableView {
+    /// PTLab 3.19: the page's own bar (`PageBar`) keeps its place as the list lays out.
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+
     override func touchesShouldCancel(in view: UIView) -> Bool {
         view is UISwitch || view is UIButton ? true : super.touchesShouldCancel(in: view)
     }
