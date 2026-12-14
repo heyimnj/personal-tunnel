@@ -6,6 +6,11 @@ import UIKit
 /// chosen), then one card of the subscriptions: each one folds open into its servers right
 /// under it. Moved by the handles on the right; a pin pins. The same `Arrangement` as
 /// `ModernServerOrderViewController`, which the app keeps.
+/// PTLab 3.25 (the owner chose the mock-ups' variant 4, «compact»): the sorting is two
+/// segments; a subscription is a line with the accent marker, its count and «⌄»; its servers
+/// are short lines (a flag and a name) under it; the pin is small, grey when free and dark
+/// when pinned, with no glow. A big subscription folds open smoothly: only the rows that can
+/// be seen move, the rest are put in at once below the screen.
 final class CardServerOrderViewController: UITableViewController {
     private enum Row {
         case subscription(Subscription)
@@ -16,6 +21,9 @@ final class CardServerOrderViewController: UITableViewController {
     private var servers: [Int64: [ServerNode]] = [:]
     private var labels: [Int64: [String: ServerLabels.Label]] = [:]
     private var unfolded = Set<Int64>()
+    /// While a subscription folds: how many of its servers are in the table so far.
+    private var limit: [Int64: Int] = [:]
+    private var folding = false
     private var rows: [Row] = []
     private var wallpaper: UIImageView?
     private static let note = L("Закреплённые серверы остаются сверху. Ручной порядок сохраняется при выборе сервера. Перетаскивание включает ручной порядок.")
@@ -65,7 +73,8 @@ final class CardServerOrderViewController: UITableViewController {
         for subscription in subscriptions {
             result.append(.subscription(subscription))
             if unfolded.contains(subscription.id) {
-                result += (servers[subscription.id] ?? []).map { .server(subscription, $0) }
+                let list = servers[subscription.id] ?? []
+                result += list.prefix(limit[subscription.id] ?? list.count).map { .server(subscription, $0) }
             }
         }
         return result
@@ -82,7 +91,7 @@ final class CardServerOrderViewController: UITableViewController {
 
     override func numberOfSections(in _: UITableView) -> Int { 2 }
 
-    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 2 : rows.count }
+    override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { section == 0 ? 1 : rows.count }
 
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         section == 0 ? L("Сортировка") : L("Подписки")
@@ -107,21 +116,32 @@ final class CardServerOrderViewController: UITableViewController {
         cell.backgroundColor = FormViewController.cellColor
         cell.selectionStyle = .default
         if indexPath.section == 0 {
-            let byName = indexPath.row == 0
-            let sign = byName ? "textformat.abc" : "hand.draw"
-            var content = cell.defaultContentConfiguration()
-            content.text = byName ? L("По имени") : L("Вручную")
-            content.textProperties.font = Theme.font(17)
-            content.textProperties.color = Theme.text
-            content.image = FormViewController.icon(sign, tint: FormViewController.signTint(sign))
-            cell.contentConfiguration = content
-            let chosen = Prefs.arrangement.byName == byName
-            let mark = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)))
-            mark.tintColor = Theme.accentInk
-            mark.isHidden = !chosen
-            cell.editingAccessoryView = mark
+            // Variant 4: «По имени | Вручную» as two segments in one row.
+            let segments = UISegmentedControl(items: [L("По имени"), L("Вручную")])
+            segments.selectedSegmentIndex = Prefs.arrangement.byName ? 0 : 1
+            segments.setTitleTextAttributes([.font: Theme.font(14, .medium), .foregroundColor: UIColor.secondaryLabel], for: .normal)
+            segments.setTitleTextAttributes([.font: Theme.font(14, .semibold), .foregroundColor: Theme.text], for: .selected)
+            segments.addAction(UIAction { [weak self, weak segments] _ in
+                guard let self, let segments else { return }
+                let byName = segments.selectedSegmentIndex == 0
+                guard Prefs.arrangement.byName != byName else { return }
+                Haptics.selection()
+                var next = Prefs.arrangement
+                next.byName = byName
+                Prefs.arrangement = next
+                UIView.transition(with: self.tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.reload() }
+            }, for: .valueChanged)
+            segments.translatesAutoresizingMaskIntoConstraints = false
+            cell.contentView.addSubview(segments)
+            NSLayoutConstraint.activate([
+                segments.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor, constant: 10),
+                segments.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor, constant: -10),
+                segments.topAnchor.constraint(equalTo: cell.contentView.topAnchor, constant: 8),
+                segments.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor, constant: -8),
+                segments.heightAnchor.constraint(equalToConstant: 34),
+            ])
+            cell.selectionStyle = .none
             cell.showsReorderControl = false
-            cell.accessibilityTraits = chosen ? [.button, .selected] : [.button]
             return cell
         }
         let row = rows[indexPath.row]
@@ -130,9 +150,15 @@ final class CardServerOrderViewController: UITableViewController {
         case let .subscription(subscription):
             if subscription.isStandalone, let node = subscription.nodes.first {
                 let label = App.shared.store.label(of: node, in: subscription)
-                line = Self.serverLine(name: label.text, flag: Theme.flag(label.countryCode), badges: node.facts.badges, inset: false)
+                line = Self.serverLine(name: label.text, flag: Theme.flag(label.countryCode), inset: false)
             } else {
-                let name = UILabel(subscription.name, font: Theme.font(17, .semibold), color: Theme.text)
+                // The accent marker, as the subscriptions' on the home screen.
+                let marker = UIView()
+                marker.backgroundColor = Theme.accentInk
+                marker.layer.cornerRadius = 2
+                marker.translatesAutoresizingMaskIntoConstraints = false
+                NSLayoutConstraint.activate([marker.widthAnchor.constraint(equalToConstant: 4), marker.heightAnchor.constraint(equalToConstant: 22)])
+                let name = UILabel(subscription.name, font: Theme.font(17), color: Theme.text)
                 name.lineBreakMode = .byTruncatingTail
                 name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
                 let count = UILabel("\(subscription.nodes.count)", font: Theme.font(15), color: .secondaryLabel)
@@ -142,17 +168,20 @@ final class CardServerOrderViewController: UITableViewController {
                 chevron.setContentHuggingPriority(.required, for: .horizontal)
                 if unfolded.contains(subscription.id) { chevron.transform = CGAffineTransform(rotationAngle: .pi - 0.0001) }
                 chevron.tag = 7
-                line = UIStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), count, chevron])
+                line = UIStackView(.horizontal, spacing: 8, alignment: .center, [marker, name, UIView(), count, chevron])
+                line.setCustomSpacing(12, after: marker)
                 cell.accessibilityValue = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
             }
         case let .server(subscription, node):
             let label = labels[subscription.id]?[node.id] ?? ServerLabels.Label(text: node.name, countryCode: nil)
-            line = Self.serverLine(name: label.text, flag: Theme.flag(label.countryCode), badges: node.facts.badges, inset: true)
+            line = Self.serverLine(name: label.text, flag: Theme.flag(label.countryCode), inset: true)
             cell.selectionStyle = .none
         }
+        let isServer: Bool
+        if case .server = row { isServer = true } else { isServer = false }
         cell.contentView.addSubview(line)
-        line.pin(to: cell.contentView, insets: UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 6))
-        line.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+        line.pin(to: cell.contentView, insets: UIEdgeInsets(top: isServer ? 4 : 10, left: 16, bottom: isServer ? 4 : 10, right: 6))
+        line.heightAnchor.constraint(greaterThanOrEqualToConstant: isServer ? 32 : 36).isActive = true
         let key = self.key(row)
         cell.editingAccessoryView = pinButton(pinned: Prefs.arrangement.isPinned(key)) { [weak self] in self?.togglePin(key) }
         cell.showsReorderControl = true
@@ -160,49 +189,39 @@ final class CardServerOrderViewController: UITableViewController {
         return cell
     }
 
-    private static func serverLine(name text: String, flag: String?, badges tags: [String], inset: Bool) -> UIStackView {
-        let name = UILabel(text, font: Theme.font(17, .medium), color: Theme.text)
+    /// A server: its flag and its name, one short line.
+    private static func serverLine(name text: String, flag: String?, inset: Bool) -> UIStackView {
+        let name = UILabel(text, font: Theme.font(16), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        var texts: [UIView] = [name]
-        if !tags.isEmpty {
-            let badges = BadgeRow()
-            badges.set(tags)
-            badges.heightAnchor.constraint(equalToConstant: 17).isActive = true
-            texts.append(badges)
-        }
-        let text = UIStackView(.vertical, spacing: 5, alignment: .leading, texts)
         let lead: UIView
         if let flag {
-            lead = UILabel(flag, font: .systemFont(ofSize: 22))
+            lead = UILabel(flag, font: .systemFont(ofSize: 19))
         } else {
-            let globe = UIImageView(image: MinimalIcons.unplaced(22))
+            let globe = UIImageView(image: MinimalIcons.unplaced(19))
             globe.tintColor = .secondaryLabel
             globe.contentMode = .center
             lead = globe
         }
         lead.translatesAutoresizingMaskIntoConstraints = false
-        lead.widthAnchor.constraint(equalToConstant: 30).isActive = true
-        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [lead, text])
+        lead.widthAnchor.constraint(equalToConstant: 26).isActive = true
+        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [lead, name])
         if inset {
             line.isLayoutMarginsRelativeArrangement = true
-            line.layoutMargins = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
+            line.layoutMargins = UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 0)
         }
         return line
     }
 
+    /// Variant 4's pin: small, grey when free, dark when pinned; no circle, no glow.
     private func pinButton(pinned: Bool, action: @escaping () -> Void) -> UIView {
-        let back = UIView(frame: CGRect(x: 0, y: 0, width: 34, height: 34))
-        back.layer.cornerRadius = 17
-        back.backgroundColor = pinned ? Theme.accent.withAlphaComponent(0.14) : .clear
         let pin = UIButton(type: .system)
-        pin.setImage(UIImage(systemName: pinned ? "pin.fill" : "pin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
-        pin.tintColor = pinned ? Theme.accentInk : .tertiaryLabel
-        pin.frame = back.bounds
+        pin.frame = CGRect(x: 0, y: 0, width: 30, height: 30)
+        pin.setImage(UIImage(systemName: pinned ? "pin.fill" : "pin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)), for: .normal)
+        pin.tintColor = pinned ? Theme.text : UIColor.tertiaryLabel.withAlphaComponent(0.5)
         pin.accessibilityLabel = pinned ? L("Открепить") : L("Закрепить")
         pin.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        back.addSubview(pin)
-        return back
+        return pin
     }
 
     private func togglePin(_ key: String) {
@@ -215,37 +234,60 @@ final class CardServerOrderViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.section == 0 {
-            let byName = indexPath.row == 0
-            guard Prefs.arrangement.byName != byName else { return }
-            Haptics.selection()
-            var next = Prefs.arrangement
-            next.byName = byName
-            Prefs.arrangement = next
-            UIView.transition(with: tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.reload() }
-            return
-        }
+        if indexPath.section == 0 { return }
         guard case let .subscription(subscription) = rows[indexPath.row], !subscription.isStandalone else { return }
         fold(subscription, at: indexPath)
     }
 
     /// A subscription folds open into its servers under it, or folds them away.
+    /// PTLab 3.25 (the owner: big ones folded in jerks): only the rows that can be seen are
+    /// animated; the rest go in (or out) at once, below the screen, where nothing shows it.
     private func fold(_ subscription: Subscription, at path: IndexPath) {
-        let open = !unfolded.contains(subscription.id)
-        if open { unfolded.insert(subscription.id) } else { unfolded.remove(subscription.id) }
+        guard !folding else { return }
+        let id = subscription.id
+        let open = !unfolded.contains(id)
+        let all = servers[id]?.count ?? 0
+        let head = tableView.rectForRow(at: path)
+        let room = max(0, tableView.contentOffset.y + tableView.bounds.height - head.maxY)
+        let seen = min(all, Int(room / 32) + 2)
+        let paths: (Range<Int>) -> [IndexPath] = { range in range.map { IndexPath(row: path.row + 1 + $0, section: 1) } }
         Haptics.item()
-        let count = servers[subscription.id]?.count ?? 0
-        let paths = (0 ..< count).map { IndexPath(row: path.row + 1 + $0, section: 1) }
-        rows = flatten()
+        folding = true
         if let chevron = tableView.cellForRow(at: path)?.contentView.viewWithTag(7) {
             UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.beginFromCurrentState]) {
                 chevron.transform = open ? CGAffineTransform(rotationAngle: .pi - 0.0001) : .identity
             }
         }
-        tableView.performBatchUpdates {
-            if open { tableView.insertRows(at: paths, with: .fade) } else { tableView.deleteRows(at: paths, with: .fade) }
-        } completion: { _ in
-            InnerLook.settle(self.tableView)
+        if open {
+            unfolded.insert(id)
+            limit[id] = seen
+            rows = flatten()
+            tableView.performBatchUpdates {
+                tableView.insertRows(at: paths(0 ..< seen), with: .fade)
+            } completion: { _ in
+                self.limit[id] = nil
+                if all > seen {
+                    self.rows = self.flatten()
+                    UIView.performWithoutAnimation { self.tableView.insertRows(at: paths(seen ..< all), with: .none) }
+                }
+                self.folding = false
+                InnerLook.settle(self.tableView)
+            }
+        } else {
+            if all > seen {
+                limit[id] = seen
+                rows = flatten()
+                UIView.performWithoutAnimation { tableView.deleteRows(at: paths(seen ..< all), with: .none) }
+            }
+            unfolded.remove(id)
+            limit[id] = nil
+            rows = flatten()
+            tableView.performBatchUpdates {
+                tableView.deleteRows(at: paths(0 ..< min(seen, all)), with: .fade)
+            } completion: { _ in
+                self.folding = false
+                InnerLook.settle(self.tableView)
+            }
         }
         InnerLook.settle(tableView)
     }
