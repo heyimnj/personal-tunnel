@@ -704,10 +704,43 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
 
     /// PTLab 3.13: an open subscription's actions are as tall as its head's card with the
     /// description, past the head's own bottom; their buttons there still take touches.
+    /// PTLab 3.14 (the owner: swiping such a head back, it sometimes shut at once, under a
+    /// finger that had hardly moved): a touch on the description beside the actions reached
+    /// the list, whose touch closes an open swipe. Now the whole swiped card, description and
+    /// all, is the row's: the finger takes it back, a tap closes it as on the head.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if super.point(inside: point, with: event) { return true }
-        guard plateTrim < 0, !plate.isHidden, plate.frame.width > 1 else { return false }
-        return plate.convert(plate.bounds, to: self).contains(point)
+        guard plateTrim < 0, offset < -0.5 else { return false }
+        return point.y >= 0 && point.y <= contentHeight - plateTrim && point.x >= 0 && point.x <= bounds.width
+    }
+
+    /// A touch there stays with the row (passed on, it reached the list, which closes the swipe
+    /// at once); let go without a swipe, it closes the actions as a tap on the head does.
+    private var touchedBelow = false
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let touch = touches.first, touch.location(in: self).y > bounds.height {
+            touchedBelow = true
+            return
+        }
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touchedBelow {
+            touchedBelow = false
+            if !panning { close(animated: true) }
+            return
+        }
+        super.touchesEnded(touches, with: event)
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if touchedBelow {
+            touchedBelow = false
+            return
+        }
+        super.touchesCancelled(touches, with: event)
     }
 }
 
@@ -1474,6 +1507,9 @@ final class SurfaceView: UIView {
     private var bandKey: CGRect = .zero
     /// PTLab 3.10: the swiped head's outline while it parts (its lower corners round as the gap opens).
     private let swipeMask = CAShapeLayer()
+    private let partMask = CAShapeLayer()
+    /// The head stands apart (PTLab 3.14): the list leaves the filters' mask to the surface.
+    var isParting: Bool { filters.layer.mask === partMask }
     private var swipeKey: CGRect = .zero
     private static let bandGap: CGFloat = 8
     /// The head card's own coloured edge («strip»), so the head keeps it as it parts.
@@ -1572,6 +1608,7 @@ final class SurfaceView: UIView {
         layer.insertSublayer(band, above: plate.layer)
         bodyEdge.actions = band.actions
         swipeMask.actions = band.actions
+        partMask.actions = band.actions
         bodyEdge.isHidden = true
         layer.insertSublayer(bodyEdge, above: band)
         addSubview(swipeClip)
@@ -1791,9 +1828,14 @@ final class SurfaceView: UIView {
             // point (PTLab 3.13: 3.11 held it back for the first tenth, and a short swipe seemed
             // to do nothing until let go).
             let part = Self.cardShown(pull, travel: header.railWidth * 0.6)
-            placeBand(height: height, shown: parting ? part : shown, edge: showEdge, parting: parting)
+            // PTLab 3.14 (the owner: the corners should round much sooner, in the first moments):
+            // they are round over the first 16 pt; the gap keeps the 40 %.
+            let t = max(0, min(1, (pull - 0.5) / 16))
+            let round = 1 - (1 - t) * (1 - t)
+            placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
+            if filters.layer.mask === partMask { filters.layer.mask = nil; superview?.setNeedsLayout() }
             band.isHidden = true
             swipeEdge.isHidden = true
             bodyEdge.isHidden = true
@@ -1802,12 +1844,12 @@ final class SurfaceView: UIView {
 
     /// The page-coloured band behind the swiped head (PTLab 3.7): one outline — the
     /// head's height and a gap, its lower corners hollowed by the body's corner radius.
-    private func placeBand(height: CGFloat, shown: CGFloat, edge: Bool, parting: Bool) {
+    private func placeBand(height: CGFloat, shown: CGFloat, round: CGFloat, edge: Bool, parting: Bool) {
         let bodyRadius = max(0, min(plate.layer.cornerRadius, (bounds.height - height) / 2))
         // Parting (PTLab 3.10), the gap and the body's top corners grow with the swipe and
         // the band is whole from the start; otherwise the band fades in at its full size.
         let gap = parting ? Self.bandGap * shown : Self.bandGap
-        let hollow = parting ? bodyRadius * shown : bodyRadius
+        let hollow = parting ? bodyRadius * round : bodyRadius
         let top = height + gap
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -1840,11 +1882,23 @@ final class SurfaceView: UIView {
             bodyEdge.opacity = 1
         }
         bodyEdge.isHidden = !edge
+        // PTLab 3.14 (the owner's screenshot: parting, the rightmost tag stood past the body's
+        // round top): the filters are masked by the body's outline while it parts.
+        if parting, !filters.isHidden, filters.frame.height > 0.5 {
+            let body = CGSize(width: bounds.width, height: max(0, bounds.height - top))
+            var move = CGAffineTransform(translationX: -filters.frame.minX, y: top - filters.frame.minY)
+            let outline = Self.cardPath(body, top: hollow, bottom: bodyRadius).copy(using: &move)
+            partMask.frame = CGRect(origin: filters.contentOffset, size: filters.bounds.size)
+            partMask.path = outline
+            if filters.layer.mask !== partMask { filters.layer.mask = partMask }
+        } else if filters.layer.mask === partMask {
+            filters.layer.mask = nil
+        }
         // The head card takes the body's corners and, in «strip», its own edge.
         let corner = edge || parting ? min(plate.layer.cornerRadius, height / 2) : 22
         if parting {
             // Its lower corners round as the gap opens: square where it still meets the body.
-            let bottom = corner * shown
+            let bottom = corner * round
             if swipeCard.layer.cornerRadius != 0 { swipeCard.layer.cornerRadius = 0 }
             if swipeCard.clipsToBounds { swipeCard.clipsToBounds = false }
             if swipeCard.layer.mask !== swipeMask { swipeCard.layer.mask = swipeMask }
@@ -2578,7 +2632,7 @@ final class ServerListView: UIScrollView {
             // round corner): the bar's own rounded bottom matched the card's only when their
             // bottoms met. Now, while the bar is within the card's lower corners, it is masked
             // by the card's own outline (circular corners, as the card's), wherever it stands.
-            if hasFilters {
+            if hasFilters, !surface.isParting {
                 let radius = surface.shownCornerRadius
                 let inCorner = surface.filters.frame.maxY > surface.bounds.height - radius - 0.5
                 if inCorner {

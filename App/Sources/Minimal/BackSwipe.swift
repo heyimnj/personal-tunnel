@@ -351,7 +351,14 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             #if LAB
             if done, kept != nil, let scroll { BackSwipe.report(scroll, L("конец перехода")) }
             #endif
-            picture?.removeFromSuperview()
+            // PTLab 3.14 (the owner: in 3.13 the back button came in dark and lightened a second
+            // later): the bar shown after the move was complete was a new bar for iOS, its glass
+            // button settling in. It is shown in the move's last frame again, as before; only the
+            // stand-in inset goes after the move is complete.
+            UIView.performWithoutAnimation {
+                picture?.removeFromSuperview()
+                if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
+            }
             from.transform = .identity
             to.transform = .identity
             to.layer.shadowOpacity = 0
@@ -362,7 +369,6 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             UIView.performWithoutAnimation {
                 if let kept { toController.additionalSafeAreaInsets.top = kept }
                 if done, kept != nil, let navigation {
-                    navigation.setNavigationBarHidden(false, animated: false)
                     navigation.view.setNeedsLayout()
                     navigation.view.layoutIfNeeded()
                 }
