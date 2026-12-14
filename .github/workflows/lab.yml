@@ -22,7 +22,9 @@ concurrency:
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    runs-on: macos-26-intel
+    # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
+    # PTLab собирается без ядра — от процессора машины не зависит.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
