@@ -308,7 +308,12 @@ private final class ActionPlate: UIView {
     /// its ends and looked like a sharp-edged strip.
     func place(_ frame: CGRect, radius: CGFloat) {
         let full = frame.height
-        let height = min(full, max(0, frame.width))
+        // PTLab 3.16 (the owner: by a long description the head's card stood taller than its
+        // actions): a card taller than the plate is wide never let the drop reach its height —
+        // the drop was only as tall as the plate was wide. Over the opening the drop now grows
+        // to the card's full height by the time the plate is out.
+        let grown = fullWidth > 0 && full > fullWidth ? frame.width * full / fullWidth : frame.width
+        let height = min(full, max(0, grown))
         let shaped = CGRect(x: frame.minX, y: frame.minY + (full - height) / 2, width: frame.width, height: height)
         if self.frame != shaped { self.frame = shaped }
         // 3.1.9: the rounding goes from the capsule's (half the height) to the
@@ -320,12 +325,13 @@ private final class ActionPlate: UIView {
         // off over its second half.)
         let start = min(full, fullWidth / 2)
         let corner: CGFloat
+        let half = min(height, frame.width) / 2
         if frame.width <= start {
-            corner = height / 2
+            corner = half
         } else {
             let t = max(0, min(1, (frame.width - start) / max(1, fullWidth - start)))
             let eased = t * t * (3 - 2 * t)
-            corner = min(height / 2, height / 2 + (radius - height / 2) * eased)
+            corner = min(half, half + (radius - half) * eased)
         }
         if layer.cornerRadius != corner { layer.cornerRadius = corner }
         // The first points come in as the drop grows, not as a hard-edged speck.
@@ -1834,7 +1840,11 @@ final class SurfaceView: UIView {
             let reach = max(24, header.railWidth * 0.4)
             let t = max(0, min(1, (pull - 3) / (reach - 3)))
             let part = 1 - (1 - t) * (1 - t) * (1 - t)
-            placeBand(height: height, shown: parting ? part : shown, round: parting ? part : 1, edge: showEdge, parting: parting)
+            // PTLab 3.16 (the owner: at the very start the corners were still sharp): the corners
+            // are more than half round from the first point and fully round within 8 pt.
+            let early = max(0, min(1, (pull - 0.5) / 8))
+            let round = max(part, 0.6 + 0.4 * (1 - (1 - early) * (1 - early)))
+            placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
             if filters.layer.mask === partMask { filters.layer.mask = nil; superview?.setNeedsLayout() }

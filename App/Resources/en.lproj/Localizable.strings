@@ -1032,4 +1032,4 @@
 "первое касание" = "first touch";
 "скрыта" = "hidden";
 "[lab] Вход в раздел, %@: отступ сверху %@, смещение %@, безопасная зона %@, низ панели %@" = "[lab] Entering a page, %@: inset top %@, offset %@, safe area %@, bar bottom %@";
-"[lab] Стекло в панели при входе: %@" = "[lab] Glass in the bar going in: %@";
+"[lab] Панель состоит из: %@" = "[lab] The bar is made of: %@";

@@ -287,19 +287,10 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 bar.layoutIfNeeded()
             }
             let barFrame = bar.frame
-            // PTLab 3.15 (the owner: going in, the back button was dark and lightened a second
-            // later): the picture caught the button's glass with nothing behind it — a grey disc —
-            // and the real glass, just shown, took a moment to settle as well. The picture is now
-            // taken with the bar's glass turned off (the chevron and the title only), and the real
-            // bar's glass comes in from clear after the move.
-            let glass = Self.effectViews(in: bar)
-            #if LAB
-            App.shared.core.note(Lf("[lab] Стекло в панели при входе: %@", "\(glass.count)"), level: 4)
-            #endif
-            let effects = glass.map(\.effect)
-            glass.forEach { $0.effect = nil }
             picture = bar.snapshotView(afterScreenUpdates: true)
-            for (view, effect) in zip(glass, effects) { view.effect = effect }
+            #if LAB
+            BackSwipe.listGlass(in: bar)
+            #endif
             let before = toController.additionalSafeAreaInsets.top
             kept = before
             // PTLab 3.12 (the owner's video: going in, the page stood a little low, and the
@@ -363,23 +354,17 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             #if LAB
             if done, kept != nil, let scroll { BackSwipe.report(scroll, L("конец перехода")) }
             #endif
-            // PTLab 3.14 (the owner: in 3.13 the back button came in dark and lightened a second
-            // later): the bar shown after the move was complete was a new bar for iOS, its glass
-            // button settling in. It is shown in the move's last frame again, as before; only the
-            // stand-in inset goes after the move is complete.
+            // PTLab 3.16 (the owner: since 3.13 the back button came in dark and lightened a
+            // second later; in 3.12 it did not): 3.13–3.15 gave the page its own inset back and
+            // laid the whole navigation out again after the move was complete, under a bar already
+            // shown, and the bar's glass settled anew. As in 3.12, the inset goes back and the bar
+            // comes back together, in the move's last frame; what 3.13 fixed (the page a few
+            // points off its top until the first touch) is kept by setting the page at its top
+            // after the move, without laying the navigation out again.
             UIView.performWithoutAnimation {
                 picture?.removeFromSuperview()
+                if let kept { toController.additionalSafeAreaInsets.top = kept }
                 if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
-            }
-            // The real bar's glass comes in from clear, as the picture had none, rather than
-            // showing its first, dark frames.
-            if done, kept != nil, let navigation {
-                let glass = Self.effectViews(in: navigation.navigationBar)
-                let effects = glass.map(\.effect)
-                glass.forEach { $0.effect = nil }
-                UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                    for (view, effect) in zip(glass, effects) { view.effect = effect }
-                }
             }
             from.transform = .identity
             to.transform = .identity
@@ -388,18 +373,9 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             if !done { to.removeFromSuperview() }
             self?.running = nil
             context.completeTransition(done)
-            UIView.performWithoutAnimation {
-                if let kept { toController.additionalSafeAreaInsets.top = kept }
-                if done, kept != nil, let navigation {
-                    navigation.view.setNeedsLayout()
-                    navigation.view.layoutIfNeeded()
-                }
-            }
             guard done, kept != nil, let scroll, let fromTop, fromTop < 1 else { return }
-            let settle = { [weak scroll, weak navigation] in
+            let settle = { [weak scroll] in
                 guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { return }
-                navigation?.view.layoutIfNeeded()
-                scroll.layoutIfNeeded()
                 let top = -scroll.adjustedContentInset.top
                 if abs(scroll.contentOffset.y - top) > 0.5 {
                     scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: false)
@@ -419,17 +395,24 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
 
     func animationEnded(_: Bool) { running = nil }
 
-    /// The glass (and other effects) in a bar, to be turned off for its picture.
-    private static func effectViews(in view: UIView) -> [UIVisualEffectView] {
-        var found: [UIVisualEffectView] = []
-        for sub in view.subviews {
-            if let effect = sub as? UIVisualEffectView, effect.effect != nil { found.append(effect) }
-            found += effectViews(in: sub)
+    #if LAB
+    /// PTLab 3.16: what the bar is made of, once, so its glass can be found by name
+    /// if the button still comes in dark (3.15 looked for effect views: there were none).
+    private static var glassListed = false
+    static func listGlass(in bar: UIView) {
+        guard !glassListed else { return }
+        glassListed = true
+        var names: [String] = []
+        func walk(_ view: UIView, _ depth: Int) {
+            let name = String(describing: type(of: view))
+            let layer = String(describing: type(of: view.layer))
+            if !names.contains(name) { names.append(layer == "CALayer" ? name : name + "/" + layer) }
+            if depth < 8 { view.subviews.forEach { walk($0, depth + 1) } }
         }
-        return found
+        walk(bar, 0)
+        App.shared.core.note(Lf("[lab] Панель состоит из: %@", names.joined(separator: ", ")), level: 4)
     }
 
-    #if LAB
     /// PTLab 3.13: what a page entered stands at, in the log, so a jump can be measured.
     static weak var watched: UIScrollView?
     static func report(_ scroll: UIScrollView, _ stage: String) {
