@@ -14,6 +14,11 @@ final class SubscriptionEditorViewController: UITableViewController {
     private let labels: [String: ServerLabels.Label]
     /// The list redraws in the new order.
     var onSaved: (() -> Void)?
+    /// PTLab 3.22: the inner pages' variant (nil — as in the app): 1 signs in colour,
+    /// 2 the name above the field and the sorting as segments, 3 a big name and the
+    /// sorting as pills, 4 sorting and saving in a glass bar at the bottom.
+    private let look = Trial.innerOn
+    private let dock = FormDock()
 
     static func wrapped(_ subscription: Subscription, onSaved: (() -> Void)? = nil) -> UINavigationController {
         let editor = SubscriptionEditorViewController(subscription)
@@ -55,7 +60,28 @@ final class SubscriptionEditorViewController: UITableViewController {
             save.tintColor = Theme.accentInk
         }
         navigationItem.leftBarButtonItem = close
-        navigationItem.rightBarButtonItem = save
+        if look == .dock {
+            dock.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(dock)
+            if let parent = navigationController?.view {
+                dock.removeFromSuperview()
+                parent.addSubview(dock)
+                NSLayoutConstraint.activate([
+                    dock.leadingAnchor.constraint(equalTo: parent.leadingAnchor, constant: 16),
+                    dock.trailingAnchor.constraint(equalTo: parent.trailingAnchor, constant: -16),
+                    dock.bottomAnchor.constraint(equalTo: parent.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+                    dock.heightAnchor.constraint(equalToConstant: FormDock.height),
+                ])
+            }
+            tableView.contentInset.bottom = FormDock.inset
+            dock.show([
+                InfoLook.Action(symbol: "textformat.abc", title: L("По имени")) { [weak self] in self?.sortByName() },
+                InfoLook.Action(symbol: "speedometer", title: L("По задержке")) { [weak self] in self?.sortByLatency() },
+                InfoLook.Action(symbol: "checkmark", title: L("Сохранить")) { [weak self] in self?.save() },
+            ])
+        } else {
+            navigationItem.rightBarButtonItem = save
+        }
     }
 
     private func save() {
@@ -114,14 +140,19 @@ final class SubscriptionEditorViewController: UITableViewController {
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int {
         switch section {
         case 0: return 1
-        case 1: return 2
+        case 1:
+            switch look {
+            case .compact?, .big?: return 1
+            case .dock?: return 0
+            default: return 2
+            }
         default: return nodes.count
         }
     }
 
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? {
         switch section {
-        case 1: return L("Порядок серверов")
+        case 1: return look == .dock ? nil : L("Порядок серверов")
         case 2: return Lf("Серверы: %@", "\(nodes.count)")
         default: return nil
         }
@@ -137,8 +168,25 @@ final class SubscriptionEditorViewController: UITableViewController {
         cell.selectionStyle = .none
         switch indexPath.section {
         case 0:
-            let icon = UIImageView(image: FormViewController.icon("tag"))
+            let icon = UIImageView(image: look == nil ? FormViewController.icon("tag") : FormViewController.icon("tag", tint: FormViewController.signTint("tag")))
             icon.setContentHuggingPriority(.required, for: .horizontal)
+            if look == .compact || look == .big {
+                // 2: the name small above the field; 3: a big name.
+                let big = look == .big
+                let label = UILabel(L("Название"), font: Theme.font(12), color: .secondaryLabel)
+                let field = UITextField()
+                field.text = name
+                field.font = big ? Theme.fixed(24, .bold) : Theme.font(17)
+                field.textColor = Theme.text
+                field.clearButtonMode = .whileEditing
+                field.returnKeyType = .done
+                field.addAction(UIAction { [weak self, weak field] _ in self?.name = field?.text ?? "" }, for: .editingChanged)
+                field.addAction(UIAction { [weak field] _ in field?.resignFirstResponder() }, for: .editingDidEndOnExit)
+                let column = UIStackView(.vertical, spacing: big ? 4 : 2, alignment: .fill, [label, field])
+                cell.contentView.addSubview(column)
+                column.pin(to: cell.contentView, insets: UIEdgeInsets(top: big ? 14 : 9, left: 20, bottom: big ? 14 : 9, right: 16))
+                return cell
+            }
             let label = UILabel(L("Название"), font: Theme.font(17), color: Theme.text)
             label.setContentHuggingPriority(.required, for: .horizontal)
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -156,9 +204,35 @@ final class SubscriptionEditorViewController: UITableViewController {
             stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 20, bottom: 11, right: 16))
             stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
         case 1:
+            if look == .compact {
+                // 2: both sortings as segments (a tap sorts once).
+                let segments = UISegmentedControl(items: [L("По имени"), L("По задержке")])
+                segments.isMomentary = true
+                segments.setTitleTextAttributes([.font: Theme.font(13, .medium)], for: .normal)
+                segments.addAction(UIAction { [weak self, weak segments] _ in
+                    if segments?.selectedSegmentIndex == 0 { self?.sortByName() } else { self?.sortByLatency() }
+                }, for: .valueChanged)
+                cell.contentView.addSubview(segments)
+                segments.pin(to: cell.contentView, insets: UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16))
+                segments.heightAnchor.constraint(equalToConstant: 32).isActive = true
+                return cell
+            }
+            if look == .big {
+                // 3: both sortings as pills on the page.
+                cell.backgroundColor = .clear
+                let pills = InfoLook.actions([
+                    InfoLook.Action(symbol: "textformat.abc", title: L("По имени")) { [weak self] in self?.sortByName() },
+                    InfoLook.Action(symbol: "speedometer", title: L("По задержке")) { [weak self] in self?.sortByLatency() },
+                ], tall: false)
+                cell.contentView.addSubview(pills)
+                pills.pin(to: cell.contentView)
+                pills.heightAnchor.constraint(equalToConstant: InfoLook.actionsHeight(tall: false)).isActive = true
+                return cell
+            }
             var content = cell.defaultContentConfiguration()
             content.text = indexPath.row == 0 ? L("Упорядочить по имени") : L("Упорядочить по задержке")
-            content.image = FormViewController.icon(indexPath.row == 0 ? "textformat.abc" : "speedometer")
+            let sign = indexPath.row == 0 ? "textformat.abc" : "speedometer"
+            content.image = look == nil ? FormViewController.icon(sign) : FormViewController.icon(sign, tint: FormViewController.signTint(sign))
             content.textProperties.font = Theme.font(17)
             content.textProperties.color = Theme.accentInk
             cell.contentConfiguration = content
@@ -201,7 +275,7 @@ final class SubscriptionEditorViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section == 1 else { return }
+        guard indexPath.section == 1, look != .compact, look != .big else { return }
         if indexPath.row == 0 { sortByName() } else { sortByLatency() }
     }
 

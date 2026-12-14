@@ -45,8 +45,13 @@ final class ServerEditorViewController: FormViewController {
             save.tintColor = Theme.accentInk
         }
         if dismissesItself { navigationItem.leftBarButtonItem = close }
-        navigationItem.rightBarButtonItem = save
+        // PTLab 3.22, inner pages 4: saving is in the bar at the bottom.
+        if inner != .dock { navigationItem.rightBarButtonItem = save }
         tableView.keyboardDismissMode = .interactive
+    }
+
+    override func dockActions() -> [InfoLook.Action] {
+        [InfoLook.Action(symbol: "checkmark", title: L("Сохранить")) { [weak self] in self?.save() }]
     }
 
     private func save() {
@@ -87,7 +92,15 @@ final class ServerEditorViewController: FormViewController {
 
     override func build() -> [FormSection] {
         let proto = draft.proto
-        var sections = [
+        // PTLab 3.22, inner pages 3: a card of the server on top — its name and protocol.
+        var hero: [FormSection] = []
+        if inner == .big {
+            let name = draft.name.isEmpty ? (draft.host.isEmpty ? L("Новый сервер") : draft.host) : draft.name
+            hero = [FormSection([.custom(height: InfoLook.heroHeight(share: false, chips: true, note: false) - 20) {
+                InfoLook.hero(big: name, unit: nil, caption: "", share: nil, chips: [proto.title], note: nil, bigSize: 26)
+            }])]
+        }
+        var sections = hero + [
             FormSection([
                 .symbol("tag", .field(title: L("Название"), placeholder: L("Необязательно"), get: { [weak self] in self?.draft.name ?? "" },
                                       set: { [weak self] in self?.draft.name = $0 }, keyboard: .default)),

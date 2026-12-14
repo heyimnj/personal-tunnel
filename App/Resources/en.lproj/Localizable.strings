@@ -1043,3 +1043,10 @@
 "без ограничения трафика" = "unlimited traffic";
 "Серверов: %@" = "Servers: %@";
 "Устройства: %@" = "Devices: %@";
+
+/* PTLab 3.22: the inner pages' four variants */
+"Обновить всё" = "Update all";
+"Обновление" = "Updating";
+"Изменить, обновить, удалить" = "Edit, update, delete";
+"Ещё: %@" = "More: %@";
+"Вручную" = "Manual";

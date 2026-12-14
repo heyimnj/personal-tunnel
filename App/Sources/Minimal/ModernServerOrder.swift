@@ -19,6 +19,8 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
     /// The card being moved, and where the finger took it.
     private var moving: IndexPath?
     private static let side: CGFloat = 16
+    /// PTLab 3.22, inner pages 4: the order chosen in a glass bar at the bottom.
+    private let dock = FormDock()
 
     static func wrapped() -> UIViewController {
         let navigation = UINavigationController(rootViewController: ModernServerOrderViewController())
@@ -57,12 +59,40 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = 0.35
         collection.addGestureRecognizer(hold)
+        if Trial.innerOn == .dock {
+            dock.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(dock)
+            NSLayoutConstraint.activate([
+                dock.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+                dock.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+                dock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
+                dock.heightAnchor.constraint(equalToConstant: FormDock.height),
+            ])
+            collection.contentInset.bottom = FormDock.inset + 8
+        }
         reload()
+    }
+
+    private func showDock() {
+        guard Trial.innerOn == .dock else { return }
+        let byName = Prefs.arrangement.byName
+        let choose: (Bool) -> Void = { [weak self] on in
+            var next = Prefs.arrangement
+            next.byName = on
+            Prefs.arrangement = next
+            Haptics.selection()
+            self?.reload()
+        }
+        dock.show([
+            InfoLook.Action(symbol: byName ? "checkmark" : "", title: L("По имени")) { choose(true) },
+            InfoLook.Action(symbol: byName ? "" : "checkmark", title: L("Вручную")) { choose(false) },
+        ], plain: true)
     }
 
     @objc private func close() { dismiss(animated: true) }
 
     private func reload() {
+        showDock()
         let arrangement = Prefs.arrangement
         let store = App.shared.store
         subscriptions = arrangement.sorted(App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }, key: { Arrangement.subscription($0.id) }, name: { $0.name })
@@ -298,7 +328,7 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
                 Prefs.arrangement = next
                 self?.reload()
             }
-            header.byName.isOn = Prefs.arrangement.byName
+            header.show(byName: Prefs.arrangement.byName)
             return header
         }
         let header = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: GroupHeader.id, for: indexPath) as! GroupHeader
@@ -337,6 +367,11 @@ private final class TopHeader: UICollectionReusableView {
     let byName = AccentSwitch()
     var onByName: ((Bool) -> Void)?
     private static let note = L("Закреплённые серверы остаются сверху. Ручной порядок сохраняется при выборе сервера. Перетаскивание включает ручной порядок.")
+    /// PTLab 3.22: the inner pages' variant — 1 the switch on a signed card, 2 segments,
+    /// 3 pills, 4 none here (the choice is in the bar at the bottom).
+    private let look = Trial.innerOn
+    private let segments = UISegmentedControl(items: [L("По имени"), L("Вручную")])
+    private var pills: [UIButton] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -346,17 +381,51 @@ private final class TopHeader: UICollectionReusableView {
             guard let self else { return }
             self.onByName?(self.byName.isOn)
         }, for: .valueChanged)
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [UILabel(L("Сортировать по имени"), font: Theme.font(17, .medium)), UIView(), byName])
-        let card = UIView()
-        card.backgroundColor = SurfaceView.card
-        card.layer.cornerRadius = 22
-        card.layer.cornerCurve = .continuous
-        card.addSubview(row)
-        row.pin(to: card, insets: UIEdgeInsets(top: 12, left: 18, bottom: 12, right: 16))
+        var parts: [UIView] = []
+        switch look ?? .cards {
+        case .cards:
+            let sign = UIImageView(image: FormViewController.icon("textformat.abc", tint: FormViewController.signTint("textformat.abc")))
+            sign.isHidden = look == nil
+            let row = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, UILabel(L("Сортировать по имени"), font: Theme.font(17, .medium)), UIView(), byName])
+            let card = UIView()
+            card.backgroundColor = SurfaceView.card
+            card.layer.cornerRadius = 22
+            card.layer.cornerCurve = .continuous
+            card.addSubview(row)
+            row.pin(to: card, insets: UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
+            parts.append(card)
+        case .compact:
+            segments.setTitleTextAttributes([.font: Theme.font(13, .medium)], for: .normal)
+            segments.setTitleTextAttributes([.font: Theme.font(13, .semibold)], for: .selected)
+            segments.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                Haptics.selection()
+                self.onByName?(self.segments.selectedSegmentIndex == 0)
+            }, for: .valueChanged)
+            segments.heightAnchor.constraint(equalToConstant: 32).isActive = true
+            parts.append(segments)
+        case .big:
+            for (index, title) in [L("По имени"), L("Вручную")].enumerated() {
+                let pill = UIButton(type: .system)
+                pill.addAction(UIAction { [weak self] _ in
+                    Haptics.selection()
+                    self?.onByName?(index == 0)
+                }, for: .touchUpInside)
+                pill.configuration = Self.pill(title, on: false)
+                pills.append(pill)
+            }
+            let row = UIStackView(.horizontal, spacing: 8, alignment: .fill, pills)
+            row.distribution = .fillEqually
+            row.heightAnchor.constraint(equalToConstant: 40).isActive = true
+            parts.append(row)
+        case .dock:
+            break
+        }
         let note = UILabel(Self.note, font: Theme.font(13), color: .secondaryLabel, lines: 0)
         let caption = OrderCaption(L("Подписки"))
-        let stack = UIStackView(.vertical, spacing: 8, alignment: .fill, [card, Classic.padded(note, UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)), caption])
-        stack.setCustomSpacing(22, after: stack.arrangedSubviews[1])
+        parts += [Classic.padded(note, UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6)), caption]
+        let stack = UIStackView(.vertical, spacing: 8, alignment: .fill, parts)
+        stack.setCustomSpacing(22, after: parts[parts.count - 2])
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 12, left: 16, bottom: 0, right: 16))
     }
@@ -364,12 +433,41 @@ private final class TopHeader: UICollectionReusableView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    /// The card (55), the note's lines, the caption (20) and the gaps.
+    private static func pill(_ title: String, on: Bool) -> UIButton.Configuration {
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = title
+        configuration.cornerStyle = .capsule
+        configuration.baseBackgroundColor = on ? Theme.accent : SurfaceView.card
+        configuration.baseForegroundColor = on ? Theme.onAccent : Theme.text
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = Theme.font(15, .semibold)
+            return attributes
+        }
+        return configuration
+    }
+
+    func show(byName on: Bool) {
+        byName.isOn = on
+        segments.selectedSegmentIndex = on ? 0 : 1
+        for (index, pill) in pills.enumerated() {
+            pill.configuration = Self.pill(index == 0 ? L("По имени") : L("Вручную"), on: (index == 0) == on)
+        }
+    }
+
+    /// The control (by the variant), the note's lines, the caption (20) and the gaps.
     static func height(for width: CGFloat) -> CGFloat {
         let font = Theme.font(13)
         let text = (note as NSString).boundingRect(with: CGSize(width: width - 32 - 12, height: .greatestFiniteMagnitude),
                                                    options: [.usesLineFragmentOrigin], attributes: [.font: font], context: nil)
-        return 12 + 55 + 8 + ceil(text.height) + 22 + 20
+        let control: CGFloat
+        switch Trial.innerOn ?? .cards {
+        case .cards: control = 55 + 8
+        case .compact: control = 32 + 8
+        case .big: control = 40 + 8
+        case .dock: control = 0
+        }
+        return 12 + control + ceil(text.height) + 22 + 20
     }
 }
 

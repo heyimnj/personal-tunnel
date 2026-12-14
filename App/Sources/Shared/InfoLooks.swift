@@ -43,8 +43,8 @@ enum InfoLook {
     }
 
     /// Б: a large figure, a line under it, a bar of the share, chips and a quiet note.
-    static func hero(big: String, unit: String?, caption: String, share: CGFloat?, chips texts: [String], note: String?) -> UIView {
-        let figure = NSMutableAttributedString(string: big, attributes: [.font: Theme.fixed(44, .bold), .foregroundColor: Theme.text])
+    static func hero(big: String, unit: String?, caption: String, share: CGFloat?, chips texts: [String], note: String?, bigSize: CGFloat = 44) -> UIView {
+        let figure = NSMutableAttributedString(string: big, attributes: [.font: Theme.fixed(bigSize, .bold), .foregroundColor: Theme.text])
         if let unit {
             figure.append(NSAttributedString(string: " " + unit, attributes: [.font: Theme.fixed(20, .semibold), .foregroundColor: UIColor.secondaryLabel]))
         }
@@ -55,7 +55,7 @@ enum InfoLook {
         top.heightAnchor.constraint(equalToConstant: 52).isActive = true
         let line = UILabel(caption, font: Theme.font(15), color: .secondaryLabel)
         line.heightAnchor.constraint(equalToConstant: 20).isActive = true
-        var parts: [UIView] = [top, line]
+        var parts: [UIView] = caption.isEmpty ? [top] : [top, line]
         if let share {
             let bar = bar(share, tint: share > 0.85 ? .systemRed : Theme.accent)
             let holder = UIView()
@@ -146,6 +146,7 @@ enum InfoLook {
     struct Action {
         let symbol: String
         let title: String
+        var destructive = false
         let run: () -> Void
     }
 
@@ -159,7 +160,7 @@ enum InfoLook {
             configuration.imagePadding = tall ? 6 : 5
             configuration.cornerStyle = tall ? .large : .capsule
             configuration.baseBackgroundColor = FormViewController.cellColor
-            configuration.baseForegroundColor = Theme.accentInk
+            configuration.baseForegroundColor = action.destructive ? .systemRed : Theme.accentInk
             configuration.titleLineBreakMode = .byTruncatingTail
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
             configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in

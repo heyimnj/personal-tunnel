@@ -27,14 +27,14 @@ enum Trial {
     /// the «strip» server panel and spring «а»; the lab keeps its switches.
     static var bar: Bar {
         #if LAB
-        Bar(rawValue: UserDefaults.standard.string(forKey: barKey) ?? "") ?? .underline
+        .underline
         #else
         .underline
         #endif
     }
     static var settings: Settings {
         #if LAB
-        Settings(rawValue: UserDefaults.standard.string(forKey: settingsKey) ?? "") ?? .labelled
+        .labelled
         #else
         .labelled
         #endif
@@ -42,7 +42,7 @@ enum Trial {
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool {
         #if LAB
-        UserDefaults.standard.object(forKey: cardRowsKey) as? Bool ?? true
+        true
         #else
         true
         #endif
@@ -117,7 +117,7 @@ enum Trial {
     static let closeSpringKey = "pt.lab.trial.closeSpring"
     static var closeSpring: CloseSpring {
         #if LAB
-        CloseSpring(rawValue: UserDefaults.standard.string(forKey: closeSpringKey) ?? "") ?? .soft
+        .soft
         #else
         .soft
         #endif
@@ -136,10 +136,30 @@ enum Trial {
     /// «summary» (В) — the page's switches as pills on top, the info as tiles.
     enum Forms: String, CaseIterable { case off, cards, single, summary }
     static let formsKey = "pt.lab.trial.forms"
+
+    /// PTLab 3.22 (the owner, 14.12: «all four variants» of the mock-up of the inner pages):
+    /// the settings' inner pages and the edit pages, on look А. 1 «cards» — signed cards,
+    /// each subscription's actions in its card; 2 «compact» — one line a subscription, sorting
+    /// in segments, fields' names above their values; 3 «big» — big cards, the group's name
+    /// and sign inside its card, actions as pills; 4 «dock» — the main actions in a glass bar
+    /// at the bottom, the rarer groups folded under «Ещё».
+    enum Inner: String, CaseIterable { case cards, compact, big, dock }
+    static let innerKey = "pt.lab.trial.inner"
+    /// The variant where the trial looks are on (the lab, the modern style); nil — as in the app.
+    static var innerOn: Inner? { forms == .cards ? inner : nil }
+    static var inner: Inner {
+        #if LAB
+        guard Prefs.style == .minimal else { return .cards }
+        return Inner(rawValue: UserDefaults.standard.string(forKey: innerKey) ?? "") ?? .cards
+        #else
+        return .cards
+        #endif
+    }
     static var forms: Forms {
         #if LAB
         guard Prefs.style == .minimal else { return .off }
-        return Forms(rawValue: UserDefaults.standard.string(forKey: formsKey) ?? "") ?? .cards
+        // PTLab 3.22 (the owner chose А, 14.12): no switch any more.
+        return .cards
         #else
         return .off
         #endif
@@ -151,7 +171,7 @@ enum Trial {
         return .strip
         #else
         if let kept = keptServers { return kept }
-        let value = Servers(rawValue: UserDefaults.standard.string(forKey: serversKey) ?? "") ?? .strip
+        let value = Servers.strip
         keptServers = value
         return value
         #endif

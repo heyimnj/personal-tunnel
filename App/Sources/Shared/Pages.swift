@@ -1116,6 +1116,7 @@ final class SubscriptionsViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
+        if look == .cards { return trialBuild() }
         var sections = [FormSection([
             .button(title: L("Добавить сервер или подписку"), destructive: false) { [weak self] in
                 if let self { AddServerFlow.present(from: self) }
@@ -1160,6 +1161,209 @@ final class SubscriptionsViewController: FormViewController {
             sections.append(FormSection(subscription.name, footer: footer, rows))
         }
         return sections
+    }
+
+    // MARK: PTLab 3.22 — the four variants of the inner pages
+
+    override func dockActions() -> [InfoLook.Action] {
+        [InfoLook.Action(symbol: "arrow.clockwise", title: L("Обновить всё")) { App.shared.refreshAll() },
+         InfoLook.Action(symbol: "plus", title: L("Добавить")) { [weak self] in if let self { AddServerFlow.present(from: self) } }]
+    }
+
+    private var updateRows: [FormRow] {
+        [
+            .toggle(title: L("Автообновление подписок"), get: { Prefs.autoUpdateSubscriptions }, set: { Prefs.autoUpdateSubscriptions = $0 }),
+            .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную.")),
+            .picker(title: L("Время обновления"), options: Prefs.subscriptionUpdateOptions,
+                    get: { String(Prefs.subscriptionUpdateHour) }, set: { Prefs.subscriptionUpdateHour = Int($0) ?? SubscriptionSchedule.everyDay }),
+        ]
+    }
+
+    private var topActions: FormSection {
+        FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { [weak self] in
+            InfoLook.actions([
+                InfoLook.Action(symbol: "plus", title: L("Добавить")) { if let self { AddServerFlow.present(from: self) } },
+                InfoLook.Action(symbol: "arrow.clockwise", title: L("Обновить всё")) { App.shared.refreshAll() },
+            ], tall: false)
+        }])
+    }
+
+    private func subscriptionActions(_ subscription: Subscription) -> [InfoLook.Action] {
+        var actions: [InfoLook.Action] = []
+        let id = subscription.id
+        if subscription.isRemote { actions.append(InfoLook.Action(symbol: "arrow.clockwise", title: L("Обновить")) { App.shared.refresh(id) }) }
+        actions.append(InfoLook.Action(symbol: "pencil", title: L("Изменить")) { [weak self] in self?.edit(id) })
+        actions.append(InfoLook.Action(symbol: "trash", title: L("Удалить"), destructive: true) { [weak self] in self?.confirmDelete(id) })
+        return actions
+    }
+
+    fileprivate func edit(_ id: Int64) {
+        guard let subscription = App.shared.library.subscription(id) else { return }
+        present(SubscriptionEditorViewController.wrapped(subscription), animated: true)
+    }
+
+    fileprivate func confirmDelete(_ id: Int64, then done: (() -> Void)? = nil) {
+        guard let subscription = App.shared.library.subscription(id) else { return }
+        let alert = UIAlertController(title: nil, message: Lf("Удалить «%@»?", "\(subscription.name)"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
+        alert.addAction(UIAlertAction(title: L("Удалить"), style: .destructive) { _ in
+            App.shared.delete(subscription: id)
+            done?()
+        })
+        present(alert, animated: true)
+    }
+
+    static func facts(_ subscription: Subscription, signs: Bool) -> [FormRow] {
+        func sign(_ symbol: String, _ row: FormRow) -> FormRow { signs ? .symbol(symbol, row) : row }
+        var rows: [FormRow] = [
+            sign("server.rack", .value(title: Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов")), detail: { L("обновлена ") + Format.ago(subscription.updatedAt) })),
+        ]
+        if let expires = subscription.info.expiresAt {
+            let formatter = DateFormatter()
+            formatter.locale = Language.locale
+            formatter.dateStyle = .medium
+            rows.append(sign("calendar", .value(title: L("Действует до"), detail: { formatter.string(from: expires) })))
+        }
+        if let used = subscription.info.usedBytes {
+            rows.append(sign("arrow.up.arrow.down", .value(title: L("Трафик"), detail: {
+                Format.traffic(used) + (subscription.info.isLimited ? L(" из ") + Format.traffic(subscription.info.totalBytes ?? 0) : L(" · без лимита"))
+            })))
+        }
+        return rows
+    }
+
+    static func identityRow(_ subscription: Subscription, signs: Bool) -> FormRow? {
+        guard subscription.isRemote else { return nil }
+        let id = subscription.id
+        let row = FormRow.toggle(title: L("Передавать данные устройства провайдеру"), get: { App.shared.library.subscription(id)?.sendsDeviceIdentity ?? true }, set: { value in
+            App.setSendsDeviceData(value, for: id)
+        })
+        return signs ? .symbol("iphone", row) : row
+    }
+
+    /// One line of a subscription: servers, traffic, days left.
+    static func summary(_ subscription: Subscription) -> String {
+        var parts = [Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))]
+        if let traffic = MinimalServersViewController.trafficText(subscription.info) { parts.append(traffic) }
+        if let expires = subscription.info.expiresAt, expires > Date() {
+            let calendar = Calendar.current
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: expires)).day ?? 0
+            parts.append(Format.plural(days, L("день"), L("дня"), L("дней")))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func trialBuild() -> [FormSection] {
+        let shown = App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }
+        let warnings: (Subscription) -> String? = { $0.warnings.first }
+        switch inner {
+        case .cards:
+            // 1: each subscription's card with its actions under it.
+            var sections = [FormSection([
+                .link(symbol: "plus", title: L("Добавить сервер или подписку")) { [weak self] in if let self { AddServerFlow.present(from: self) } },
+                .symbol("arrow.clockwise", .button(title: L("Обновить подписки"), destructive: false) { App.shared.refreshAll() }),
+            ] + updateRows)]
+            for subscription in shown {
+                var rows = Self.facts(subscription, signs: true)
+                if let identity = Self.identityRow(subscription, signs: true) { rows.append(identity) }
+                let actions = subscriptionActions(subscription)
+                rows.append(.custom(height: 34) { InfoLook.actions(actions, tall: false) })
+                sections.append(FormSection(subscription.name, footer: warnings(subscription), rows))
+            }
+            return sections
+        case .compact:
+            // 2: one line a subscription; its actions on its own page.
+            let rows: [FormRow] = shown.map { subscription in
+                .item(title: subscription.name, detail: Self.summary(subscription)) { [weak self] in
+                    self?.navigationController?.pushViewController(SubscriptionDetailsViewController(subscription.id), animated: true)
+                }
+            }
+            return [topActions] + (rows.isEmpty ? [] : [FormSection(L("Подписки"), rows)]) + [FormSection(L("Обновление"), updateRows)]
+        case .big:
+            // 3: a big card a subscription, its actions as pills under it.
+            var sections = [topActions]
+            for subscription in shown {
+                let info = subscription.info
+                let share = MinimalServersViewController.trafficShare(info)
+                let big: String
+                let unit: String?
+                let caption: String
+                if let used = info.usedBytes {
+                    let parts = Format.traffic(used).split(separator: " ", maxSplits: 1).map(String.init)
+                    big = parts.first ?? ""
+                    unit = parts.count > 1 ? parts[1] : nil
+                    caption = info.isLimited ? Lf("из %@", Format.traffic(info.totalBytes ?? 0)) : L("без ограничения трафика")
+                } else {
+                    big = "\(subscription.nodes.count)"
+                    unit = nil
+                    caption = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
+                }
+                let note = MinimalServersViewController.expiryText(info)
+                let actions = subscriptionActions(subscription)
+                sections.append(FormSection(subscription.name, footer: warnings(subscription), [
+                    .custom(height: InfoLook.heroHeight(share: share != nil, chips: false, note: note != nil)) {
+                        InfoLook.hero(big: big, unit: unit, caption: caption, share: share, chips: [], note: note)
+                    },
+                ]))
+                sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { InfoLook.actions(actions, tall: false) }]))
+            }
+            sections.append(FormSection(L("Обновление"), updateRows))
+            return sections
+        case .dock:
+            // 4: the numbers; editing, updating and deleting on the subscription's page; adding and updating all in the bar.
+            var sections: [FormSection] = shown.map { subscription in
+                FormSection(subscription.name, Self.facts(subscription, signs: true) + [
+                    .link(symbol: "ellipsis", title: L("Изменить, обновить, удалить")) { [weak self] in
+                        self?.navigationController?.pushViewController(SubscriptionDetailsViewController(subscription.id), animated: true)
+                    },
+                ])
+            }
+            sections.append(FormSection(L("Обновление"), updateRows))
+            return sections
+        }
+    }
+}
+
+/// PTLab 3.22, inner pages 2 and 4: one subscription — its numbers and its actions.
+final class SubscriptionDetailsViewController: FormViewController {
+    private let id: Int64
+
+    init(_ id: Int64) {
+        self.id = id
+        super.init(title: App.shared.library.subscription(id)?.name ?? L("Подписка"))
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in
+            guard let self else { return }
+            if App.shared.library.subscription(self.id) == nil { self.navigationController?.popViewController(animated: true) } else { self.rebuild() }
+        }
+    }
+
+    private func edit() {
+        guard let subscription = App.shared.library.subscription(id) else { return }
+        present(SubscriptionEditorViewController.wrapped(subscription), animated: true)
+    }
+
+    override func build() -> [FormSection] {
+        guard let subscription = App.shared.library.subscription(id) else { return [] }
+        let id = self.id
+        var rows = SubscriptionsViewController.facts(subscription, signs: true)
+        if let identity = SubscriptionsViewController.identityRow(subscription, signs: true) { rows.append(identity) }
+        var actions: [FormRow] = [.symbol("pencil", .button(title: L("Изменить"), destructive: false) { [weak self] in self?.edit() })]
+        if subscription.isRemote { actions.append(.symbol("arrow.clockwise", .button(title: L("Обновить"), destructive: false) { App.shared.refresh(id) })) }
+        return [
+            FormSection(footer: subscription.warnings.first, rows),
+            FormSection(actions),
+            FormSection([.button(title: L("Удалить"), destructive: true) { [weak self] in
+                guard let self else { return }
+                let alert = UIAlertController(title: nil, message: Lf("Удалить «%@»?", "\(subscription.name)"), preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
+                alert.addAction(UIAlertAction(title: L("Удалить"), style: .destructive) { _ in App.shared.delete(subscription: id) })
+                self.present(alert, animated: true)
+            }]),
+        ]
     }
 }
 
