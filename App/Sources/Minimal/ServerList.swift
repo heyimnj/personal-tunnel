@@ -701,14 +701,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         guard distance > 0 else { return 0 }
         return limit * (1 - 1 / (distance * 0.55 / limit + 1))
     }
-
-    /// PTLab 3.10: an open subscription's actions are as tall as its head's card with the
-    /// description, past the head's own bottom; their buttons there still take touches.
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if super.point(inside: point, with: event) { return true }
-        guard plateTrim < 0, !plate.isHidden, plate.frame.width > 1 else { return false }
-        return plate.convert(plate.bounds, to: self).contains(point)
-    }
 }
 
 // MARK: - Rows
@@ -1502,7 +1494,7 @@ final class SurfaceView: UIView {
     }
 
     private var shownProgress: CGFloat = -1
-    /// PTLab 3.10 (the owner's video: swiped, an open subscription moved aside whole, as a
+    /// PTLab 3.12 (the owner's video: swiped, an open subscription moved aside whole, as a
     /// closed card): a new colour or a change of traits used to forget the progress
     /// (`shownProgress = -1`) until the list showed it again, and a swipe in between found the
     /// surface «closed». Now they only ask for the next `show` to be done in full.
@@ -1584,7 +1576,6 @@ final class SurfaceView: UIView {
         note.lineBreakMode = .byTruncatingTail
         noteClip.isUserInteractionEnabled = false
         noteClip.clipsToBounds = true
-        noteClip.isUserInteractionEnabled = false
         noteClip.isHidden = true
         noteClip.addSubview(note)
         addSubview(noteClip)
@@ -1757,25 +1748,16 @@ final class SurfaceView: UIView {
         // PTLab 3.10 (the owner: the description must not move, nor cross the body's round
         // top): the head's card ends a gap above what comes first in the body, so the body's
         // top is where the description (or the filters) begins; the actions take that height.
-        // PTLab 3.10 (the owner, after: the description belongs with the rest of the
-        // subscription's information — in the head's card): the head's card takes the
-        // description too and ends a gap above the filters; the description goes with it.
-        let noteShown = !noteClip.isHidden && noteClip.frame.height > 0.5
         if Trial.servers == .strip {
             var first: CGFloat?
-            if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
-            else if noteShown { first = noteClip.frame.maxY + 6 }
-            if let first { height = first - Self.bandGap }
+            if !noteClip.isHidden, noteClip.frame.height > 0.5 { first = noteClip.frame.minY }
+            else if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
+            if let first { height = min(height, first - Self.bandGap) }
             let scale = window?.screen.scale ?? UIScreen.main.scale
             height = (height * scale).rounded(.down) / scale
         }
-        let trim = open ? header.contentHeight - height : 0
+        let trim = open ? max(0, header.contentHeight - height) : 0
         if header.plateTrim != trim { header.plateTrim = trim }
-        let noteSlide = open && Trial.servers == .strip && noteShown ? pull : 0
-        if noteClip.bounds.origin.x != noteSlide {
-            noteClip.bounds.origin.x = noteSlide
-            noteClip.clipsToBounds = noteSlide == 0
-        }
         if open, pull > 0.5 {
             let clip = CGRect(x: -bounds.width, y: 0, width: 2 * bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
@@ -1785,12 +1767,8 @@ final class SurfaceView: UIView {
             // the gap around them (the band) comes in with the swipe.
             swipeClip.alpha = 1
             swipeClip.isHidden = false
-            // The parting is done over the first 40 % of the way to the actions; in the first
-            // tenth the two still stand as one, so coming back they have met before the card's
-            // own edge takes over (PTLab 3.10, the owner: they met too late, the edge blinked).
-            let travel = max(60, header.railWidth)
-            let t = max(0, min(1, (pull - travel * 0.08) / (travel * 0.32)))
-            let part = t * t * (3 - 2 * t)
+            // The parting is done over the first 40 % of the way to the actions.
+            let part = Self.cardShown(pull, travel: header.railWidth * 0.6)
             placeBand(height: height, shown: parting ? part : shown, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true

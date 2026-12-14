@@ -287,13 +287,28 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 bar.layoutIfNeeded()
             }
             let barFrame = bar.frame
-            let height = barFrame.height
             picture = bar.snapshotView(afterScreenUpdates: true)
             let before = toController.additionalSafeAreaInsets.top
             kept = before
+            // PTLab 3.12 (the owner's video: going in, the page stood a little low, and the
+            // first touch — or, in 3.11, the end of the move — dropped it into place under a
+            // sudden blur): the stand-in inset was the bar's height, not what the bar really
+            // takes from the page. It is measured: the page's top inset with the bar, less
+            // without it.
+            to.frame = context.finalFrame(for: toController)
+            container.addSubview(to)
+            var withBar: CGFloat = 0, without: CGFloat = 0
             UIView.performWithoutAnimation {
+                to.setNeedsLayout()
+                to.layoutIfNeeded()
+                withBar = toController.view.safeAreaInsets.top
                 navigation.setNavigationBarHidden(true, animated: false)
-                toController.additionalSafeAreaInsets.top = before + height
+                navigation.view.layoutIfNeeded()
+                to.setNeedsLayout()
+                to.layoutIfNeeded()
+                without = toController.view.safeAreaInsets.top
+                let taken = withBar - without > 1 ? withBar - without : barFrame.height
+                toController.additionalSafeAreaInsets.top = before + taken
             }
             to.frame = context.finalFrame(for: toController)
             // PTLab 3.10 (the owner: going in, the title and the back button stood about the
@@ -325,20 +340,10 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         }
         animator.addCompletion { [weak self, weak navigation] position in
             let done = position == .end && !context.transitionWasCancelled
-            // PTLab 3.10 (the owner: right after going in, the first touch dropped the page
-            // a little at once): the page's table kept the offset it had under the stand-in
-            // inset, a few points off its top once the real bar came back, and the first drag
-            // made it settle there. A page that stood at its top is put back at its top.
-            let scroll = (to as? UIScrollView) ?? to.subviews.compactMap { $0 as? UIScrollView }.first
-            let atTop = scroll.map { abs($0.contentOffset.y + $0.adjustedContentInset.top) < 1 } ?? false
             UIView.performWithoutAnimation {
                 picture?.removeFromSuperview()
                 if let kept { toController.additionalSafeAreaInsets.top = kept }
                 if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
-                if done, kept != nil, atTop, let scroll, let navigation {
-                    navigation.view.layoutIfNeeded()
-                    scroll.contentOffset.y = -scroll.adjustedContentInset.top
-                }
             }
             from.transform = .identity
             to.transform = .identity
