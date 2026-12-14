@@ -340,11 +340,18 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         }
         animator.addCompletion { [weak self, weak navigation] position in
             let done = position == .end && !context.transitionWasCancelled
-            UIView.performWithoutAnimation {
-                picture?.removeFromSuperview()
-                if let kept { toController.additionalSafeAreaInsets.top = kept }
-                if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
-            }
+            // PTLab 3.13 (the owner: right after going in, the first touch moved the page by a
+            // few points at once): the bar came back and the stand-in inset went away while the
+            // move was still unfinished — iOS put off the bar's share of the page's inset, the
+            // table's offset was left a few points off its top, and the first drag set it right.
+            // Now the move is finished first; then the bar comes back and the stand-in goes, and a
+            // page that stood at its top is kept at its top once iOS has laid it out.
+            let scroll = (to as? UIScrollView) ?? to.subviews.compactMap { $0 as? UIScrollView }.first
+            let fromTop = scroll.map { $0.contentOffset.y + $0.adjustedContentInset.top }
+            #if LAB
+            if done, kept != nil, let scroll { BackSwipe.report(scroll, L("конец перехода")) }
+            #endif
+            picture?.removeFromSuperview()
             from.transform = .identity
             to.transform = .identity
             to.layer.shadowOpacity = 0
@@ -352,10 +359,51 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             if !done { to.removeFromSuperview() }
             self?.running = nil
             context.completeTransition(done)
+            UIView.performWithoutAnimation {
+                if let kept { toController.additionalSafeAreaInsets.top = kept }
+                if done, kept != nil, let navigation {
+                    navigation.setNavigationBarHidden(false, animated: false)
+                    navigation.view.setNeedsLayout()
+                    navigation.view.layoutIfNeeded()
+                }
+            }
+            guard done, kept != nil, let scroll, let fromTop, fromTop < 1 else { return }
+            let settle = { [weak scroll, weak navigation] in
+                guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { return }
+                navigation?.view.layoutIfNeeded()
+                scroll.layoutIfNeeded()
+                let top = -scroll.adjustedContentInset.top
+                if abs(scroll.contentOffset.y - top) > 0.5 {
+                    scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top), animated: false)
+                }
+            }
+            settle()
+            DispatchQueue.main.async {
+                settle()
+                #if LAB
+                if let scroll { BackSwipe.report(scroll, L("после перехода")) }
+                #endif
+            }
         }
         running = animator
         return animator
     }
 
     func animationEnded(_: Bool) { running = nil }
+
+    #if LAB
+    /// PTLab 3.13: what a page entered stands at, in the log, so a jump can be measured.
+    static weak var watched: UIScrollView?
+    static func report(_ scroll: UIScrollView, _ stage: String) {
+        watched = scroll
+        let bar = scroll.window.flatMap { window in
+            sequence(first: scroll as UIResponder, next: { $0.next }).compactMap { $0 as? UINavigationController }.first
+                .map { $0.isNavigationBarHidden ? L("скрыта") : String(format: "%.1f", $0.navigationBar.convert($0.navigationBar.bounds, to: window).maxY) }
+        } ?? "-"
+        let number = { (value: CGFloat) in String(format: "%.1f", value) }
+        App.shared.core.note(Lf("[lab] Вход в раздел, %@: отступ сверху %@, смещение %@, безопасная зона %@, низ панели %@",
+                                stage, number(scroll.adjustedContentInset.top), number(scroll.contentOffset.y),
+                                number(scroll.safeAreaInsets.top), bar), level: 4)
+    }
+    #endif
 }

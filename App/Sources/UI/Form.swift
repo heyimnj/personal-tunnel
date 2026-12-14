@@ -164,6 +164,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         if !scrollView.showsVerticalScrollIndicator { scrollView.showsVerticalScrollIndicator = true }
+        #if LAB
+        if BackSwipe.watched === scrollView {
+            BackSwipe.report(scrollView, L("первое касание"))
+            BackSwipe.watched = nil
+        }
+        #endif
     }
 
     /// The menu with this identifier anywhere in `menu`.

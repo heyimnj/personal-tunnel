@@ -1025,3 +1025,10 @@
 "лучший" = "best";
 "Без лимита" = "No limit";
 "Цвет верхней панели" = "Top bar colour";
+
+/* PTLab 3.13: measuring a page entered */
+"конец перехода" = "end of the move";
+"после перехода" = "after the move";
+"первое касание" = "first touch";
+"скрыта" = "hidden";
+"[lab] Вход в раздел, %@: отступ сверху %@, смещение %@, безопасная зона %@, низ панели %@" = "[lab] Entering a page, %@: inset top %@, offset %@, safe area %@, bar bottom %@";
