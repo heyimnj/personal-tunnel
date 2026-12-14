@@ -231,7 +231,7 @@ final class MinimalSettingsViewController: FormViewController {
             navigationController?.view.backgroundColor = .clear
             // 2.91 (the owner: too far below the bar): the first capsule closer to it.
             if tableView.contentInset.top != -22 { tableView.contentInset.top = -22 }
-            return TrialSettings.build(push: { [weak self] in self?.push($0) }, rebuild: { [weak self] in self?.rebuild() })
+            return TrialSettings.build(push: { [weak self] in self?.push($0) }, host: { [weak self] in self }, rebuild: { [weak self] in self?.rebuild() })
         }
         if Self.tiles { return buildTiles() }
         // 3.5 (the owner's choice): grouped by what they do; the network page

@@ -692,6 +692,8 @@ enum TrialSettings {
         case toggle(get: () -> Bool, set: (Bool) -> Void)
         /// The theme chosen right in the capsule (the «switches» look).
         case themes
+        /// PTLab 3.23: the row does the thing itself (the backups): no page, no chevron.
+        case action
     }
 
     struct Item {
@@ -704,7 +706,7 @@ enum TrialSettings {
         let action: () -> Void
     }
 
-    static func build(push: @escaping (UIViewController) -> Void, rebuild: @escaping () -> Void) -> [FormSection] {
+    static func build(push: @escaping (UIViewController) -> Void, host: @escaping () -> UIViewController?, rebuild: @escaping () -> Void) -> [FormSection] {
         let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
         let library = App.shared.library
         let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
@@ -726,13 +728,22 @@ enum TrialSettings {
             (L("Оформление"), [appearance]),
             (L("Данные"), [
                 item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
-                item("externaldrive.badge.icloud", L("Резервные копии"), L("Копии"), "", .systemCyan) { BackupViewController() },
             ]),
             (L("Соединение"), [
                 item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController(.connection) },
                 ads,
                 item("network", "DNS", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
                 item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)", .systemOrange) { RulesViewController() },
+            ]),
+            // PTLab 3.23 (the owner, 14.12: a page for two buttons is too little): the backups
+            // are a group of their own under «Соединение», its two rows the actions themselves.
+            (L("Резервные копии"), [
+                Item(symbol: "square.and.arrow.up", title: L("Сохранить копию в Файлы"), short: L("Сохранить"), value: "", tint: .systemCyan, kind: .action) {
+                    if let host = host() { BackupViewController.export(from: host) }
+                },
+                Item(symbol: "square.and.arrow.down", title: L("Восстановить из файла"), short: L("Восстановить"), value: "", tint: .systemTeal, kind: .action) {
+                    if let host = host() { BackupViewController.restore(from: host) }
+                },
             ]),
             (L("Прочее"), [
                 item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал"), "", .systemGray) { ServiceLogViewController() },
@@ -894,7 +905,11 @@ final class TrialGroup: UIView {
             square.addSubview(glyph)
             glyph.pin(to: square, insets: .zero)
             value.textAlignment = .right
-            parts = [TrialSettings.box(32, square), name, value, TrialSettings.chevron()]
+            if case .action = item.kind {
+                parts = [TrialSettings.box(32, square), name, value]
+            } else {
+                parts = [TrialSettings.box(32, square), name, value, TrialSettings.chevron()]
+            }
         case .switches:
             let sign = TrialSettings.box(26, TrialSettings.sign(item.symbol, size: 16))
             value.textAlignment = .right
@@ -927,7 +942,7 @@ final class TrialGroup: UIView {
                 picker.pin(to: holder, insets: UIEdgeInsets(top: 0, left: 14, bottom: 12, right: 14))
                 holder.heightAnchor.constraint(equalToConstant: 48).isActive = true
                 return [head, holder]
-            case .push:
+            case .push, .action:
                 parts = [sign, name, value, TrialSettings.chevron()]
             }
         }

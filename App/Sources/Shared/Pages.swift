@@ -1369,19 +1369,20 @@ final class SubscriptionDetailsViewController: FormViewController {
 
 /// «Резервные копии»: the whole library as one JSON file.
 final class BackupViewController: FormViewController {
-    private let picker = FilePicker()
-    private let exportCleanup = TemporaryFileCleanup()
+    /// PTLab 3.23: shared, so the settings' own rows (no page in between) save and restore.
+    private static let picker = FilePicker()
+    private static let exportCleanup = TemporaryFileCleanup()
 
     init() { super.init(title: L("Резервные копии")) }
 
     override func build() -> [FormSection] {
         [FormSection(footer: L("Копия содержит подписки, серверы с их ключами, правила и все настройки — без данных устройства (HWID), блокировки приложения и своего шрифта. Храните её как пароль."), [
-            .button(title: L("Сохранить копию в Файлы"), destructive: false) { [weak self] in self?.export() },
-            .button(title: L("Восстановить из файла"), destructive: false) { [weak self] in self?.restore() },
+            .button(title: L("Сохранить копию в Файлы"), destructive: false) { [weak self] in if let self { Self.export(from: self) } },
+            .button(title: L("Восстановить из файла"), destructive: false) { [weak self] in if let self { Self.restore(from: self) } },
         ])]
     }
 
-    private func export() {
+    static func export(from host: UIViewController) {
         // 3.7 beta 6 (the owner): the settings go into the copy too (`SettingsBackup`).
         guard let library = try? JSONEncoder().encode(App.shared.library),
               let data = try? SettingsBackup.pack(library: library, settings: SettingsBackup.settings(from: Prefs.defaults.dictionaryRepresentation())) else { return }
@@ -1393,11 +1394,11 @@ final class BackupViewController: FormViewController {
         let exporter = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
         exportCleanup.file = url
         exporter.delegate = exportCleanup
-        present(exporter, animated: true)
+        host.present(exporter, animated: true)
     }
 
-    private func restore() {
-        picker.pick(from: self) { [weak self] text in
+    static func restore(from host: UIViewController) {
+        picker.pick(from: host) { [weak host] text in
             if let library = try? JSONDecoder().decode(Library.self, from: Data(text.utf8)), !library.subscriptions.isEmpty {
                 // 3.3 (PT-14): a backup replaces everything; it is asked first.
                 let servers = library.subscriptions.reduce(0) { $0 + $1.nodes.count }
@@ -1416,10 +1417,10 @@ final class BackupViewController: FormViewController {
                     }
                     App.shared.notice.value = Lf("Восстановлено подписок: %@.", "\(library.subscriptions.count)")
                 })
-                self?.present(alert, animated: true)
-            } else if let self {
+                host?.present(alert, animated: true)
+            } else if let host {
                 // Not a 2.0 backup: servers or a configuration, shown on the confirmation first.
-                self.present(ImportConfirmViewController.wrapped(text) { text, sendsDeviceData in
+                host.present(ImportConfirmViewController.wrapped(text) { text, sendsDeviceData in
                     App.shared.add(text: text, sendsDeviceData: sendsDeviceData) { message in App.shared.notice.value = message ?? L("Серверы из файла добавлены.") }
                 }, animated: true)
             }
