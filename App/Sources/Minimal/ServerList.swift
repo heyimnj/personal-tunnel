@@ -397,6 +397,9 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// PTLab 3.10: how much shorter than the content the actions' plate is (an open
     /// subscription's swiped head is shorter than the head, so the description stays clear).
     var plateTrim: CGFloat = 0
+    /// How far out the card was when a let-go close began (nil while the finger
+    /// holds it, opening, or at rest).
+    private(set) var closingFrom: CGFloat?
     /// The card's distance from the row's sides: a row spans its whole
     /// subscription, so a card moving aside slides under the subscription's edge.
     var cardInset: CGFloat = 0 {
@@ -592,6 +595,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         pendingOffset = nil
         guard animated, window != nil else {
             spring.stop()
+            closingFrom = nil
             offset = target
             placeFront()
             return
@@ -600,6 +604,9 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         // PTLab 3.9 (the owner's video: a hard swipe carried the card well past its actions):
         // the flick's speed is taken only up to an ordinary one.
         let velocity = max(-1100, min(1100, velocity))
+        // PTLab 3.17: a let-go close tells the card where it started, so the parted head and
+        // body can meet in step with the card's way home, however fast it goes.
+        closingFrom = target == 0 && offset < -1 ? -offset : nil
         spring.run(from: offset, to: target, velocity: velocity, feel: target < 0 ? .snappy : .smooth)
     }
 
@@ -645,6 +652,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             Haptics.prepare()
             // Caught mid-way: the finger takes the row where it shows.
             spring.stop()
+            closingFrom = nil
             panStart = offset
             // 3.1.7: the pan is recognised only after the finger has gone some way
             // (more on the first touch of a list); that distance used to land in one
@@ -1839,13 +1847,21 @@ final class SurfaceView: UIView {
             // back, ahead of the spring's slow last points.
             let reach = max(24, header.railWidth * 0.4)
             let t = max(0, min(1, (pull - 3) / (reach - 3)))
-            let part = 1 - (1 - t) * (1 - t) * (1 - t)
-            // PTLab 3.16 (the owner: at the very start the corners were still sharp): the corners
-            // are more than half round from the first point and fully round within 8 pt.
-            let early: CGFloat = max(0, min(1, (pull - 0.5) / 8))
-            let rest: CGFloat = (1 - early) * (1 - early)
-            let soon: CGFloat = 0.6 + 0.4 * (1 - rest)
-            let round: CGFloat = max(part, soon)
+            var part: CGFloat = 1 - (1 - t) * (1 - t) * (1 - t)
+            // PTLab 3.17 (the owner: closing with a flick, the head and the body met slowly, after
+            // the card — on the spring's slow last points): let go to close, they meet in step
+            // with the card's own way home, done 2 pt before it is back.
+            if let from = header.closingFrom, from > 4 {
+                let along: CGFloat = max(0, min(1, (pull - 2) / (from - 2)))
+                part = min(part, along)
+            }
+            // PTLab 3.17 (the owner: 3.16's corners, round from the first point, had no way in;
+            // they are to start square, as before, and round sooner): the corners take their own
+            // quicker curve — round within 10 pt — and never lag the gap.
+            let quick: CGFloat = max(0, min(1, (pull - 0.5) / 10))
+            let rest: CGFloat = (1 - quick) * (1 - quick) * (1 - quick)
+            var round: CGFloat = max(part, 1 - rest)
+            if let from = header.closingFrom, from > 4 { round = min(round, max(0, min(1, (pull - 2) / (from - 2))) * 1.6) }
             placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true

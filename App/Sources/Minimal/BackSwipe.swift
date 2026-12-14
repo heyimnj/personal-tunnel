@@ -250,21 +250,31 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
         }
         animator.addCompletion { [weak self] position in
             let done = position == .end && !context.transitionWasCancelled
-            barPicture?.removeFromSuperview()
-            if let kept = keptInset {
-                UIView.performWithoutAnimation {
-                    kept.0.additionalSafeAreaInsets.top = kept.1
-                    // Let go short of the way: the page stays, and so does its bar.
-                    if !done { self?.navigation?.setNavigationBarHidden(false, animated: false) }
-                }
-            }
             from.transform = .identity
             to.transform = .identity
             from.layer.shadowOpacity = 0
             from.layer.shadowPath = nil
             if !done { to.removeFromSuperview() }
+            if done, let kept = keptInset {
+                UIView.performWithoutAnimation {
+                    barPicture?.removeFromSuperview()
+                    kept.0.additionalSafeAreaInsets.top = kept.1
+                }
+            }
             self?.running = nil
             context.completeTransition(done)
+            // PTLab 3.17 (the owner's video: a swipe back let go short, the page jumped and the
+            // bar came back with the first page's title and no back button): the bar was shown
+            // again before iOS had undone the pop, and kept the first page's item. Let go short,
+            // the bar is shown once the pop is undone, in the same frame as the page's own inset.
+            if !done, let kept = keptInset {
+                UIView.performWithoutAnimation {
+                    self?.navigation?.setNavigationBarHidden(false, animated: false)
+                    kept.0.additionalSafeAreaInsets.top = kept.1
+                    self?.navigation?.view.layoutIfNeeded()
+                    barPicture?.removeFromSuperview()
+                }
+            }
         }
         running = animator
         return animator
@@ -287,9 +297,16 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 bar.layoutIfNeeded()
             }
             let barFrame = bar.frame
+            // PTLab 3.17 (the owner's video, frame by frame: the dark disc is the bar's picture
+            // riding in — its glass pictured with nothing behind it; the real bar, once it is
+            // back, is light): the picture is taken with the glass's backdrop layers hidden, so
+            // it shows the chevron and the title only, as the light glass on the page looks.
+            let backdrops = Self.backdropLayers(in: bar.layer)
+            backdrops.forEach { $0.isHidden = true }
             picture = bar.snapshotView(afterScreenUpdates: true)
+            backdrops.forEach { $0.isHidden = false }
             #if LAB
-            BackSwipe.listGlass(in: bar)
+            BackSwipe.listGlass(in: bar, hidden: backdrops.count)
             #endif
             let before = toController.additionalSafeAreaInsets.top
             kept = before
@@ -395,11 +412,28 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
 
     func animationEnded(_: Bool) { running = nil }
 
+    /// The layers that draw a bar's glass (backdrops and the glass's own shapes): hidden
+    /// for its picture, where they would show as a dark disc.
+    private static func backdropLayers(in layer: CALayer) -> [CALayer] {
+        var found: [CALayer] = []
+        for sub in layer.sublayers ?? [] {
+            let name = String(describing: type(of: sub))
+            let glass = name.contains("Backdrop") || name.contains("Glass") || name.contains("SDF") || name.contains("Portal")
+            // Only a layer with nothing drawn on it: the chevron and the title stay.
+            if !sub.isHidden, glass, sub.sublayers?.isEmpty ?? true {
+                found.append(sub)
+            } else {
+                found += backdropLayers(in: sub)
+            }
+        }
+        return found
+    }
+
     #if LAB
     /// PTLab 3.16: what the bar is made of, once, so its glass can be found by name
     /// if the button still comes in dark (3.15 looked for effect views: there were none).
     private static var glassListed = false
-    static func listGlass(in bar: UIView) {
+    static func listGlass(in bar: UIView, hidden: Int) {
         guard !glassListed else { return }
         glassListed = true
         var names: [String] = []
@@ -410,7 +444,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             if depth < 8 { view.subviews.forEach { walk($0, depth + 1) } }
         }
         walk(bar, 0)
-        App.shared.core.note(Lf("[lab] Панель состоит из: %@", names.joined(separator: ", ")), level: 4)
+        App.shared.core.note(Lf("[lab] Панель состоит из: %@; скрыто слоёв стекла: %@", names.joined(separator: ", "), "\(hidden)"), level: 4)
     }
 
     /// PTLab 3.13: what a page entered stands at, in the log, so a jump can be measured.
