@@ -724,7 +724,10 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// all, is the row's: the finger takes it back, a tap closes it as on the head.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if super.point(inside: point, with: event) { return true }
-        guard plateTrim < 0, offset < -0.5 else { return false }
+        // 4.0.4 (the owner: a swipe on the description did not open the actions, only one on the
+        // name — though the description is part of the head's card): the head takes touches over
+        // its description whether its actions are open or not.
+        guard plateTrim < 0 else { return false }
         return point.y >= 0 && point.y <= contentHeight - plateTrim && point.x >= 0 && point.x <= bounds.width
     }
 
@@ -733,7 +736,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     private var touchedBelow = false
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let touch = touches.first, touch.location(in: self).y > bounds.height {
+        if offset < -0.5, let touch = touches.first, touch.location(in: self).y > bounds.height {
             touchedBelow = true
             return
         }
