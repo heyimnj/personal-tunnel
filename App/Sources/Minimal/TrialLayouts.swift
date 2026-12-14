@@ -129,6 +129,21 @@ enum Trial {
     /// own, its server count as a figure, the chosen server filled with the colour.
     enum Servers: String, CaseIterable { case off, strip, tinted }
     static let serversKey = "pt.lab.trial.servers"
+    /// PTLab 3.20 (the owner chose mock-ups А, Б, В of 14.12, «settings and info stuff»):
+    /// the rows of the settings pages and the info sheets. «off» — as in the app;
+    /// «cards» (А) — signed cards, a coloured sign per row, descriptions under «?»;
+    /// «single» (Б) — one item, one card, its description under it, the info as a hero card;
+    /// «summary» (В) — the page's switches as pills on top, the info as tiles.
+    enum Forms: String, CaseIterable { case off, cards, single, summary }
+    static let formsKey = "pt.lab.trial.forms"
+    static var forms: Forms {
+        #if LAB
+        guard Prefs.style == .minimal else { return .off }
+        return Forms(rawValue: UserDefaults.standard.string(forKey: formsKey) ?? "") ?? .off
+        #else
+        return .off
+        #endif
+    }
     /// Read on every frame of the list's layout (`headerHeight`): kept, dropped on `set`.
     private static var keptServers: Servers?
     static var servers: Servers {

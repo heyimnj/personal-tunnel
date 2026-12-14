@@ -33,17 +33,21 @@ final class ServerInspectorViewController: FormViewController {
         guard let pair = current else { return [FormSection([.note(L("Сервер не найден."))])] }
         let (subscription, node) = pair
         let name = App.shared.store.label(of: node, in: subscription).text
-        var facts: [FormRow] = [.value(title: L("Протокол"), detail: { node.facts.summary })]
-        for (title, value) in ServerInspection.details(node) { facts.append(.value(title: title, detail: { value })) }
-        facts.append(.value(title: L("Задержка"), detail: { [subscriptionID, tag] in
+        let look = InfoLook.look
+        // PTLab 3.20, А: a coloured sign for every row.
+        func sign(_ symbol: String, _ row: FormRow) -> FormRow { look == .cards ? .symbol(symbol, row) : row }
+        if look == .single || look == .summary { return composed(subscription, node, name: name, tiles: look == .summary) }
+        var facts: [FormRow] = [sign("network", .value(title: L("Протокол"), detail: { node.facts.summary }))]
+        for (title, value) in ServerInspection.details(node) { facts.append(sign("tag", .value(title: title, detail: { value }))) }
+        facts.append(sign("timer", .value(title: L("Задержка"), detail: { [subscriptionID, tag] in
             if App.shared.latency.isTesting(subscriptionID, tag) { return L("проверяется…") }
             switch App.shared.latency.entry(subscriptionID, tag)?.result {
             case let .delay(value)?: return "\(value) ms"
             case let .failed(reason)?: return reason.title
             case nil: return "—"
             }
-        }))
-        facts.append(.value(title: L("Сертификат"), detail: { ServerInspection.certificateCheck(node) }))
+        })))
+        facts.append(sign("checkmark.seal", .value(title: L("Сертификат"), detail: { ServerInspection.certificateCheck(node) })))
         let link = node.link
         // 3.1.2: the core's own words for the last failed test, so a «certificate»
         // or a «timeout» says what exactly went wrong.
@@ -71,20 +75,83 @@ final class ServerInspectorViewController: FormViewController {
         }
         return [
             FormSection(name, facts + [
-                .button(title: L("Проверить пинг этого узла"), destructive: false) { App.shared.ping(node: node, in: subscription) },
+                sign("bolt", .button(title: L("Проверить пинг этого узла"), destructive: false) { App.shared.ping(node: node, in: subscription) }),
             ]),
         ] + reliability() + failure + [
             FormSection(L("Ссылка"), footer: link == nil ? L("У этого сервера нет исходной ссылки: он добавлен из файла или из подписки в формате JSON. Копируется его JSON для импорта.") : nil, [
                 // 3.5.20: a server without a link copies its JSON (it imports again).
-                copyRow,
-                .button(title: L("QR-код сервера"), destructive: false) { [weak self] in self?.showQR(link, name: name) },
+                sign("doc.on.doc", copyRow),
+                sign("qrcode", .button(title: L("QR-код сервера"), destructive: false) { [weak self] in self?.showQR(link, name: name) }),
             ].filter { row in
                 // PTLab 2.88, 4.0 (the owner): the link is copied from the server's hold menu; not twice.
-                if link != nil, case let .button(title, _, _) = row, title == L("Скопировать ссылку на сервер") { return false }
+                if link != nil, case let .button(title, _, _) = row.bare, title == L("Скопировать ссылку на сервер") { return false }
                 return true
             }),
-            FormSection("JSON", footer: L("Пароли, UUID и ключи заменены на ***."), jsonRows),
+            FormSection("JSON", footer: L("Пароли, UUID и ключи заменены на ***."), jsonRows.map { sign("curlybraces", $0) }),
         ]
+    }
+
+    /// PTLab 3.20 — Б: a hero card of the delay with the protocol's chips, the actions as
+    /// pills; В: tiles of the numbers, the day's bars, the actions as buttons.
+    private func composed(_ subscription: Subscription, _ node: ServerNode, name: String, tiles: Bool) -> [FormSection] {
+        let key = LatencyService.key(subscriptionID, tag)
+        #if LAB
+        ReliabilityStore.seedIfEmpty(key)
+        #endif
+        let summary = ReliabilityStore.log.summary(key)
+        let testing = App.shared.latency.isTesting(subscriptionID, tag)
+        var delay: Int?
+        var failed: String?
+        switch App.shared.latency.entry(subscriptionID, tag)?.result {
+        case let .delay(value)?: delay = value
+        case let .failed(reason)?: failed = reason.title
+        case nil: break
+        }
+        let link = node.link
+        var actions = [InfoLook.Action(symbol: "bolt", title: L("Пинг")) { App.shared.ping(node: node, in: subscription) }]
+        if link != nil { actions.append(InfoLook.Action(symbol: "qrcode", title: "QR") { [weak self] in self?.showQR(link, name: name) }) }
+        actions.append(InfoLook.Action(symbol: "curlybraces", title: "JSON") { [weak self] in
+            self?.copy(link == nil ? ServerExport.text([node])?.text : ServerInspection.safeJSON(node), done: L("JSON скопирован."))
+        })
+        var sections: [FormSection] = []
+        let delayText = testing ? "…" : (delay.map { "\($0)" } ?? (failed ?? "—"))
+        if tiles {
+            var list = [InfoLook.Tile(symbol: "timer", title: L("Задержка"), value: delay != nil && !testing ? delayText + " ms" : delayText,
+                                      tint: delay.map { $0 < 250 ? UIColor.systemGreen : ($0 < 500 ? .systemOrange : .systemRed) } ?? .systemRed)]
+            if let summary {
+                list.append(InfoLook.Tile(symbol: "chart.bar", title: L("Медиана"), value: summary.median.map { "\($0) ms" } ?? "—", tint: .systemBlue))
+                list.append(InfoLook.Tile(symbol: "checkmark.circle", title: L("Отвечал"), value: "\(summary.percent) %",
+                                          share: CGFloat(summary.percent) / 100, tint: summary.percent >= 95 ? .systemGreen : .systemOrange))
+            }
+            list.append(InfoLook.Tile(symbol: "network", title: L("Протокол"), value: node.facts.badges.prefix(2).joined(separator: " · "), tint: .systemPurple))
+            sections.append(FormSection([.plain(height: InfoLook.tilesHeight(list.count)) { InfoLook.tiles(list) }]))
+            if let summary {
+                sections.append(FormSection(L("Надёжность за сутки"), [.custom(height: 44) { ReliabilityBars(hours: summary.hours) }]))
+            }
+            sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: true)) { InfoLook.actions(actions, tall: true) }]))
+        } else {
+            let caption = summary.map { Lf("Отвечал %@ %% · медиана %@", "\($0.percent)", $0.median.map { "\($0) ms" } ?? "—") } ?? node.facts.summary
+            let isNumber = delay != nil && !testing
+            sections.append(FormSection([.custom(height: InfoLook.heroHeight(share: false, chips: true, note: false)) {
+                InfoLook.hero(big: delayText, unit: isNumber ? "ms" : nil, caption: caption, share: nil, chips: node.facts.badges, note: nil)
+            }]))
+            sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { InfoLook.actions(actions, tall: false) }]))
+            if let summary {
+                sections.append(FormSection(L("Надёжность за сутки"), [.custom(height: 44) { ReliabilityBars(hours: summary.hours) }]))
+            }
+        }
+        var facts: [FormRow] = ServerInspection.details(node).map { title, value in .value(title: title, detail: { value }) }
+        facts.append(.value(title: L("Сертификат"), detail: { ServerInspection.certificateCheck(node) }))
+        sections.append(FormSection(name, facts))
+        if failed != nil, let note = FailureNotes.shared.note(key) {
+            sections.append(FormSection(L("Ошибка последней проверки"), [.note(note)]))
+        }
+        var json: [FormRow] = [.button(title: L("Показать JSON без секретов"), destructive: false) { [weak self] in self?.showJSON(ServerInspection.safeJSON(node)) }]
+        if let source = ServerInspection.safeSource(node) {
+            json.append(.button(title: L("Как сервер пришёл от провайдера"), destructive: false) { [weak self] in self?.showJSON(source) })
+        }
+        sections.append(FormSection("JSON", footer: L("Пароли, UUID и ключи заменены на ***."), json))
+        return sections
     }
 
     /// PTLab 2.33 (the owner's note): «Надёжность за сутки» — answered share, median

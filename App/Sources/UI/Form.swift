@@ -110,10 +110,80 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     var sections: [FormSection] = [] {
         didSet {
             (sections, infos) = Self.foldDescriptions(sections)
+            (sections, infos) = arrange(sections, infos)
             if !quietly { reloadAfterToggle() }
         }
     }
     private var quietly = false
+    /// PTLab 3.20: the page takes the trial look of its rows (`Trial.forms`); the lab's own page does not.
+    var arranges = true
+    var look: Trial.Forms { arranges ? Trial.forms : .off }
+
+    /// Б: each setting in a card of its own; В: the page's switches as pills on top.
+    private func arrange(_ sections: [FormSection], _ infos: [IndexPath: String]) -> ([FormSection], [IndexPath: String]) {
+        switch look {
+        case .off, .cards:
+            return (sections, infos)
+        case .single:
+            var result: [FormSection] = []
+            var moved: [IndexPath: String] = [:]
+            for (index, section) in sections.enumerated() {
+                guard section.rows.count > 1, section.rows.contains(where: Self.isSetting) else {
+                    for row in section.rows.indices { moved[IndexPath(row: row, section: result.count)] = infos[IndexPath(row: row, section: index)] }
+                    result.append(section)
+                    continue
+                }
+                for (row, item) in section.rows.enumerated() {
+                    var single = FormSection(footer: row == section.rows.count - 1 ? section.footer : nil, [item])
+                    if row == 0 { single.header = section.header }
+                    moved[IndexPath(row: 0, section: result.count)] = infos[IndexPath(row: row, section: index)]
+                    result.append(single)
+                }
+            }
+            return (result, moved)
+        case .summary:
+            var switches: [(String, () -> Bool, (Bool) -> Void)] = []
+            for section in sections {
+                for row in section.rows { if case let .toggle(title, get, set) = row.bare { switches.append((title, get, set)) } }
+            }
+            guard switches.count >= 2 else { return (sections, infos) }
+            let width = (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.width }.first ?? 390) - 40
+            let height = FormPills.height(switches.map(\.0), width: width)
+            let pills = FormSection([.plain(height: height) { [weak self] in
+                FormPills(switches) { self?.rebuild() }
+            }])
+            var moved: [IndexPath: String] = [:]
+            for (path, text) in infos { moved[IndexPath(row: path.row, section: path.section + 1)] = text }
+            return ([pills] + sections, moved)
+        }
+    }
+
+    static func isSetting(_ row: FormRow) -> Bool {
+        switch row.bare { case .toggle, .picker, .menu: return true; default: return false }
+    }
+
+    /// А: a sign for a setting that has none, by its title.
+    static func sign(for title: String) -> String {
+        let signs: [(String, String)] = [
+            (L("Автопинг"), "bolt.horizontal"), (L("Режим пинга"), "speedometer"),
+            (L("Обход российских сайтов"), "arrow.triangle.branch"), (L("Без QUIC через VPN"), "bolt.slash"),
+            (L("Не пускать мимо VPN"), "lock.shield"), (L("Локальная сеть"), "wifi.router"),
+            (L("Автообновление подписок"), "arrow.clockwise"), (L("Время обновления"), "clock"),
+            (L("Автоподключение в неизвестных Wi-Fi"), "wifi"), (L("Kill switch"), "power"),
+            (L("Фрагментация"), "scissors"), (L("Интерфейс"), "rectangle.on.rectangle"),
+            (L("Оформление"), "circle.lefthalf.filled"), (L("Язык"), "globe"), (L("Тема"), "paintpalette"),
+            (L("AMOLED — чёрный фон в тёмной теме"), "moon"), (L("Панель серверов"), "list.bullet"),
+            (L("Только иконки вкладок"), "square.grid.2x2"), (L("Стекло"), "drop"),
+        ]
+        return signs.first { $0.0 == title }?.1 ?? "slider.horizontal.3"
+    }
+
+    /// А: each sign in a colour of its own (always the same for the same sign).
+    static func signTint(_ symbol: String) -> UIColor {
+        let palette: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPink, .systemPurple, .systemTeal, .systemIndigo, .systemRed]
+        let sum = symbol.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return palette[sum % palette.count]
+    }
 
     /// 3.8 beta 2: the list without one row, the row (or its emptied section) fading
     /// out in place instead of the whole list being redrawn.
@@ -266,20 +336,31 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].header }
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? { sections[section].footer }
 
+    /// Б: the cards of one group close together.
+    override func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
+        guard look == .single, section > 0, sections[section].header == nil else { return UITableView.automaticDimension }
+        return 4
+    }
+
+    override func tableView(_: UITableView, heightForFooterInSection section: Int) -> CGFloat {
+        guard look == .single, section < sections.count - 1, sections[section].footer == nil, sections[section + 1].header == nil else { return UITableView.automaticDimension }
+        return 6
+    }
+
     static var cellColor: UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1) }
     }
 
-    static func icon(_ symbol: String) -> UIImage {
+    static func icon(_ symbol: String, tint: UIColor? = nil) -> UIImage {
         let size = CGSize(width: 29, height: 29)
         return UIGraphicsImageRenderer(size: size).image { _ in
-            let accent = Theme.accent
+            let accent = tint ?? Theme.accent
             UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 7).addClip()
             let colors = [accent.withAlphaComponent(0.82).cgColor, accent.cgColor] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]), let context = UIGraphicsGetCurrentContext() {
                 context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
             }
-            let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))?.withTintColor(Theme.onAccent.resolvedColor(with: UITraitCollection.current), renderingMode: .alwaysOriginal)
+            let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium))?.withTintColor(tint == nil ? Theme.onAccent.resolvedColor(with: UITraitCollection.current) : .white, renderingMode: .alwaysOriginal)
             if let glyph {
                 glyph.draw(in: CGRect(x: (size.width - glyph.size.width) / 2, y: (size.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
             }
@@ -287,11 +368,40 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = makeCell(sections[indexPath.section].rows[indexPath.row], symbol: nil)
-        if infos[indexPath] != nil, var content = cell.contentConfiguration as? UIListContentConfiguration, let title = content.text {
-            content.attributedText = Self.titleWithInfo(title)
-            cell.contentConfiguration = content
+        let row = sections[indexPath.section].rows[indexPath.row]
+        let cell = makeCell(row, symbol: nil)
+        guard var content = cell.contentConfiguration as? UIListContentConfiguration, let title = content.text else { return cell }
+        let look = self.look
+        if look == .cards {
+            // А: a sign in a colour of its own for every setting.
+            if case let .symbol(name, _) = row {
+                content.image = Self.icon(name, tint: Self.signTint(name))
+            } else if Self.isSetting(row) {
+                let name = Self.sign(for: title)
+                content.image = Self.icon(name, tint: Self.signTint(name))
+            }
         }
+        if let info = infos[indexPath] {
+            if look == .single || look == .summary {
+                // Б, В: the description under the setting, seen at once.
+                var subtitle = UIListContentConfiguration.subtitleCell()
+                subtitle.text = title
+                subtitle.image = content.image
+                subtitle.imageProperties = content.imageProperties
+                subtitle.textProperties = content.textProperties
+                subtitle.secondaryText = info
+                subtitle.secondaryTextProperties.font = Theme.font(13)
+                subtitle.secondaryTextProperties.color = .secondaryLabel
+                subtitle.secondaryTextProperties.numberOfLines = 0
+                subtitle.textToSecondaryTextVerticalPadding = 3
+                subtitle.directionalLayoutMargins.top = 11
+                subtitle.directionalLayoutMargins.bottom = 11
+                content = subtitle
+            } else {
+                content.attributedText = Self.titleWithInfo(title, mark: look == .cards ? "questionmark.circle" : "info.circle")
+            }
+        }
+        cell.contentConfiguration = content
         return cell
     }
 
@@ -542,13 +652,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
-        if infos[indexPath] != nil { cell.selectionStyle = .default }
+        if infos[indexPath] != nil, look != .single, look != .summary { cell.selectionStyle = .default }
     }
 
     /// 3.5.23 (the owner): a small ⓘ after the title of a setting that has a description.
-    static func titleWithInfo(_ title: String) -> NSAttributedString {
+    static func titleWithInfo(_ title: String, mark name: String = "info.circle") -> NSAttributedString {
         let text = NSMutableAttributedString(string: title + " ", attributes: [.font: Theme.font(17), .foregroundColor: Theme.text])
-        if let mark = UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular))?
+        if let mark = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular))?
             .withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal) {
             let attachment = NSTextAttachment(image: mark)
             let font = Theme.font(17)
@@ -562,7 +672,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.23 (the owner: a row stayed dimmed all the way to the next page): the
         // shade goes the moment the finger lifts, as in iOS's own Settings.
         tableView.deselectRow(at: indexPath, animated: false)
-        if let info = infos[indexPath], let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
+        if let info = infos[indexPath], look != .single, look != .summary, let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
             Haptics.tap()
             InfoBubble.show(info, under: cell, in: view.window ?? view)
             return
@@ -836,6 +946,80 @@ final class MenuButton: UIButton {
         } else {
             isMenuOpen = false
             onMenuEnd?()
+        }
+    }
+}
+
+
+/// PTLab 3.20, mock-up В: the page's switches as pills — a tap turns one on or off.
+final class FormPills: UIView {
+    private var pills: [UIButton] = []
+    private static let font = Theme.font(15, .medium)
+    private static let spacing: CGFloat = 8
+    private static let pillHeight: CGFloat = 36
+
+    init(_ switches: [(String, () -> Bool, (Bool) -> Void)], changed: @escaping () -> Void) {
+        super.init(frame: .zero)
+        for (title, get, set) in switches {
+            let pill = UIButton(type: .system)
+            func paint() {
+                let on = get()
+                var configuration = UIButton.Configuration.filled()
+                configuration.title = title
+                configuration.cornerStyle = .capsule
+                configuration.baseBackgroundColor = on ? Theme.accent : FormViewController.cellColor
+                configuration.baseForegroundColor = on ? Theme.onAccent : Theme.text
+                configuration.image = UIImage(systemName: on ? "checkmark" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
+                configuration.imagePadding = 6
+                configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
+                configuration.titleLineBreakMode = .byTruncatingTail
+                configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+                    var attributes = attributes
+                    attributes.font = FormPills.font
+                    return attributes
+                }
+                pill.configuration = configuration
+            }
+            paint()
+            pill.addAction(UIAction { _ in
+                Haptics.tap()
+                set(!get())
+                UIView.performWithoutAnimation { paint() }
+                changed()
+            }, for: .touchUpInside)
+            addSubview(pill)
+            pills.append(pill)
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private static func width(_ title: String, in width: CGFloat) -> CGFloat {
+        min(width, ceil((title as NSString).size(withAttributes: [.font: font]).width) + 14 * 2 + 6 + 14)
+    }
+
+    /// The rows the pills take at this width.
+    static func height(_ titles: [String], width: CGFloat) -> CGFloat {
+        var x: CGFloat = 0
+        var rows: CGFloat = 1
+        for title in titles {
+            let w = Self.width(title, in: width)
+            if x > 0, x + w > width { rows += 1; x = 0 }
+            x += w + spacing
+        }
+        return rows * pillHeight + (rows - 1) * spacing + 4
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for pill in pills {
+            let w = Self.width(pill.configuration?.title ?? "", in: bounds.width)
+            if x > 0, x + w > bounds.width { x = 0; y += Self.pillHeight + Self.spacing }
+            pill.frame = CGRect(x: x, y: y, width: w, height: Self.pillHeight)
+            x += w + Self.spacing
         }
     }
 }

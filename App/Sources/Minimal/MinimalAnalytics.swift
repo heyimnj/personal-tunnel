@@ -2531,7 +2531,8 @@ private final class ConnectionCell: UITableViewCell {
         let direct = item.outbound.lowercased() == "direct" || route.lowercased() == "direct"
         dot.backgroundColor = direct ? .systemGray3 : .systemGreen
         outbound.showText(direct ? L("Напрямую") : route)
-        let tint: UIColor = item.udp ? .systemOrange : .systemBlue
+        // PTLab 3.20 (the owner: TCP was violet on the card, blue on its page): the card's colours.
+        let tint: UIColor = item.udp ? MinimalAnalyticsViewController.udpColor : MinimalAnalyticsViewController.tcpColor
         kind.showText(item.udp ? "UDP" : "TCP")
         kind.textColor = tint
         kind.backgroundColor = tint.withAlphaComponent(0.13)
@@ -2577,8 +2578,8 @@ private final class ConnectionsHeader: UIView {
     func show(tcp: Int, udp: Int, only: Bool?) {
         count.showText(String(only.map { $0 ? udp : tcp } ?? tcp + udp))
         var parts: [(Double, UIColor)] = []
-        if only != true, tcp > 0 { parts.append((Double(tcp), .systemBlue)) }
-        if only != false, udp > 0 { parts.append((Double(udp), .systemOrange)) }
+        if only != true, tcp > 0 { parts.append((Double(tcp), MinimalAnalyticsViewController.tcpColor)) }
+        if only != false, udp > 0 { parts.append((Double(udp), MinimalAnalyticsViewController.udpColor)) }
         bar.parts = parts
         let next = [tcp + udp, tcp, udp]
         guard next != numbers else { return }
