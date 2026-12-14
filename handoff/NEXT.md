@@ -3829,3 +3829,9 @@ PTBeta не подключается вообще: «The operation couldn't be c
   без стрелки («Сохранить копию в Файлы», «Восстановить из файла»; `TrialSettings.Kind.action`,
   `BackupViewController.export/restore(from:)`); из «Данных» пункт убран. Группу потом, может быть, переименуем.
   Страница `BackupViewController` осталась для приложения и «Классики».
+
+## Ветка builds — владелец 14.12 («Оставить»)
+- Каждую новую сборку PTLab, кроме отправки файлом, класть в ветку `builds` (orphan, публичная — владелец знает):
+  `PTLab-X.Y-NNN.ipa` и `PTLab-X.Y-NNN.ipa.sha256` в корне, коммит поверх предыдущего (plumbing: hash-object,
+  mktree с прежними файлами, commit-tree -p). Затем сообщить имя файла и SHA256 сессии Duet
+  (`session_01XyS6U3D9ecNKovRb97vV4L`, send_message) — она отдаёт файл владельцу в своём чате.
