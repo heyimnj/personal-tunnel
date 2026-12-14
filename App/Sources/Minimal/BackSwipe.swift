@@ -381,7 +381,7 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
             DispatchQueue.main.async {
                 settle()
                 #if LAB
-                if let scroll { BackSwipe.report(scroll, L("после перехода")) }
+                BackSwipe.report(scroll, L("после перехода"))
                 #endif
             }
         }
