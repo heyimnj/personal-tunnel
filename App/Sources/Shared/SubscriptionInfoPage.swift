@@ -51,11 +51,21 @@ final class SubscriptionInfoViewController: FormViewController {
 
     // MARK: - PTLab 3.20 trial looks
 
-    private func links(_ info: SubscriptionInfo) -> [(symbol: String, title: String, url: URL)] {
-        [("questionmark.bubble", L("Поддержка"), info.supportURL), ("safari", L("Сайт провайдера"), info.webPageURL)].compactMap { symbol, title, address in
+    private func links(_ info: SubscriptionInfo) -> [(symbol: String, title: String, url: URL?)] {
+        let found: [(symbol: String, title: String, url: URL?)] = [("questionmark.bubble", L("Поддержка"), info.supportURL), ("safari", L("Сайт провайдера"), info.webPageURL)].compactMap { symbol, title, address in
             guard let address, let url = URL(string: address), url.scheme != nil else { return nil }
             return (symbol, title, url)
         }
+        #if LAB
+        // PTLab 3.21 (the owner: to see how they look): both buttons always, doing nothing without an address.
+        if found.count < 2 { return [("questionmark.bubble", L("Поддержка"), info.supportURL.flatMap(URL.init)), ("safari", L("Сайт провайдера"), info.webPageURL.flatMap(URL.init))] }
+        #endif
+        return found
+    }
+
+    private static func open(_ url: URL?) {
+        guard let url else { return }
+        UIApplication.shared.open(url)
     }
 
     private func daysLeft(_ info: SubscriptionInfo) -> Int? {
@@ -85,7 +95,7 @@ final class SubscriptionInfoViewController: FormViewController {
             facts.append(.symbol("arrow.clockwise", .value(title: L("Обновлять каждые"), detail: { Format.plural(hours, L("час"), L("часа"), L("часов")) })))
         }
         var sections = [FormSection(L("От провайдера"), facts)]
-        let links = links(info).map { link -> FormRow in .link(symbol: link.symbol, title: link.title) { UIApplication.shared.open(link.url) } }
+        let links = links(info).map { link -> FormRow in .link(symbol: link.symbol, title: link.title) { Self.open(link.url) } }
         if !links.isEmpty { sections.append(FormSection(links)) }
         return sections + description(subscription)
     }
@@ -97,7 +107,7 @@ final class SubscriptionInfoViewController: FormViewController {
         let share = MinimalServersViewController.trafficShare(info)
         let days = daysLeft(info)
         var sections: [FormSection] = []
-        let actions = links(info).map { link in InfoLook.Action(symbol: link.symbol, title: link.title) { UIApplication.shared.open(link.url) } }
+        let actions = links(info).map { link in InfoLook.Action(symbol: link.symbol, title: link.title) { Self.open(link.url) } }
         if tiles {
             var list: [InfoLook.Tile] = [InfoLook.Tile(symbol: "server.rack", title: L("Серверов"), value: "\(subscription.nodes.count)")]
             if let days { list.append(InfoLook.Tile(symbol: "calendar", title: L("Осталось"), value: Format.plural(days, L("день"), L("дня"), L("дней")), tint: days < 4 ? .systemRed : .systemGreen)) }

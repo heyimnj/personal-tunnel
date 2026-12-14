@@ -2433,8 +2433,25 @@ final class ConnectionsViewController: UITableViewController {
             self.header.selected = index
             self.show(self.latest)
         }
+        // PTLab 3.21 (the owner): a swipe sideways shows the next «Все · TCP · UDP» at once, no paging.
+        if only == nil { Self.addSwipes(to: tableView, target: self, action: #selector(swiped(_:))) }
         show(App.shared.core.connections.value)
         App.shared.core.connections.observe(self, fireNow: false) { [weak self] connections in self?.show(connections) }
+    }
+
+    static func addSwipes(to view: UIView, target: Any, action: Selector) {
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right] {
+            let swipe = UISwipeGestureRecognizer(target: target, action: action)
+            swipe.direction = direction
+            view.addGestureRecognizer(swipe)
+        }
+    }
+
+    @objc private func swiped(_ swipe: UISwipeGestureRecognizer) {
+        let index = filter == nil ? 0 : (filter == false ? 1 : 2)
+        let next = index + (swipe.direction == .left ? 1 : -1)
+        guard (0 ... 2).contains(next) else { return }
+        header.onPick?(next)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -2675,8 +2692,19 @@ final class SitesTrafficViewController: UITableViewController {
             self.filter = tag == self.filter ? nil : tag
             self.show(self.lastConnections)
         }
+        // PTLab 3.21 (the owner): a swipe sideways shows the next «Все · VPN · Напрямую» at once.
+        ConnectionsViewController.addSwipes(to: tableView, target: self, action: #selector(swiped(_:)))
         show(App.shared.core.connections.value)
         App.shared.core.connections.observe(self, fireNow: false) { [weak self] connections in self?.show(connections) }
+    }
+
+    @objc private func swiped(_ swipe: UISwipeGestureRecognizer) {
+        let order: [String?] = [nil, Self.viaVPN, Self.viaDirect]
+        let next = (order.firstIndex(of: filter) ?? 0) + (swipe.direction == .left ? 1 : -1)
+        guard order.indices.contains(next) else { return }
+        Haptics.selection()
+        filter = order[next]
+        show(lastConnections)
     }
 
     static func color(_ index: Int, route: String) -> UIColor {

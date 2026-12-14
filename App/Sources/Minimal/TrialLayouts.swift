@@ -139,7 +139,7 @@ enum Trial {
     static var forms: Forms {
         #if LAB
         guard Prefs.style == .minimal else { return .off }
-        return Forms(rawValue: UserDefaults.standard.string(forKey: formsKey) ?? "") ?? .off
+        return Forms(rawValue: UserDefaults.standard.string(forKey: formsKey) ?? "") ?? .cards
         #else
         return .off
         #endif

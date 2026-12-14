@@ -36,7 +36,8 @@ final class ServerInspectorViewController: FormViewController {
         let look = InfoLook.look
         // PTLab 3.20, А: a coloured sign for every row.
         func sign(_ symbol: String, _ row: FormRow) -> FormRow { look == .cards ? .symbol(symbol, row) : row }
-        if look == .single || look == .summary { return composed(subscription, node, name: name, tiles: look == .summary) }
+        // PTLab 3.21 (the owner chose А for everything but the server's info, which is Б).
+        if look != .off { return composed(subscription, node, name: name, tiles: look == .summary) }
         var facts: [FormRow] = [sign("network", .value(title: L("Протокол"), detail: { node.facts.summary }))]
         for (title, value) in ServerInspection.details(node) { facts.append(sign("tag", .value(title: title, detail: { value }))) }
         facts.append(sign("timer", .value(title: L("Задержка"), detail: { [subscriptionID, tag] in
