@@ -148,12 +148,9 @@ enum Trial {
     /// The variant where the trial looks are on (the lab, the modern style); nil — as in the app.
     static var innerOn: Inner? { forms == .cards ? inner : nil }
     static var inner: Inner {
-        #if LAB
-        guard Prefs.style == .minimal else { return .cards }
-        return Inner(rawValue: UserDefaults.standard.string(forKey: innerKey) ?? "") ?? .cards
-        #else
-        return .cards
-        #endif
+        // PTLab 3.23 (the owner chose 1 «cards» for «Управление подписками», 14.12): no
+        // switch any more.
+        .cards
     }
     static var forms: Forms {
         #if LAB
@@ -1002,4 +999,133 @@ final class TrialMosaic: UIView {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// PTLab 3.23 (the owner, 14.12: the inner settings are to be redistributed later, not
+/// redrawn; for now only their cards and background change): every inner page — the
+/// settings' pages, «Изменить», «Порядок серверов», the backups — on Home's background, its
+/// cards in the outer settings' veil with the glass hairline and their round corners, its
+/// signs as the outer ones (a soft square in the sign's colour).
+enum InnerLook {
+    static var on: Bool { Trial.forms == .cards }
+
+    /// Home's background (its picture, if any) under the table.
+    static func background(_ tableView: UITableView, holder: inout UIImageView?) {
+        guard on else { return }
+        let back = tableView.backgroundView ?? UIView()
+        Wallpaper.apply(to: back, holder: &holder)
+        tableView.backgroundView = back
+        tableView.backgroundColor = Theme.background
+    }
+
+    static func background(_ view: UIView, holder: inout UIImageView?) {
+        guard on else { return }
+        Wallpaper.apply(to: view, holder: &holder)
+    }
+
+    /// The soft sign of the outer settings, as an image (32 pt).
+    static func sign(_ symbol: String, tint: UIColor) -> UIImage {
+        let size = CGSize(width: 32, height: 32)
+        return UIGraphicsImageRenderer(size: size).image { _ in
+            tint.withAlphaComponent(0.14).setFill()
+            UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 9).fill()
+            if let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium))?.withTintColor(tint, renderingMode: .alwaysOriginal) {
+                glyph.draw(in: CGRect(x: (size.width - glyph.size.width) / 2, y: (size.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
+            }
+        }
+    }
+
+    static let radius: CGFloat = 24
+
+    /// A card drawn by hand (the server order's): the veil and the hairline when on.
+    static var card: UIColor { on ? TrialGroup.fill : SurfaceView.card }
+    static func edge(_ view: UIView) {
+        guard on else { return }
+        view.layer.borderWidth = 1 / UIScreen.main.scale
+        view.layer.borderColor = TrialGroup.edge.resolvedColor(with: view.traitCollection).cgColor
+        view.layer.cornerCurve = .continuous
+    }
+
+    /// A cell of a grouped table dressed as part of one capsule: the veil, the corners of
+    /// its section's first and last rows rounded, the hairline along the outside only. Drawn
+    /// as the cell's background, so it follows the cell's size.
+    static func dress(_ cell: UITableViewCell, at indexPath: IndexPath, in tableView: UITableView) {
+        guard on else { return }
+        if cell.backgroundColor == .clear, !(cell.backgroundView is InnerCellBack) { return }
+        let count = tableView.numberOfRows(inSection: indexPath.section)
+        let back = cell.backgroundView as? InnerCellBack ?? InnerCellBack()
+        back.first = indexPath.row == 0
+        back.last = indexPath.row == count - 1
+        cell.backgroundColor = .clear
+        cell.backgroundConfiguration = nil
+        cell.backgroundView = back
+        back.setNeedsLayout()
+        // The press's shade rounded as the capsule, not a rectangle.
+        let shade = cell.selectedBackgroundView as? InnerCellBack ?? InnerCellBack()
+        shade.shade = true
+        shade.first = back.first
+        shade.last = back.last
+        cell.selectedBackgroundView = shade
+        shade.setNeedsLayout()
+    }
+}
+
+final class InnerCellBack: UIView {
+    var shade = false
+    var first = false
+    var last = false
+    private let fill = CAShapeLayer()
+    private let edge = CAShapeLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.addSublayer(fill)
+        edge.fillColor = nil
+        edge.lineWidth = 1 / UIScreen.main.scale
+        layer.addSublayer(edge)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let w = bounds.width, h = bounds.height
+        let r = min(InnerLook.radius, (first && last) ? h / 2 : h)
+        var corners: UIRectCorner = []
+        if first { corners.formUnion([.topLeft, .topRight]) }
+        if last { corners.formUnion([.bottomLeft, .bottomRight]) }
+        fill.frame = bounds
+        fill.path = UIBezierPath(roundedRect: bounds, byRoundingCorners: corners, cornerRadii: CGSize(width: r, height: r)).cgPath
+        fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
+        edge.isHidden = shade
+        // The hairline along the outside only: none between the rows of one capsule.
+        let inset = edge.lineWidth / 2
+        let path = UIBezierPath()
+        let l = inset, rr = w - inset, t = inset, b = h - inset
+        path.move(to: CGPoint(x: l, y: first ? t + r : 0))
+        path.addLine(to: CGPoint(x: l, y: last ? b - r : h))
+        if last {
+            path.addArc(withCenter: CGPoint(x: l + r, y: b - r), radius: r, startAngle: .pi, endAngle: .pi / 2, clockwise: false)
+            path.addLine(to: CGPoint(x: rr - r, y: b))
+            path.addArc(withCenter: CGPoint(x: rr - r, y: b - r), radius: r, startAngle: .pi / 2, endAngle: 0, clockwise: false)
+        } else {
+            path.move(to: CGPoint(x: rr, y: h))
+        }
+        path.addLine(to: CGPoint(x: rr, y: first ? t + r : 0))
+        if first {
+            path.addArc(withCenter: CGPoint(x: rr - r, y: t + r), radius: r, startAngle: 0, endAngle: -.pi / 2, clockwise: false)
+            path.addLine(to: CGPoint(x: l + r, y: t))
+            path.addArc(withCenter: CGPoint(x: l + r, y: t + r), radius: r, startAngle: -.pi / 2, endAngle: -.pi, clockwise: false)
+        }
+        edge.frame = bounds
+        edge.path = path.cgPath
+        edge.strokeColor = TrialGroup.edge.resolvedColor(with: traitCollection).cgColor
+    }
 }

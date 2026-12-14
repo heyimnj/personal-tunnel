@@ -36,9 +36,13 @@ final class ModernServerOrderViewController: UIViewController, UICollectionViewD
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    private var wallpaper: UIImageView?
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = MinimalServersViewController.page
+        // PTLab 3.23: Home's background and the outer settings' capsules.
+        InnerLook.background(view, holder: &wallpaper)
         view.tintColor = Theme.accentInk
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(close))
@@ -388,8 +392,9 @@ private final class TopHeader: UICollectionReusableView {
             sign.isHidden = look == nil
             let row = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, UILabel(L("Сортировать по имени"), font: Theme.font(17, .medium)), UIView(), byName])
             let card = UIView()
-            card.backgroundColor = SurfaceView.card
+            card.backgroundColor = InnerLook.card
             card.layer.cornerRadius = 22
+            InnerLook.edge(card)
             card.layer.cornerCurve = .continuous
             card.addSubview(row)
             row.pin(to: card, insets: UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
@@ -437,7 +442,7 @@ private final class TopHeader: UICollectionReusableView {
         var configuration = UIButton.Configuration.filled()
         configuration.title = title
         configuration.cornerStyle = .capsule
-        configuration.baseBackgroundColor = on ? Theme.accent : SurfaceView.card
+        configuration.baseBackgroundColor = on ? Theme.accent : InnerLook.card
         configuration.baseForegroundColor = on ? Theme.onAccent : Theme.text
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
@@ -498,8 +503,9 @@ private final class GroupHeader: UICollectionReusableView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        tap.backgroundColor = SurfaceView.card
+        tap.backgroundColor = InnerLook.card
         tap.layer.cornerRadius = 22
+        InnerLook.edge(tap)
         tap.layer.cornerCurve = .continuous
         tap.pressScale = 0.98
         tap.onTap = { [weak self] in self?.onTap?() }
@@ -590,8 +596,9 @@ private final class OrderCell: UICollectionViewCell {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        card.backgroundColor = SurfaceView.card
+        card.backgroundColor = InnerLook.card
         card.layer.cornerRadius = 20
+        InnerLook.edge(card)
         card.layer.cornerCurve = .continuous
         contentView.addSubview(card)
         card.pin(to: contentView)

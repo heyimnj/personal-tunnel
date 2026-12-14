@@ -45,6 +45,9 @@ final class SubscriptionEditorViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.backgroundColor = Theme.background
+        // PTLab 3.23: Home's background and the outer settings' capsules.
+        InnerLook.background(tableView, holder: &wallpaper)
+        if InnerLook.on { tableView.separatorStyle = .none }
         view.tintColor = Theme.accentInk
         tableView.keyboardDismissMode = .interactive
         // Reorder handles only on the servers (rows of section 2).
@@ -160,6 +163,12 @@ final class SubscriptionEditorViewController: UITableViewController {
 
     override func tableView(_: UITableView, titleForFooterInSection section: Int) -> String? {
         section == 2 ? L("Перетащите сервер за полоски справа. Закреплённые серверы остаются сверху. Новый порядок включает ручную сортировку.") : nil
+    }
+
+    private var wallpaper: UIImageView?
+
+    override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        InnerLook.dress(cell, at: indexPath, in: tableView)
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {

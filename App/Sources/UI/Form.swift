@@ -119,6 +119,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     private var quietly = false
     /// PTLab 3.20: the page takes the trial look of its rows (`Trial.forms`); the lab's own page does not.
     var arranges = true
+    /// PTLab 3.23: the page wears the inner look (Home's background, the outer capsules) —
+    /// the settings' inner pages and the edit pages; not the settings' root (Home's own
+    /// background lies under it already) nor the info sheets (kept as the owner liked them).
+    var dressed: Bool {
+        guard arranges else { return false }
+        return !(self is MinimalSettingsViewController || self is SubscriptionInfoViewController
+            || self is ServerInspectorViewController || self is ImportConfirmViewController)
+    }
     var look: Trial.Forms { arranges ? Trial.forms : .off }
 
     /// Б: each setting in a card of its own; В: the page's switches as pills on top.
@@ -282,8 +290,31 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             (L("Оформление"), "circle.lefthalf.filled"), (L("Язык"), "globe"), (L("Тема"), "paintpalette"),
             (L("AMOLED — чёрный фон в тёмной теме"), "moon"), (L("Панель серверов"), "list.bullet"),
             (L("Только иконки вкладок"), "square.grid.2x2"), (L("Стекло"), "drop"),
+            (L("Блокировка рекламы"), "nosign"), (L("Не пускать в обход блокировки"), "hand.raised"),
+            (L("Передавать данные устройства провайдеру"), "iphone"), (L("Для новых подписок"), "plus.circle"),
+            (L("Интервал проверки"), "timer"), (L("Куда"), "arrow.triangle.turn.up.right.diamond"),
+            (L("Применять"), "checklist"),
         ]
         return signs.first { $0.0 == title }?.1 ?? "slider.horizontal.3"
+    }
+
+    /// PTLab 3.23 (the owner: the inner pages' rows with signs as the outer settings'):
+    /// a sign for a button, by its title; none for a button not listed.
+    static func buttonSign(for title: String) -> String? {
+        let signs: [(String, String)] = [
+            (L("Сохранить копию в Файлы"), "square.and.arrow.up"), (L("Восстановить из файла"), "square.and.arrow.down"),
+            (L("QR-код сервера"), "qrcode"), (L("Добавить домены"), "plus"), (L("Добавить сервер или подписку"), "plus"),
+            (L("Добавить сеть по названию"), "wifi"), (L("Добавить цвет"), "plus"), (L("Добавить"), "plus"),
+            (L("Изменить"), "pencil"), (L("Импорт шрифта TTF / OTF"), "textformat"),
+            (L("Как сервер пришёл от провайдера"), "doc.text"), (L("Обновить подписки"), "arrow.clockwise"),
+            (L("Обновить"), "arrow.clockwise"), (L("Показать JSON без секретов"), "curlybraces"),
+            (L("Проверить пинг этого узла"), "speedometer"), (L("Сбросить всё"), "arrow.counterclockwise"),
+            (L("Сбросить фон"), "arrow.counterclockwise"), (L("Сбросить шрифт"), "arrow.counterclockwise"),
+            (L("Скопировать JSON без секретов"), "doc.on.doc"), (L("Скопировать JSON сервера"), "doc.on.doc"),
+            (L("Скопировать ссылку на сервер"), "link"), (L("Убрать последний цвет"), "minus"),
+            (L("Удалить все данные"), "trash"), (L("Удалить правило"), "trash"), (L("Удалить"), "trash"),
+        ]
+        return signs.first { $0.0 == title }?.1
     }
 
     /// А: each sign in a colour of its own (always the same for the same sign).
@@ -428,15 +459,27 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         super.viewDidLoad()
         navigationItem.largeTitleDisplayMode = largeTitle ? .always : .never
         tableView.backgroundColor = Theme.background
+        dressBackground()
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 52
         view.tintColor = Theme.accentInk
         rebuild()
         Prefs.appearanceChanged.observe(self) { [weak self] in
             self?.tableView.backgroundColor = Theme.background
+            self?.dressBackground()
             self?.view.tintColor = Theme.accentInk
             self?.rebuild()
         }
+    }
+
+    private var wallpaper: UIImageView?
+
+    /// PTLab 3.23: the inner pages on Home's background, their rows without lines, as the
+    /// outer settings' capsules.
+    private func dressBackground() {
+        guard dressed, InnerLook.on else { return }
+        InnerLook.background(tableView, holder: &wallpaper)
+        tableView.separatorStyle = .none
     }
 
     override func numberOfSections(in _: UITableView) -> Int { sections.count }
@@ -480,6 +523,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     static func icon(_ symbol: String, tint: UIColor? = nil) -> UIImage {
+        // PTLab 3.23: the outer settings' soft sign on the inner pages too.
+        if InnerLook.on { return InnerLook.sign(symbol, tint: tint ?? signTint(symbol)) }
         let size = CGSize(width: 29, height: 29)
         return UIGraphicsImageRenderer(size: size).image { _ in
             let accent = tint ?? Theme.accent
@@ -510,6 +555,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             } else if Self.isSetting(row) {
                 let name = Self.sign(for: title)
                 content.image = Self.icon(name, tint: Self.signTint(name))
+            } else if InnerLook.on, case let .button(_, destructive, _) = row.bare, let name = Self.buttonSign(for: title) {
+                content.image = Self.icon(name, tint: destructive ? .systemRed : Self.signTint(name))
             }
         }
         if let info = infos[indexPath] {
@@ -822,6 +869,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
         if infos[indexPath] != nil, look != .single, look != .summary { cell.selectionStyle = .default }
+        if dressed { InnerLook.dress(cell, at: indexPath, in: tableView) }
     }
 
     /// 3.5.23 (the owner): a small ⓘ after the title of a setting that has a description.
