@@ -287,7 +287,19 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 bar.layoutIfNeeded()
             }
             let barFrame = bar.frame
+            // PTLab 3.15 (the owner: going in, the back button was dark and lightened a second
+            // later): the picture caught the button's glass with nothing behind it — a grey disc —
+            // and the real glass, just shown, took a moment to settle as well. The picture is now
+            // taken with the bar's glass turned off (the chevron and the title only), and the real
+            // bar's glass comes in from clear after the move.
+            let glass = Self.effectViews(in: bar)
+            #if LAB
+            App.shared.core.note(Lf("[lab] Стекло в панели при входе: %@", "\(glass.count)"), level: 4)
+            #endif
+            let effects = glass.map(\.effect)
+            glass.forEach { $0.effect = nil }
             picture = bar.snapshotView(afterScreenUpdates: true)
+            for (view, effect) in zip(glass, effects) { view.effect = effect }
             let before = toController.additionalSafeAreaInsets.top
             kept = before
             // PTLab 3.12 (the owner's video: going in, the page stood a little low, and the
@@ -359,6 +371,16 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
                 picture?.removeFromSuperview()
                 if done, kept != nil { navigation?.setNavigationBarHidden(false, animated: false) }
             }
+            // The real bar's glass comes in from clear, as the picture had none, rather than
+            // showing its first, dark frames.
+            if done, kept != nil, let navigation {
+                let glass = Self.effectViews(in: navigation.navigationBar)
+                let effects = glass.map(\.effect)
+                glass.forEach { $0.effect = nil }
+                UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                    for (view, effect) in zip(glass, effects) { view.effect = effect }
+                }
+            }
             from.transform = .identity
             to.transform = .identity
             to.layer.shadowOpacity = 0
@@ -396,6 +418,16 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     }
 
     func animationEnded(_: Bool) { running = nil }
+
+    /// The glass (and other effects) in a bar, to be turned off for its picture.
+    private static func effectViews(in view: UIView) -> [UIVisualEffectView] {
+        var found: [UIVisualEffectView] = []
+        for sub in view.subviews {
+            if let effect = sub as? UIVisualEffectView, effect.effect != nil { found.append(effect) }
+            found += effectViews(in: sub)
+        }
+        return found
+    }
 
     #if LAB
     /// PTLab 3.13: what a page entered stands at, in the log, so a jump can be measured.

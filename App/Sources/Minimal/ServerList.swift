@@ -1827,12 +1827,14 @@ final class SurfaceView: UIView {
             // The parting is done over the first 40 % of the way to the actions, from the first
             // point (PTLab 3.13: 3.11 held it back for the first tenth, and a short swipe seemed
             // to do nothing until let go).
-            let part = Self.cardShown(pull, travel: header.railWidth * 0.6)
-            // PTLab 3.14 (the owner: the corners should round much sooner, in the first moments):
-            // they are round over the first 16 pt; the gap keeps the 40 %.
-            let t = max(0, min(1, (pull - 0.5) / 16))
-            let round = 1 - (1 - t) * (1 - t)
-            placeBand(height: height, shown: parting ? part : shown, round: parting ? round : 1, edge: showEdge, parting: parting)
+            // PTLab 3.15 (the owner: closing, the corners and the edge were still meeting after
+            // the cards had come together): the gap and the corners follow one curve — quick at
+            // first (the corners round in the first points), and done 3 pt before the card is
+            // back, ahead of the spring's slow last points.
+            let reach = max(24, header.railWidth * 0.4)
+            let t = max(0, min(1, (pull - 3) / (reach - 3)))
+            let part = 1 - (1 - t) * (1 - t) * (1 - t)
+            placeBand(height: height, shown: parting ? part : shown, round: parting ? part : 1, edge: showEdge, parting: parting)
         } else if !swipeClip.isHidden {
             swipeClip.isHidden = true
             if filters.layer.mask === partMask { filters.layer.mask = nil; superview?.setNeedsLayout() }
