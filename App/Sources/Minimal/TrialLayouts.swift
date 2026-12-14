@@ -1074,6 +1074,7 @@ enum InnerLook {
         let back = cell.backgroundView as? InnerCellBack ?? InnerCellBack()
         back.first = indexPath.row == 0
         back.last = indexPath.row == count - 1
+        back.lifted = false
         cell.backgroundColor = .clear
         cell.backgroundConfiguration = nil
         cell.backgroundView = back
@@ -1094,7 +1095,7 @@ extension InnerLook {
     /// is drawn for the place it is about to take; the moved row itself as a card of its own.
     static func reorder(_ tableView: UITableView, from source: IndexPath, to proposed: IndexPath) {
         guard on else { return }
-        roundLift(in: tableView)
+        clearLift(in: tableView)
         guard proposed.section == source.section else { return }
         let count = tableView.numberOfRows(inSection: source.section)
         let s = source.row, p = proposed.row
@@ -1103,9 +1104,15 @@ extension InnerLook {
                   let back = cell.backgroundView as? InnerCellBack else { continue }
             let r = path.row
             let first: Bool, last: Bool
+            // PTLab 3.26 (the owner: why does the moved row round at all): the lifted row is
+            // a plain slice of the capsule, square, without the outline.
+            if back.lifted != (r == s) {
+                back.lifted = r == s
+                back.setNeedsLayout()
+            }
             if r == s {
-                first = true
-                last = true
+                first = false
+                last = false
             } else {
                 var place = r
                 if s < p, r > s, r <= p { place -= 1 }
@@ -1125,19 +1132,25 @@ extension InnerLook {
     /// PTLab 3.25 (the owner's screenshots: the lifted row was a round plate with straight
     /// lines along its sides): the lift's shadow is the table's own, cast by the whole
     /// rectangle of the cell; it is given the plate's shape.
-    static func roundLift(in tableView: UITableView) {
-        func fix(_ view: UIView) {
-            guard view.layer.shadowOpacity > 0, view.bounds.height > 0 else { return }
-            let r = min(radius, view.bounds.height / 2)
-            view.layer.shadowPath = UIBezierPath(roundedRect: view.bounds, cornerRadius: r).cgPath
+    /// PTLab 3.26 (the owner, many times: two outlines on the moved row, a rounded one and a
+    /// straight one): the table dresses the row it lifts in its own shadow and draws the
+    /// separator lines along its top and bottom, whatever `separatorStyle` says. Neither
+    /// belongs to this look: the shadow is taken off and the table's lines and shadow pieces
+    /// are hidden, on the rows and on the table alike, every time the row moves.
+    static func clearLift(in tableView: UITableView) {
+        func plain(_ view: UIView) {
+            if view.layer.shadowOpacity > 0 { view.layer.shadowOpacity = 0 }
+            let name = NSStringFromClass(type(of: view))
+            if name.contains("Separator") || name.contains("Shadow") { view.isHidden = true }
         }
         for view in tableView.subviews {
-            fix(view)
-            view.subviews.forEach(fix)
+            plain(view)
+            for inner in view.subviews {
+                plain(inner)
+                if view is UITableViewCell || inner is UITableViewCell { inner.subviews.forEach(plain) }
+            }
         }
     }
-
-    /// After a drop: every visible row drawn for its real place again.
     static func settle(_ tableView: UITableView) {
         guard on else { return }
         DispatchQueue.main.async {
@@ -1152,6 +1165,8 @@ final class InnerCellBack: UIView {
     var shade = false
     var first = false
     var last = false
+    /// The row the finger moves: square, no outline (`InnerLook.reorder`).
+    var lifted = false
     private let fill = CAShapeLayer()
     private let edge = CAShapeLayer()
 
@@ -1184,15 +1199,14 @@ final class InnerCellBack: UIView {
         var corners: UIRectCorner = []
         if first { corners.formUnion([.topLeft, .topRight]) }
         if last { corners.formUnion([.bottomLeft, .bottomRight]) }
-        // The lifted row (the table puts its shadow on the cell itself, or on the cell's
-        // holder) casts the plate's shape, not the rectangle's: no straight lines at its sides.
-        if let cell = superview as? UITableViewCell, let table = cell.superview?.superview as? UITableView ?? cell.superview as? UITableView {
-            InnerLook.roundLift(in: table)
+        // The table's own shadow and lines on a lifted row go as soon as it lays the row out.
+        if let cell = superview as? UITableViewCell, let table = cell.superview?.superview as? UITableView ?? cell.superview as? UITableView, table.isEditing {
+            InnerLook.clearLift(in: table)
         }
         fill.frame = bounds
         fill.path = UIBezierPath(roundedRect: bounds, byRoundingCorners: corners, cornerRadii: CGSize(width: r, height: r)).cgPath
         fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
-        edge.isHidden = shade
+        edge.isHidden = shade || lifted
         // The hairline along the outside only: none between the rows of one capsule.
         let inset = edge.lineWidth / 2
         let path = UIBezierPath()

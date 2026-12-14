@@ -477,7 +477,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// PTLab 3.23: the inner pages on Home's background, their rows without lines, as the
     /// outer settings' capsules.
     private func dressBackground() {
-        guard dressed, InnerLook.on else { return }
+        guard InnerLook.on, arranges else { return }
+        // PTLab 3.26 (the owner: the server's info stood on plain black or white): Home's
+        // background under it too, its own (Б) rows kept as they are.
+        if self is ServerInspectorViewController {
+            InnerLook.background(tableView, holder: &wallpaper)
+            return
+        }
+        guard dressed else { return }
         InnerLook.background(tableView, holder: &wallpaper)
         tableView.separatorStyle = .none
     }
