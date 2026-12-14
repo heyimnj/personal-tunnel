@@ -1093,7 +1093,9 @@ extension InnerLook {
     /// that took the first place stayed square): while a row is moved, each row of its group
     /// is drawn for the place it is about to take; the moved row itself as a card of its own.
     static func reorder(_ tableView: UITableView, from source: IndexPath, to proposed: IndexPath) {
-        guard on, proposed.section == source.section else { return }
+        guard on else { return }
+        roundLift(in: tableView)
+        guard proposed.section == source.section else { return }
         let count = tableView.numberOfRows(inSection: source.section)
         let s = source.row, p = proposed.row
         for cell in tableView.visibleCells {
@@ -1117,6 +1119,21 @@ extension InnerLook {
             back.setNeedsLayout()
             (cell.selectedBackgroundView as? InnerCellBack)?.first = first
             (cell.selectedBackgroundView as? InnerCellBack)?.last = last
+        }
+    }
+
+    /// PTLab 3.25 (the owner's screenshots: the lifted row was a round plate with straight
+    /// lines along its sides): the lift's shadow is the table's own, cast by the whole
+    /// rectangle of the cell; it is given the plate's shape.
+    static func roundLift(in tableView: UITableView) {
+        func fix(_ view: UIView) {
+            guard view.layer.shadowOpacity > 0, view.bounds.height > 0 else { return }
+            let r = min(radius, view.bounds.height / 2)
+            view.layer.shadowPath = UIBezierPath(roundedRect: view.bounds, cornerRadius: r).cgPath
+        }
+        for view in tableView.subviews {
+            fix(view)
+            view.subviews.forEach(fix)
         }
     }
 
@@ -1167,6 +1184,11 @@ final class InnerCellBack: UIView {
         var corners: UIRectCorner = []
         if first { corners.formUnion([.topLeft, .topRight]) }
         if last { corners.formUnion([.bottomLeft, .bottomRight]) }
+        // The lifted row (the table puts its shadow on the cell itself, or on the cell's
+        // holder) casts the plate's shape, not the rectangle's: no straight lines at its sides.
+        if let cell = superview as? UITableViewCell, let table = cell.superview?.superview as? UITableView ?? cell.superview as? UITableView {
+            InnerLook.roundLift(in: table)
+        }
         fill.frame = bounds
         fill.path = UIBezierPath(roundedRect: bounds, byRoundingCorners: corners, cornerRadii: CGSize(width: r, height: r)).cgPath
         fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor

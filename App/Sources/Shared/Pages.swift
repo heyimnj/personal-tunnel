@@ -1097,6 +1097,9 @@ final class FilePicker: NSObject, UIDocumentPickerDelegate {
         self.done = done
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json, .text, .data], asCopy: true)
         picker.delegate = self
+        // PTLab 3.25 (the owner: Files stutters opening and closing): over the whole screen,
+        // so the app under it is not shrunk and redrawn, glass and all, every frame.
+        picker.modalPresentationStyle = .fullScreen
         host.present(picker, animated: true)
     }
 
@@ -1394,6 +1397,9 @@ final class BackupViewController: FormViewController {
         let exporter = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
         exportCleanup.file = url
         exporter.delegate = exportCleanup
+        // PTLab 3.25 (the owner: Files stutters opening and closing): over the whole screen,
+        // so the app under it is not shrunk and redrawn, glass and all, every frame.
+        exporter.modalPresentationStyle = .fullScreen
         host.present(exporter, animated: true)
     }
 

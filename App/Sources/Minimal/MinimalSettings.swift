@@ -231,14 +231,9 @@ final class MinimalSettingsViewController: FormViewController {
             navigationController?.view.backgroundColor = .clear
             // 2.91 (the owner: too far below the bar): the first capsule closer to it.
             if tableView.contentInset.top != -22 { tableView.contentInset.top = -22 }
-            return TrialSettings.build(push: { [weak self] in self?.push($0) }, host: { [weak self] in
-                // PTLab 3.24 (the owner's video: the file picker rose in jerks, stopping half
-                // way): shown from the window's top screen, not from this page inside the
-                // pager, whose moving container the sheet's presentation followed.
-                var top = self?.view.window?.rootViewController
-                while let next = top?.presentedViewController { top = next }
-                return top ?? self
-            }, rebuild: { [weak self] in self?.rebuild() })
+            // PTLab 3.25 (the owner: from the top screen the picker opened only on the second
+            // tap): shown from this page again, as before 3.24.
+            return TrialSettings.build(push: { [weak self] in self?.push($0) }, host: { [weak self] in self }, rebuild: { [weak self] in self?.rebuild() })
         }
         if Self.tiles { return buildTiles() }
         // 3.5 (the owner's choice): grouped by what they do; the network page
