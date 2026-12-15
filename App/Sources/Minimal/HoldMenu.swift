@@ -179,6 +179,15 @@ final class HoldMenuView: UIView {
         }
         if menu.dims { menu.keep(keep) }
         menu.place(at: point, row: row)
+        // PTLab 3.29 (the owner: about one opening in five, dark bits flashed at the top left,
+        // the «Информация» sign among them): the items were first laid out inside the
+        // opening's springs, so they flew in from the corner. Laid out before, at rest.
+        UIView.performWithoutAnimation {
+            menu.setNeedsLayout()
+            menu.layoutIfNeeded()
+            menu.items.setNeedsLayout()
+            menu.items.layoutIfNeeded()
+        }
         menu.animateIn()
     }
 
