@@ -1266,13 +1266,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         list.actionsForHeader = { [weak self] id in
             if self?.selecting == true || self?.ordering == true { return [] }
-            // PTLab 3.27 (the owner): no «Изменить» here — the order is set on the panel.
-            return [SwipeAction(symbol: "arrow.clockwise", color: .systemBlue, title: L("Обновить")) { App.shared.refresh(id) },
+            // PTLab 3.27 (the owner): a subscription's «Изменить» opens no page — the panel
+            // goes into its order (the pin and the grip on every row).
+            return [SwipeAction(symbol: "pencil", color: .systemOrange, title: L("Изменить")) { self?.beginOrdering() },
+             SwipeAction(symbol: "arrow.clockwise", color: .systemBlue, title: L("Обновить")) { App.shared.refresh(id) },
              SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { self?.confirmDelete(subscription: id) }]
         }
         list.actionsForRow = { [weak self] id, tag in
             if self?.selecting == true || self?.ordering == true { return [] }
-            return [
+            return [SwipeAction(symbol: "pencil", color: .systemOrange, title: L("Изменить")) { self?.edit(node: tag, in: id) },
              // 3.5.19 (the owner): «Выбрать» in place of the pin — the selection
              // opens with this server chosen (pinning stays in the hold menu).
              SwipeAction(symbol: "checkmark.circle", color: .systemBlue, title: L("Выбрать")) { self?.beginSelection(subscription: id, node: tag) },
@@ -1577,6 +1579,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             // 3.5.21 (the owner): ping, edit, copy, then the page; the rest as it was.
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping(node: node, in: subscription) },
+                HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.edit(node: tag, in: id) },
                 // 3.5.20 (the owner): copy without opening the page; JSON when there is no link.
                 HoldMenuItem(title: node.link != nil ? L("Скопировать ссылку") : L("Скопировать JSON"), symbol: "doc.on.doc") { [weak self] in
                     self?.copyServer(node)
@@ -1591,6 +1594,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pinKey = Arrangement.subscription(id)
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping([subscription]) },
+                // PTLab 3.27: the order on the panel, not the page.
+                HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.beginOrdering() },
                 // 3.10.3 (the owner): the provider's description in full, and what else it reports.
                 HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in
                     self?.present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
