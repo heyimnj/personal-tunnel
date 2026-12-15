@@ -1251,6 +1251,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 // 2.92 (the owner: the mock-up looked finer): its sizes.
                 header.title.font = Theme.font(16, .semibold)
                 var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
+                // 4.0.5 (the owner: servers «vanished» from Quattro, the count still 668): a
+                // filter chip left on hid them, and this line gave no sign of it (the plain
+                // head shows «120/668»). Now: «120 из 668 серверов».
+                if let section, !section.selected.isEmpty {
+                    text = Lf("%@ из %@", "\(section.nodes.count)", text)
+                }
                 if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
                 header.showSummary(text, tint: Trial.tint(id), share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             case .tinted:
