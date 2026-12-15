@@ -781,6 +781,63 @@ final class PassThroughStackView: UIStackView {
 }
 
 /// One server: flag, name, protocol badges and the latency (tap it to test again).
+/// PTLab 3.27 (the owner): the server order on the panel itself, no page of its own —
+/// More → «Порядок серверов» puts a pin and a grip at the right of every subscription
+/// and server; the grip, held, carries the row.
+final class OrderTools: UIView {
+    static let width: CGFloat = 76
+    let pin = UIButton(type: .system)
+    let grip = UIImageView(image: UIImage(systemName: "line.3.horizontal", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)))
+    var onPin: (() -> Void)?
+    var onGrip: ((UILongPressGestureRecognizer) -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        translatesAutoresizingMaskIntoConstraints = false
+        alpha = 0
+        isUserInteractionEnabled = false
+        pin.addAction(UIAction { [weak self] _ in
+            Haptics.selection()
+            self?.onPin?()
+        }, for: .touchUpInside)
+        pin.accessibilityLabel = L("Закрепить")
+        grip.tintColor = .tertiaryLabel
+        grip.contentMode = .center
+        grip.isUserInteractionEnabled = true
+        grip.accessibilityLabel = L("Переместить")
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
+        press.minimumPressDuration = 0.12
+        grip.addGestureRecognizer(press)
+        for part in [pin, grip] as [UIView] {
+            part.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(part)
+        }
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: Self.width), heightAnchor.constraint(equalToConstant: 48),
+            pin.leadingAnchor.constraint(equalTo: leadingAnchor), pin.topAnchor.constraint(equalTo: topAnchor),
+            pin.bottomAnchor.constraint(equalTo: bottomAnchor), pin.widthAnchor.constraint(equalToConstant: 34),
+            grip.leadingAnchor.constraint(equalTo: pin.trailingAnchor), grip.trailingAnchor.constraint(equalTo: trailingAnchor),
+            grip.topAnchor.constraint(equalTo: topAnchor), grip.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    @objc private func pressed(_ press: UILongPressGestureRecognizer) { onGrip?(press) }
+
+    /// nil: not ordering (hidden); otherwise whether the row is pinned.
+    func show(pinned: Bool?) {
+        alpha = pinned == nil ? 0 : 1
+        isUserInteractionEnabled = pinned != nil
+        guard let pinned else { return }
+        let symbol = pinned ? "pin.fill" : "pin"
+        pin.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)), for: .normal)
+        pin.tintColor = pinned ? Theme.text : UIColor.tertiaryLabel.withAlphaComponent(0.5)
+        pin.accessibilityLabel = pinned ? L("Открепить") : L("Закрепить")
+    }
+}
+
 final class ServerRowView: SwipeRow {
     let card = TapControl()
     let flag = UILabel(font: .systemFont(ofSize: 22))
@@ -794,6 +851,9 @@ final class ServerRowView: SwipeRow {
     let pingButton = TapControl()
     /// «Выбрать несколько»: the selection circle in front of the row.
     let mark = UIImageView()
+    /// PTLab 3.27: the pin and the grip while ordering, and the room they take.
+    let order = OrderTools()
+    private let orderSpace = UIView()
     private(set) var key: (subscription: Int64, node: String) = (0, "")
     /// A single server shown on its own: the subscription surface is its card.
     /// The plate takes the subscription's rounding then (3.1.2), and the row lets
@@ -880,7 +940,11 @@ final class ServerRowView: SwipeRow {
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace])
+        orderSpace.isHidden = true
+        orderSpace.isUserInteractionEnabled = false
+        orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10).isActive = true
+        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace, orderSpace])
+        row.setCustomSpacing(0, after: pingSpace)
         row.setCustomSpacing(8, after: text)
         text.isUserInteractionEnabled = false
         leading.isUserInteractionEnabled = false
@@ -894,8 +958,20 @@ final class ServerRowView: SwipeRow {
             snug, pingSpace.widthAnchor.constraint(greaterThanOrEqualTo: latency.widthAnchor, constant: 16),
             pingSpace.heightAnchor.constraint(equalTo: row.heightAnchor),
             pingButton.topAnchor.constraint(equalTo: row.topAnchor), pingButton.bottomAnchor.constraint(equalTo: row.bottomAnchor),
-            pingButton.trailingAnchor.constraint(equalTo: row.trailingAnchor),
+            pingButton.trailingAnchor.constraint(equalTo: pingSpace.trailingAnchor),
         ])
+        sliding.addSubview(order)
+        NSLayoutConstraint.activate([
+            order.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -6),
+            order.centerYAnchor.constraint(equalTo: sliding.centerYAnchor),
+        ])
+    }
+
+    /// nil: not ordering; otherwise whether this row is pinned. The name and the ping
+    /// make room on the right for the pin and the grip.
+    func setOrdering(_ pinned: Bool?) {
+        if orderSpace.isHidden != (pinned == nil) { orderSpace.isHidden = pinned == nil }
+        order.show(pinned: pinned)
     }
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
@@ -1148,6 +1224,11 @@ final class SubscriptionHeaderView: SwipeRow {
     let chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     let spinner = UIActivityIndicatorView(style: .medium)
     let mark = UIImageView()
+    /// PTLab 3.27: the pin and the grip while ordering, and the room they take.
+    let order = OrderTools()
+    private let orderSpace = UIView()
+    /// The pin by the name, as configured (it gives way to the order's own pin).
+    var pinShown = false
     /// The count's pill, a plain layer behind it (no masking).
     private let countPill = UIView()
     /// The open head's card while it is swiped (3.1.2): it moves with the head.
@@ -1216,7 +1297,9 @@ final class SubscriptionHeaderView: SwipeRow {
             count.font = Theme.font(22, .bold)
             chevron.isHidden = true
         }
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pin, UIView(), spinner, count, chevron])
+        orderSpace.isHidden = true
+        orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10).isActive = true
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pin, UIView(), spinner, count, chevron, orderSpace])
         if let first = lead.first { row.setCustomSpacing(12, after: first) }
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
@@ -1236,6 +1319,11 @@ final class SubscriptionHeaderView: SwipeRow {
             row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
         }
         NSLayoutConstraint.activate([count.heightAnchor.constraint(equalToConstant: 24), count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34)])
+        sliding.addSubview(order)
+        NSLayoutConstraint.activate([
+            order.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -10),
+            order.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
         // With the count it belongs to: both move with the card.
         sliding.insertSubview(countPill, at: 0)
         tileRadius = 24
@@ -1298,6 +1386,14 @@ final class SubscriptionHeaderView: SwipeRow {
         chevron.isHidden = selected != nil
         if Trial.servers == .tinted { chevron.isHidden = true }
         headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count)
+    }
+
+    /// PTLab 3.27: nil — not ordering; otherwise whether the subscription is pinned.
+    func setOrdering(_ pinned: Bool?) {
+        if orderSpace.isHidden != (pinned == nil) { orderSpace.isHidden = pinned == nil }
+        let inline = pinShown && pinned == nil
+        if pin.isHidden == inline { pin.isHidden = !inline }
+        order.show(pinned: pinned)
     }
 
     /// `alpha`: the open head's own card (0 hides it); `clipped`: the head keeps
@@ -2083,6 +2179,19 @@ final class ServerListView: UIScrollView {
     /// row and how to undo the highlight.
     var onHold: ((Int64, String?, CGPoint, HoldSource?, @escaping () -> Void) -> Void)?
 
+    /// PTLab 3.27 (the owner): the order set on the panel itself. While `ordering`, every
+    /// subscription and server shows a pin and a grip; the grip carries it among its own
+    /// (subscriptions among subscriptions, servers inside their subscription, pinned among
+    /// pinned), and each step it crosses is written at once (`onMoveSubscriptions`,
+    /// `onMoveServers`): the others glide out of its way.
+    var ordering = false {
+        didSet { if !ordering { dropLift(animated: false) } }
+    }
+    var onPin: ((Int64, String?) -> Void)?
+    var onMoveSubscriptions: (([Int64]) -> Void)?
+    var onMoveServers: ((Int64, [String]) -> Void)?
+    var isPinned: ((Int64, String?) -> Bool)?
+
     private(set) var sections: [Section] = []
     private var springs: [Int64: DisclosureSpring] = [:]
     /// While a subscription moves, the distance its spring covers. Only what can be
@@ -2194,6 +2303,11 @@ final class ServerListView: UIScrollView {
                 // The head's card gives way to its buttons: the surface when the
                 // subscription is closed, the head's own card when it is open.
                 surface.header.onSlide = { [weak surface] offset in surface?.setPull(-offset) }
+                surface.header.order.onPin = { [weak self] in self?.onPin?(section.id, nil) }
+                surface.header.order.onGrip = { [weak self, weak surface] press in
+                    guard let self, let surface else { return }
+                    self.gripped(press, subscription: section.id, node: nil, view: surface.header)
+                }
                 insertSubview(surface, at: 0)
                 surfaces[section.id] = surface
             }
@@ -2922,7 +3036,171 @@ final class ServerListView: UIScrollView {
             self.onPing?(row.key.subscription, row.key.node)
         }
         row.onOpen = { [weak self] row in self?.swipeStarted(row) }
+        row.order.onPin = { [weak self, weak row] in
+            guard let self, let row else { return }
+            self.onPin?(row.key.subscription, row.key.node)
+        }
+        row.order.onGrip = { [weak self, weak row] press in
+            guard let self, let row else { return }
+            // A lone server is its subscription: it moves among the subscriptions.
+            let alone = self.sections.first { $0.id == row.key.subscription }?.standalone == true
+            self.gripped(press, subscription: row.key.subscription, node: alone ? nil : row.key.node, view: row)
+        }
         return row
+    }
+
+    // MARK: Order (PTLab 3.27)
+
+    private struct Lift {
+        let subscription: Int64
+        let node: String?
+        weak var view: UIView?
+        let ghost: UIView
+        /// The finger's distance from the ghost's top.
+        let grab: CGFloat
+    }
+
+    private var lift: Lift?
+    private var liftLink: CADisplayLink?
+    /// The finger's height on the visible list (not the content): what the list scrolls by.
+    private var liftScreenY: CGFloat = 0
+
+    private func gripped(_ press: UILongPressGestureRecognizer, subscription: Int64, node: String?, view: UIView) {
+        switch press.state {
+        case .began:
+            guard ordering, lift == nil else { return }
+            closeSwipe()
+            // The list stops where it is while the finger carries a row.
+            panGestureRecognizer.isEnabled = false
+            panGestureRecognizer.isEnabled = true
+            // An open subscription folds as it is lifted: its head is what moves.
+            if node == nil, isOpen(subscription) { onToggle?(subscription) }
+            guard let ghost = view.snapshotView(afterScreenUpdates: false) else { return }
+            let frame = view.convert(view.bounds, to: self)
+            ghost.frame = frame
+            ghost.isUserInteractionEnabled = false
+            ghost.layer.shadowColor = UIColor.black.cgColor
+            ghost.layer.shadowRadius = 14
+            ghost.layer.shadowOffset = CGSize(width: 0, height: 6)
+            ghost.layer.shadowOpacity = 0.16
+            addSubview(ghost)
+            view.isHidden = true
+            let finger = press.location(in: self)
+            liftScreenY = finger.y - contentOffset.y
+            lift = Lift(subscription: subscription, node: node, view: view, ghost: ghost, grab: finger.y - frame.minY)
+            Haptics.item()
+            UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                ghost.transform = CGAffineTransform(scaleX: 1.03, y: 1.03)
+            }
+            let link = CADisplayLink(target: self, selector: #selector(liftTick(_:)))
+            link.add(to: .main, forMode: .common)
+            liftLink = link
+        case .changed:
+            guard lift != nil else { return }
+            liftScreenY = press.location(in: self).y - contentOffset.y
+            liftMoved()
+        default:
+            dropLift(animated: true)
+        }
+    }
+
+    /// Near the top or the bottom of the list, it scrolls under the carried row.
+    @objc private func liftTick(_ link: CADisplayLink) {
+        guard lift != nil else { return }
+        let edge: CGFloat = 90
+        let height = bounds.height
+        var speed: CGFloat = 0
+        if liftScreenY < edge { speed = -900 * min(1, (edge - liftScreenY) / edge) }
+        if liftScreenY > height - edge { speed = 900 * min(1, (liftScreenY - (height - edge)) / edge) }
+        guard speed != 0 else { return }
+        let low = -adjustedContentInset.top
+        let high = max(low, contentSize.height + adjustedContentInset.bottom - height)
+        let y = min(high, max(low, contentOffset.y + speed * CGFloat(link.targetTimestamp - link.timestamp)))
+        guard abs(y - contentOffset.y) > 0.01 else { return }
+        contentOffset.y = y
+        liftMoved()
+    }
+
+    private func liftMoved() {
+        guard let lift else { return }
+        let ghost = lift.ghost
+        ghost.center.y = contentOffset.y + liftScreenY - lift.grab + ghost.bounds.height / 2
+        let middle = ghost.center.y
+        if let node = lift.node {
+            guard let section = sections.first(where: { $0.id == lift.subscription }), let surface = surfaces[section.id],
+                  let from = section.nodes.firstIndex(of: node) else { return }
+            var others = section.nodes
+            others.remove(at: from)
+            let top = surface.frame.minY + rowsTop(section) + 3
+            var place = min(others.count, max(0, Int(floor((middle - top) / Self.rowPitch))))
+            let pinned = others.prefix { isPinned?(section.id, $0) == true }.count
+            place = isPinned?(section.id, node) == true ? min(place, pinned) : max(place, pinned)
+            guard place != from else { return }
+            others.insert(node, at: place)
+            onMoveServers?(section.id, others)
+        } else {
+            let ids = sections.map(\.id)
+            guard let from = ids.firstIndex(of: lift.subscription) else { return }
+            var others = ids
+            others.remove(at: from)
+            var place = 0
+            for id in others {
+                guard let frame = surfaces[id]?.frame else { continue }
+                if frame.minY + min(frame.height, ghost.bounds.height) / 2 < middle { place += 1 }
+            }
+            let pinned = others.prefix { isPinned?($0, nil) == true }.count
+            place = isPinned?(lift.subscription, nil) == true ? min(place, pinned) : max(place, pinned)
+            guard place != from else { return }
+            others.insert(lift.subscription, at: place)
+            onMoveSubscriptions?(others)
+        }
+        Haptics.selection()
+        hideLifted()
+    }
+
+    /// The carried row's own place stays empty: after the list is rebuilt the row may be another view.
+    private func hideLifted() {
+        guard var current = lift else { return }
+        let view: UIView?
+        if let node = current.node {
+            view = rows[Self.key(current.subscription, node)]
+        } else if let row = rows.values.first(where: { $0.key.subscription == current.subscription && $0.plain }) {
+            view = current.view is ServerRowView ? row : surfaces[current.subscription]?.header
+        } else {
+            view = surfaces[current.subscription]?.header
+        }
+        if current.view !== view {
+            current.view?.isHidden = false
+            current.view = view
+            lift = current
+        }
+        view?.isHidden = true
+    }
+
+    private func dropLift(animated: Bool) {
+        guard lift != nil else { return }
+        hideLifted()
+        guard let current = lift else { return }
+        lift = nil
+        liftLink?.invalidate()
+        liftLink = nil
+        let ghost = current.ghost
+        let view = current.view
+        guard animated, let view, view.window != nil else {
+            ghost.removeFromSuperview()
+            view?.isHidden = false
+            return
+        }
+        let target = view.convert(view.bounds, to: self)
+        Haptics.tap()
+        UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+            ghost.transform = .identity
+            ghost.center = CGPoint(x: target.midX, y: target.midY)
+            ghost.layer.shadowOpacity = 0
+        } completion: { _ in
+            ghost.removeFromSuperview()
+            view.isHidden = false
+        }
     }
 
     private func recycle(_ row: ServerRowView) {

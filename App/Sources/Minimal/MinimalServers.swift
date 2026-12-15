@@ -166,6 +166,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private let plusButton = UIButton(type: .system)
     /// «Выбрать несколько», as in 1.5.0: taps select, the bar offers delete and copy.
     private var selecting = false
+    /// PTLab 3.27 (the owner): More → «Порядок серверов» orders the servers on this panel
+    /// itself: a pin and a grip at the right of every subscription and server, ✕ ends it.
+    private var ordering = false
     private var selectedSubscriptions = Set<Int64>()
     /// `subscriptionID:tag`.
     private var selectedNodes = Set<String>()
@@ -549,6 +552,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// Whether the bar last showed a selection; the bar the change cross-fades.
     private var barSelecting = false
+    private var barOrdering = false
     private weak var animatedBar: UIView?
     /// «B»'s bar fills with the accent as a test runs, as «A»'s «Пинг» capsule
     /// does (3.6.15, the owner: the whole bar, left to right).
@@ -559,11 +563,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// owner: the buttons swapped at once, with a jerk): going into or out of a
     /// selection the bar cross-fades and the ＋ turns a quarter into ✕.
     private func showBar() {
-        let changed = barSelecting != selecting
+        let changed = barSelecting != selecting || barOrdering != ordering
         barSelecting = selecting
+        barOrdering = ordering
         guard changed, viewIfLoaded?.window != nil else {
             showBarNow()
-            setPlus(closing: selecting)
+            setPlus(closing: selecting || ordering)
             return
         }
         if let bar = animatedBar {
@@ -572,7 +577,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             showBarNow()
         }
         UIView.animate(withDuration: 0.45, delay: 0, usingSpringWithDamping: 0.78, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-            self.setPlus(closing: self.selecting)
+            self.setPlus(closing: self.selecting || self.ordering)
         }
     }
 
@@ -583,7 +588,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         config.baseBackgroundColor = closing ? UIColor.tertiarySystemFill : Theme.accent
         config.baseForegroundColor = closing ? .label : Theme.onAccent
         plusButton.configuration = config
-        plusButton.accessibilityLabel = closing ? L("Отменить выбор") : L("Добавить")
+        plusButton.accessibilityLabel = closing ? (ordering ? L("Готово") : L("Отменить выбор")) : L("Добавить")
     }
 
     private func showBarNow() {
@@ -737,8 +742,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     private func moreHoldItems() -> [HoldMenuItem] {
         var items = [HoldMenuItem(title: L("Порядок серверов"), symbol: "list.number") { [weak self] in
-            // 3.5 beta 2: the Modern page of its own (cards, as in this sheet).
-            self?.present(ModernServerOrderViewController.wrapped(), animated: true)
+            // PTLab 3.27 (the owner): no page of its own any more — the order is set here.
+            self?.beginOrdering()
         }]
         if selecting {
             if !selectionEmpty {
@@ -982,7 +987,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     @objc private func closeTapped() {
-        if selecting { endSelection() } else { dismiss(animated: true) }
+        if selecting { endSelection() } else if ordering { endOrdering() } else { dismiss(animated: true) }
     }
 
     @objc private func pingTapped() {
@@ -1035,6 +1040,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             endSelection()
             return
         }
+        if ordering {
+            endOrdering()
+            return
+        }
         AddServerFlow.present(from: self, source: plusButton)
     }
 
@@ -1062,6 +1071,72 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         selectedSubscriptions = []
         selectedNodes = []
         selectionChanged(actions: true)
+    }
+
+    private func beginOrdering() {
+        if selecting {
+            selecting = false
+            selectedSubscriptions = []
+            selectedNodes = []
+        }
+        guard !ordering else { return }
+        ordering = true
+        orderingChanged()
+    }
+
+    private func endOrdering() {
+        guard ordering else { return }
+        ordering = false
+        orderingChanged()
+    }
+
+    private func orderingChanged() {
+        list.ordering = ordering
+        selectionChanged(actions: true)
+    }
+
+    /// The pin of the order's tools: a lone server is pinned as its subscription.
+    private func pinFromOrder(_ id: Int64, _ tag: String?) {
+        guard let subscription = App.shared.library.subscription(id) else { return }
+        let key = tag == nil || subscription.isStandalone ? Arrangement.subscription(id) : Arrangement.server(id, tag ?? "")
+        var next = Prefs.arrangement
+        next.togglePin(key)
+        Prefs.arrangement = next
+        reload()
+        list.reconfigureRows()
+        list.reconfigureHeaders()
+    }
+
+    private func isPinnedInOrder(_ id: Int64, _ tag: String?) -> Bool {
+        let standalone = App.shared.library.subscription(id)?.isStandalone ?? false
+        let key = tag == nil || standalone ? Arrangement.subscription(id) : Arrangement.server(id, tag ?? "")
+        return Prefs.arrangement.isPinned(key)
+    }
+
+    /// A step of the grip: the order by hand from now on (as the order page wrote it).
+    private func moveFromOrder(subscriptions ids: [Int64]) {
+        var arrangement = Prefs.arrangement
+        let old = ordered.map { Arrangement.subscription($0.id) }
+        arrangement.setManualOrder(ids.map(Arrangement.subscription), replacing: old)
+        Prefs.arrangement = arrangement
+        Prefs.sortByLatency = false
+        Prefs.sortByRecent = false
+        reload()
+    }
+
+    private func moveFromOrder(servers tags: [String], in id: Int64) {
+        guard let subscription = App.shared.library.subscription(id) else { return }
+        var arrangement = Prefs.arrangement
+        let old = subscription.nodes.map { Arrangement.server(id, $0.id) }
+        let moved = tags.map { Arrangement.server(id, $0) }
+        // Servers a filter hides keep their places after the ones shown.
+        let shown = Set(tags)
+        let rest = sortedNodes(subscription).map(\.id).filter { !shown.contains($0) }.map { Arrangement.server(id, $0) }
+        arrangement.setManualOrder(moved + rest, replacing: old)
+        Prefs.arrangement = arrangement
+        Prefs.sortByLatency = false
+        Prefs.sortByRecent = false
+        reload()
     }
 
     private func selectionChanged(actions: Bool = false) {
@@ -1166,8 +1241,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             } else {
                 header.count.text = "\(subscription.nodes.count)"
             }
-            header.pin.isHidden = !Prefs.arrangement.isPinned(Arrangement.subscription(id))
+            header.pinShown = Prefs.arrangement.isPinned(Arrangement.subscription(id))
+            header.pin.isHidden = !header.pinShown
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
+            header.setOrdering(self?.ordering == true ? header.pinShown : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
             switch Trial.servers {
             case .strip:
@@ -1188,14 +1265,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             self?.configure(row, node: node, subscription: subscription)
         }
         list.actionsForHeader = { [weak self] id in
-            if self?.selecting == true { return [] }
-            return [SwipeAction(symbol: "pencil", color: .systemOrange, title: L("Изменить")) { self?.editSubscription(id) },
-             SwipeAction(symbol: "arrow.clockwise", color: .systemBlue, title: L("Обновить")) { App.shared.refresh(id) },
+            if self?.selecting == true || self?.ordering == true { return [] }
+            // PTLab 3.27 (the owner): no «Изменить» here — the order is set on the panel.
+            return [SwipeAction(symbol: "arrow.clockwise", color: .systemBlue, title: L("Обновить")) { App.shared.refresh(id) },
              SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { self?.confirmDelete(subscription: id) }]
         }
         list.actionsForRow = { [weak self] id, tag in
-            if self?.selecting == true { return [] }
-            return [SwipeAction(symbol: "pencil", color: .systemOrange, title: L("Изменить")) { self?.edit(node: tag, in: id) },
+            if self?.selecting == true || self?.ordering == true { return [] }
+            return [
              // 3.5.19 (the owner): «Выбрать» in place of the pin — the selection
              // opens with this server chosen (pinning stays in the hold menu).
              SwipeAction(symbol: "checkmark.circle", color: .systemBlue, title: L("Выбрать")) { self?.beginSelection(subscription: id, node: tag) },
@@ -1209,6 +1286,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         list.onSelect = { [weak self] id, tag in
             guard let self else { return }
             if self.selecting { self.toggleSelected(node: tag, in: id); return }
+            if self.ordering { return }
             Haptics.item()
             App.shared.select(node: tag, in: id)
             // «Недавние»: the chosen server goes up at once, with the VPN off as well.
@@ -1220,8 +1298,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             Haptics.tap()
             App.shared.ping(node: node, in: subscription)
         }
+        list.onPin = { [weak self] id, tag in self?.pinFromOrder(id, tag) }
+        list.isPinned = { [weak self] id, tag in self?.isPinnedInOrder(id, tag) ?? false }
+        list.onMoveSubscriptions = { [weak self] ids in self?.moveFromOrder(subscriptions: ids) }
+        list.onMoveServers = { [weak self] id, tags in self?.moveFromOrder(servers: tags, in: id) }
         list.onHold = { [weak self] id, tag, point, source, release in
-            guard let self, !self.selecting else { release(); return }
+            guard let self, !self.selecting, !self.ordering else { release(); return }
             self.hold(id, tag, at: point, source: source, release: release)
         }
     }
@@ -1259,6 +1341,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.globe.isHidden = emoji != nil
         row.badges.set(model.badges)
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
+        row.setOrdering(ordering ? isPinnedInOrder(subscription.id, node.id) : nil)
         let library = App.shared.library
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
         // PTLab 2.79 (the owner): the chosen server on the accent.
@@ -1494,7 +1577,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             // 3.5.21 (the owner): ping, edit, copy, then the page; the rest as it was.
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping(node: node, in: subscription) },
-                HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.edit(node: tag, in: id) },
                 // 3.5.20 (the owner): copy without opening the page; JSON when there is no link.
                 HoldMenuItem(title: node.link != nil ? L("Скопировать ссылку") : L("Скопировать JSON"), symbol: "doc.on.doc") { [weak self] in
                     self?.copyServer(node)
@@ -1509,7 +1591,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pinKey = Arrangement.subscription(id)
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping([subscription]) },
-                HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.editSubscription(id) },
                 // 3.10.3 (the owner): the provider's description in full, and what else it reports.
                 HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in
                     self?.present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
