@@ -1086,6 +1086,13 @@ enum InnerLook {
         shade.last = back.last
         cell.selectedBackgroundView = shade
         shade.setNeedsLayout()
+        // PTLab 3.28 (the owner: dark lines over and under the first server in «Изменить»
+        // until a row was moved): the table's own lines go as soon as a row is shown.
+        if tableView.isEditing {
+            DispatchQueue.main.async { [weak tableView] in
+                if let tableView { clearLift(in: tableView) }
+            }
+        }
     }
 }
 
@@ -1123,6 +1130,8 @@ extension InnerLook {
             guard back.first != first || back.last != last else { continue }
             back.first = first
             back.last = last
+            // PTLab 3.28 (the owner: the corners rounded and straightened at once): a quick turn.
+            back.easeNext = true
             back.setNeedsLayout()
             (cell.selectedBackgroundView as? InnerCellBack)?.first = first
             (cell.selectedBackgroundView as? InnerCellBack)?.last = last
@@ -1167,6 +1176,8 @@ final class InnerCellBack: UIView {
     var last = false
     /// The row the finger moves: square, no outline (`InnerLook.reorder`).
     var lifted = false
+    /// The next shape comes in a quick turn (a row's corners as rows move past it).
+    var easeNext = false
     private let fill = CAShapeLayer()
     private let edge = CAShapeLayer()
 
@@ -1187,6 +1198,25 @@ final class InnerCellBack: UIView {
         setNeedsLayout()
     }
 
+    /// The plate with each corner drawn the same way, square ones at a radius of nearly
+    /// nothing, so a rounding corner turns smoothly into a square one.
+    static func plate(_ rect: CGRect, radius r: CGFloat, top: Bool, bottom: Bool) -> CGPath {
+        let flat: CGFloat = 0.01
+        let t = top ? r : flat, b = bottom ? r : flat
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: rect.minX + t, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - t, y: rect.minY))
+        path.addArc(withCenter: CGPoint(x: rect.maxX - t, y: rect.minY + t), radius: t, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - b))
+        path.addArc(withCenter: CGPoint(x: rect.maxX - b, y: rect.maxY - b), radius: b, startAngle: 0, endAngle: .pi / 2, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.minX + b, y: rect.maxY))
+        path.addArc(withCenter: CGPoint(x: rect.minX + b, y: rect.maxY - b), radius: b, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + t))
+        path.addArc(withCenter: CGPoint(x: rect.minX + t, y: rect.minY + t), radius: t, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
+        path.close()
+        return path.cgPath
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         // PTLab 3.24 (the owner: moving a row looked like 60 Hz): the shape follows the cell
@@ -1196,15 +1226,27 @@ final class InnerCellBack: UIView {
         defer { CATransaction.commit() }
         let w = bounds.width, h = bounds.height
         let r = min(InnerLook.radius, (first && last) ? h / 2 : h)
-        var corners: UIRectCorner = []
-        if first { corners.formUnion([.topLeft, .topRight]) }
-        if last { corners.formUnion([.bottomLeft, .bottomRight]) }
         // The table's own shadow and lines on a lifted row go as soon as it lays the row out.
         if let cell = superview as? UITableViewCell, let table = cell.superview?.superview as? UITableView ?? cell.superview as? UITableView, table.isEditing {
             InnerLook.clearLift(in: table)
         }
         fill.frame = bounds
-        fill.path = UIBezierPath(roundedRect: bounds, byRoundingCorners: corners, cornerRadii: CGSize(width: r, height: r)).cgPath
+        let ease = easeNext && window != nil && fill.path != nil
+        easeNext = false
+        let oldFill = fill.presentation()?.path ?? fill.path
+        fill.path = Self.plate(bounds, radius: r, top: first, bottom: last)
+        if ease, let oldFill {
+            let turn = CABasicAnimation(keyPath: "path")
+            turn.fromValue = oldFill
+            turn.toValue = fill.path
+            turn.duration = 0.12
+            turn.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fill.add(turn, forKey: "corners")
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.12
+            edge.add(fade, forKey: "corners")
+        }
         fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
         edge.isHidden = shade || lifted
         // The hairline along the outside only: none between the rows of one capsule.

@@ -1073,6 +1073,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         selectionChanged(actions: true)
     }
 
+    private func showSubscriptionInfo(_ id: Int64) {
+        present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
+    }
+
+    /// PTLab 3.28 (the owner: moving servers looked like 60 Hz and tore): the pins read
+    /// once, not the stored order decoded for every row laid out.
+    private var orderPins: Set<String> = []
+
     private func beginOrdering() {
         if selecting {
             selecting = false
@@ -1081,6 +1089,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         guard !ordering else { return }
         ordering = true
+        orderPins = Set(Prefs.arrangement.pinned)
         orderingChanged()
     }
 
@@ -1102,15 +1111,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         var next = Prefs.arrangement
         next.togglePin(key)
         Prefs.arrangement = next
+        orderPins = Set(next.pinned)
         reload()
-        list.reconfigureRows()
-        list.reconfigureHeaders()
     }
 
     private func isPinnedInOrder(_ id: Int64, _ tag: String?) -> Bool {
         let standalone = App.shared.library.subscription(id)?.isStandalone ?? false
         let key = tag == nil || standalone ? Arrangement.subscription(id) : Arrangement.server(id, tag ?? "")
-        return Prefs.arrangement.isPinned(key)
+        return ordering ? orderPins.contains(key) : Prefs.arrangement.isPinned(key)
     }
 
     /// A step of the grip: the order by hand from now on (as the order page wrote it).
@@ -1272,9 +1280,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         list.actionsForHeader = { [weak self] id in
             if self?.selecting == true || self?.ordering == true { return [] }
-            // PTLab 3.27 (the owner): a subscription's «Изменить» opens no page — the panel
-            // goes into its order (the pin and the grip on every row).
-            return [SwipeAction(symbol: "pencil", color: .systemOrange, title: L("Изменить")) { self?.beginOrdering() },
+            // PTLab 3.28 (the owner): «Информация» in place of «Изменить» (its order is More →
+            // «Порядок серверов»).
+            return [SwipeAction(symbol: "info.circle", color: .systemOrange, title: L("Информация")) { self?.showSubscriptionInfo(id) },
              SwipeAction(symbol: "arrow.clockwise", color: .systemBlue, title: L("Обновить")) { App.shared.refresh(id) },
              SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { self?.confirmDelete(subscription: id) }]
         }
@@ -1600,11 +1608,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pinKey = Arrangement.subscription(id)
             items = [
                 HoldMenuItem(title: L("Проверить пинг"), symbol: "waveform.path.ecg") { App.shared.ping([subscription]) },
-                // PTLab 3.27: the order on the panel, not the page.
-                HoldMenuItem(title: L("Редактировать"), symbol: "pencil") { [weak self] in self?.beginOrdering() },
                 // 3.10.3 (the owner): the provider's description in full, and what else it reports.
                 HoldMenuItem(title: L("Информация"), symbol: "info.circle") { [weak self] in
-                    self?.present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
+                    self?.showSubscriptionInfo(id)
                 },
             ]
             if subscription.isRemote {

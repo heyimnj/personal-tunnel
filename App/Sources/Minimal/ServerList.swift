@@ -2182,8 +2182,9 @@ final class ServerListView: UIScrollView {
     /// PTLab 3.27 (the owner): the order set on the panel itself. While `ordering`, every
     /// subscription and server shows a pin and a grip; the grip carries it among its own
     /// (subscriptions among subscriptions, servers inside their subscription, pinned among
-    /// pinned), and each step it crosses is written at once (`onMoveSubscriptions`,
-    /// `onMoveServers`): the others glide out of its way.
+    /// pinned) and the others glide out of its way. PTLab 3.28 (the owner: 60 Hz and torn):
+    /// each step only reorders the list here; the order is written once, when it is let go
+    /// (`onMoveSubscriptions`, `onMoveServers`).
     var ordering = false {
         didSet { if !ordering { dropLift(animated: false) } }
     }
@@ -2338,7 +2339,13 @@ final class ServerListView: UIScrollView {
             row.layer.removeAllAnimations()
             if let y = oldRowY[key], y != row.frame.minY { row.frame.origin.y = y }
         }
-        UIView.animate(withDuration: 0.32, delay: 0, usingSpringWithDamping: 0.9, initialSpringVelocity: 0,
+        // PTLab 3.28 (the owner: a pinned subscription jumped up and bounced): subscriptions
+        // glide without the bounce, the one going furthest over the others.
+        let subscriptionsMoved = oldSurfaceY.contains { id, y in abs((surfaceTargets[id]?.minY ?? y) - y) > 1 }
+        if subscriptionsMoved, let far = surfaceTargets.max(by: { abs($0.value.minY - (oldSurfaceY[$0.key] ?? $0.value.minY)) < abs($1.value.minY - (oldSurfaceY[$1.key] ?? $1.value.minY)) }) {
+            if let surface = surfaces[far.key] { insertSubview(surface, at: surfaces.count - 1) }
+        }
+        UIView.animate(withDuration: subscriptionsMoved ? 0.36 : 0.32, delay: 0, usingSpringWithDamping: subscriptionsMoved ? 1 : 0.9, initialSpringVelocity: 0,
                        options: [.allowUserInteraction]) {
             for (id, frame) in surfaceTargets { self.surfaces[id]?.frame = frame }
             for (key, frame) in rowTargets { self.rows[key]?.frame = frame }
@@ -3058,6 +3065,8 @@ final class ServerListView: UIScrollView {
         let ghost: UIView
         /// The finger's distance from the ghost's top.
         let grab: CGFloat
+        /// The order shown, to be written when the row is let go.
+        var moved = false
     }
 
     private var lift: Lift?
@@ -3075,8 +3084,16 @@ final class ServerListView: UIScrollView {
             panGestureRecognizer.isEnabled = true
             // An open subscription folds as it is lifted: its head is what moves.
             if node == nil, isOpen(subscription) { onToggle?(subscription) }
-            guard let ghost = view.snapshotView(afterScreenUpdates: false) else { return }
-            let frame = view.convert(view.bounds, to: self)
+            // PTLab 3.28 (the owner: the texts ran ahead and the plate dragged behind): a
+            // subscription is lifted with its plate — the surface's head, card and all.
+            var view = view
+            var part = view.bounds
+            if node == nil, let surface = surfaces[subscription] {
+                view = surface
+                part = CGRect(x: 0, y: 0, width: surface.bounds.width, height: surface.header.frame.height)
+            }
+            guard let ghost = view.resizableSnapshotView(from: part, afterScreenUpdates: false, withCapInsets: .zero) else { return }
+            let frame = view.convert(part, to: self)
             ghost.frame = frame
             ghost.isUserInteractionEnabled = false
             ghost.layer.shadowColor = UIColor.black.cgColor
@@ -3137,7 +3154,9 @@ final class ServerListView: UIScrollView {
             place = isPinned?(section.id, node) == true ? min(place, pinned) : max(place, pinned)
             guard place != from else { return }
             others.insert(node, at: place)
-            onMoveServers?(section.id, others)
+            var next = sections
+            if let index = next.firstIndex(where: { $0.id == section.id }) { next[index].nodes = others }
+            reorderLocally(next)
         } else {
             let ids = sections.map(\.id)
             guard let from = ids.firstIndex(of: lift.subscription) else { return }
@@ -3152,10 +3171,17 @@ final class ServerListView: UIScrollView {
             place = isPinned?(lift.subscription, nil) == true ? min(place, pinned) : max(place, pinned)
             guard place != from else { return }
             others.insert(lift.subscription, at: place)
-            onMoveSubscriptions?(others)
+            let byID = Dictionary(sections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            reorderLocally(others.compactMap { byID[$0] })
         }
         Haptics.selection()
         hideLifted()
+    }
+
+    private func reorderLocally(_ next: [Section]) {
+        lift?.moved = true
+        let open = Set(sections.filter { isOpen($0.id) }.map(\.id))
+        set(next, open: open)
     }
 
     /// The carried row's own place stays empty: after the list is rebuilt the row may be another view.
@@ -3164,10 +3190,8 @@ final class ServerListView: UIScrollView {
         let view: UIView?
         if let node = current.node {
             view = rows[Self.key(current.subscription, node)]
-        } else if let row = rows.values.first(where: { $0.key.subscription == current.subscription && $0.plain }) {
-            view = current.view is ServerRowView ? row : surfaces[current.subscription]?.header
         } else {
-            view = surfaces[current.subscription]?.header
+            view = surfaces[current.subscription]
         }
         if current.view !== view {
             current.view?.isHidden = false
@@ -3184,6 +3208,13 @@ final class ServerListView: UIScrollView {
         lift = nil
         liftLink?.invalidate()
         liftLink = nil
+        if current.moved {
+            if let node = current.node, let section = sections.first(where: { $0.id == current.subscription }), section.nodes.contains(node) {
+                onMoveServers?(section.id, section.nodes)
+            } else if current.node == nil {
+                onMoveSubscriptions?(sections.map(\.id))
+            }
+        }
         let ghost = current.ghost
         let view = current.view
         guard animated, let view, view.window != nil else {
@@ -3191,7 +3222,9 @@ final class ServerListView: UIScrollView {
             view?.isHidden = false
             return
         }
-        let target = view.convert(view.bounds, to: self)
+        var part = view.bounds
+        if let surface = view as? SurfaceView { part.size.height = surface.header.frame.height }
+        let target = view.convert(part, to: self)
         Haptics.tap()
         UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             ghost.transform = .identity
