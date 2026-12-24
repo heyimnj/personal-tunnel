@@ -206,14 +206,10 @@ final class LibraryStore {
         labels(for: subscription)[node.id] ?? ServerLabels.Label(text: node.name, countryCode: nil)
     }
 
-    /// Writes the configuration the tunnel should run. Returns its text.
-    @discardableResult
-    func writeActiveConfig() throws -> String {
-        if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
+    /// The tunnel's options on the connected subscription: the settings, the rules for
+    /// this connection and (4.1) the servers those send their sites through.
+    func tunnelOptions(on subscription: Subscription) -> TunnelOptions {
         let current = library.value
-        guard let subscription = current.activeSubscription else {
-            throw ImportError(L("Сначала добавьте сервер или подписку."))
-        }
         var options = Prefs.tunnelOptions
         // 3.3 (PT-06): no server's address leaves the tunnel any more (3.1.2 sent
         // every app's traffic to them around it); the app's core is bound to the
@@ -225,11 +221,24 @@ final class LibraryStore {
         options.subscriptionHosts = Array(Set(current.subscriptions.filter(\.isRemote).compactMap { subscription in
             subscription.url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() }
         })).sorted()
-        let selected = current.selectedNodeID(in: subscription)
         // 3.7 beta 6: the rules for this connection (all, this subscription, this server;
         // with automatic selection a server's rule holds when the server is in it).
         options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
-                                          selected: options.autoSelect ? nil : selected, servers: subscription.nodes.map(\.id))
+                                          selected: options.autoSelect ? nil : current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id))
+        options.ruleServers = current.servers(for: options.rules)
+        return options
+    }
+
+    /// Writes the configuration the tunnel should run. Returns its text.
+    @discardableResult
+    func writeActiveConfig() throws -> String {
+        if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
+        let current = library.value
+        guard let subscription = current.activeSubscription else {
+            throw ImportError(L("Сначала добавьте сервер или подписку."))
+        }
+        let options = tunnelOptions(on: subscription)
+        let selected = current.selectedNodeID(in: subscription)
         // 3.1.6: only what the tunnel runs (the chosen server, or all with automatic selection).
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         // 3.2.7: the app's tests leave by a loopback way out of their own while the

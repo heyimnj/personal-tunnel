@@ -16,10 +16,13 @@ public struct RoutingRule: Codable, Equatable, Hashable, Sendable {
     /// `www.ozon.ru`.
     public var value: String
     public var target: Target
+    /// 4.1 (the owner): through the VPN, but by this server, not the connection's own.
+    public var via: RuleGroup.ServerKey?
 
-    public init(_ value: String, _ target: Target) {
+    public init(_ value: String, _ target: Target, via: RuleGroup.ServerKey? = nil) {
         self.value = value
         self.target = target
+        self.via = via
     }
 
     public var isAddress: Bool { RuleInput.isAddress(value) }
@@ -206,29 +209,29 @@ public enum RuleInput {
     // MARK: Into the configuration
 
     /// The rules in the order the core must see them: the most precise first
-    /// (`music.yandex.ru` before `yandex.ru`, `/32` before `/8`), neighbours with the
-    /// same target in one rule. Each: the target and the domains or networks.
-    public static func ordered(_ rules: [RoutingRule]) -> [(target: RoutingRule.Target, domains: [String], networks: [String])] {
+    /// (`music.yandex.ru` before `yandex.ru`, `/32` before `/8`), neighbours that go the
+    /// same way in one rule. Each: the way and the domains or networks.
+    public static func ordered(_ rules: [RoutingRule]) -> [(target: RoutingRule.Target, via: RuleGroup.ServerKey?, domains: [String], networks: [String])] {
         var seen = Set<String>()
         let unique = rules.filter { seen.insert($0.value).inserted }
         let domains = unique.filter { !$0.isAddress }
-            .map { (rank: $0.value.split(separator: ".").count, target: $0.target, value: ascii($0.value)) }
+            .map { (rank: $0.value.split(separator: ".").count, target: $0.target, via: $0.via, value: ascii($0.value)) }
         let networks = unique.filter(\.isAddress)
-            .map { (rank: prefixLength($0.value), target: $0.target, value: cidr($0.value)) }
-        var result: [(target: RoutingRule.Target, domains: [String], networks: [String])] = []
+            .map { (rank: prefixLength($0.value), target: $0.target, via: $0.via, value: cidr($0.value)) }
+        var result: [(target: RoutingRule.Target, via: RuleGroup.ServerKey?, domains: [String], networks: [String])] = []
         // Stable: equal ranks keep the owner's order.
         for item in domains.enumerated().sorted(by: { $0.element.rank != $1.element.rank ? $0.element.rank > $1.element.rank : $0.offset < $1.offset }) {
-            if let last = result.last, last.target == item.element.target, last.networks.isEmpty {
+            if let last = result.last, last.target == item.element.target, last.via == item.element.via, last.networks.isEmpty {
                 result[result.count - 1].domains.append(item.element.value)
             } else {
-                result.append((item.element.target, [item.element.value], []))
+                result.append((item.element.target, item.element.via, [item.element.value], []))
             }
         }
         for item in networks.enumerated().sorted(by: { $0.element.rank != $1.element.rank ? $0.element.rank > $1.element.rank : $0.offset < $1.offset }) {
-            if let last = result.last, last.target == item.element.target, last.domains.isEmpty {
+            if let last = result.last, last.target == item.element.target, last.via == item.element.via, last.domains.isEmpty {
                 result[result.count - 1].networks.append(item.element.value)
             } else {
-                result.append((item.element.target, [], [item.element.value]))
+                result.append((item.element.target, item.element.via, [], [item.element.value]))
             }
         }
         return result
@@ -275,13 +278,18 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var entries: [String]
     /// Nil: not set up yet — the rule does nothing.
     public var target: RoutingRule.Target?
+    /// 4.1 (the owner): the server its sites go through instead of the connection's own.
+    /// Beside `target` (then `proxy`), not a case of it: an older version reads the rule
+    /// as «через VPN» and keeps the others.
+    public var via: ServerKey?
     public var scope: Scope
 
-    public init(id: String = UUID().uuidString, name: String, entries: [String] = [], target: RoutingRule.Target? = nil, scope: Scope = .all) {
+    public init(id: String = UUID().uuidString, name: String, entries: [String] = [], target: RoutingRule.Target? = nil, via: ServerKey? = nil, scope: Scope = .all) {
         self.id = id
         self.name = name
         self.entries = entries
         self.target = target
+        self.via = via
         self.scope = scope
     }
 
@@ -297,10 +305,22 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
         return mine.contains { servers.contains($0) }
     }
 
-    /// The entries of the rules for that tunnel, in the owner's order.
+    /// The entries of the rules for that tunnel, in the owner's order. A rule through the
+    /// very server the tunnel is on is one through the VPN.
     public static func flatten(_ groups: [RuleGroup], subscription: Int64, selected: String?, servers: [String]) -> [RoutingRule] {
-        groups.filter { $0.applies(subscription: subscription, selected: selected, servers: servers) }
-            .flatMap { group in group.entries.map { RoutingRule($0, group.target ?? .proxy) } }
+        let own = selected.map { ServerKey(subscription: subscription, server: $0) }
+        return groups.filter { $0.applies(subscription: subscription, selected: selected, servers: servers) }
+            .flatMap { group in
+                let target = group.target ?? .proxy
+                let via = target == .proxy && group.via != own ? group.via : nil
+                return group.entries.map { RoutingRule($0, target, via: via) }
+            }
+    }
+
+    /// The servers the rules name, each once, in the owner's order.
+    public static func servers(_ groups: [RuleGroup]) -> [ServerKey] {
+        var seen = Set<ServerKey>()
+        return groups.compactMap { $0.target == .proxy ? $0.via : nil }.filter { seen.insert($0).inserted }
     }
 
     /// 3.7 beta 3's rules (one entry each) as rules of their own, named by the entry,

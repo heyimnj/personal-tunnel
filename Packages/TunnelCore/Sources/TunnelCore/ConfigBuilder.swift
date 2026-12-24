@@ -48,6 +48,9 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 3.7 beta 3: «Правила» — the owner's domains and addresses, through the VPN or
     /// past it, before the built-in bypasses.
     public var rules: [RoutingRule] = []
+    /// 4.1 (the owner): the servers those rules name beside the connection's own
+    /// (`Library.servers(for:)`), under the rules' tags (`RuleServers.tag`).
+    public var ruleServers: [ServerNode] = []
     /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
     /// unless its subscription already says how (`TLSFragment.apply`).
     public var tlsFragment = TLSFragment.off
@@ -217,10 +220,11 @@ public enum ConfigBuilder {
     public static func build(subscription: Subscription, selected: String?, options: TunnelOptions,
                              xrayInstance: String = XrayBacked.tunnelInstance, probeExit: ProbeExit? = nil) throws -> JSONValue {
         // 3.1.14: servers saved before they were moved into Xray-core go there too.
-        let nodes = subscription.nodes.map(XrayBacked.promoted)
+        // 4.1: the rules' own servers after the connection's; the selector does not offer them.
+        let nodes = (subscription.nodes + options.ruleServers).map(XrayBacked.promoted)
         // Xray-backed servers become `xray-local` outbounds into the Xray instance beside sing-box.
         let xrayInbounds = XrayBacked.inbounds(for: nodes)
-        guard !nodes.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет серверов.", "\(subscription.name)")) }
+        guard !subscription.nodes.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет серверов.", "\(subscription.name)")) }
 
         var outbounds: [JSONValue] = []
         var endpoints: [JSONValue] = []
@@ -285,6 +289,8 @@ public enum ConfigBuilder {
             return object
         }
 
+        let ruleTags = Set(options.ruleServers.map(\.id))
+        var ruleWays: Set<String> = []
         for node in nodes {
             var main = CertificatePins.carry(link: node.link, into: Carried.adapt(node.outbound, known: known))
             var members = node.members
@@ -307,6 +313,7 @@ public enum ConfigBuilder {
                 guard let tag = member["tag"]?.stringValue, unwrapped[tag] == nil, renamed[tag] == nil else { continue }
                 try add(relink(Carried.adapt(member, known: known)))
             }
+            guard !ruleTags.contains(node.id) else { ruleWays.insert(node.id); continue }
             guard !selectable.contains(node.id) else { continue }
             selectable.append(node.id)
             if !group { leaves.append(node.id) }
@@ -371,16 +378,46 @@ public enum ConfigBuilder {
         // Russian lists, so «через VPN» wins over the bypass. The most precise first; a
         // name past the VPN is resolved outside it (with no IPv6 answers), a name through
         // the VPN through it.
+        // 4.1 (the owner): a rule through another server — its sites go out by that server,
+        // names included: a site often answers with the address nearest to who asks. One
+        // that is gone from its subscription refuses them: the owner's other address must
+        // not take its place unnoticed.
+        var ruleResolvers: [(tag: String, detour: String)] = []
         for group in RuleInput.ordered(options.rules) {
-            let outbound: JSONValue = group.target == .proxy ? .string(selectorTag) : "direct"
+            var way: [String: JSONValue]
+            var resolver = "dns-remote"
+            switch (group.target, group.via) {
+            case (.direct, _):
+                way = ["outbound": "direct"]
+                resolver = "dns-direct"
+            case (.proxy, nil):
+                way = ["outbound": .string(selectorTag)]
+            case let (.proxy, key?):
+                let tag = RuleServers.tag(key)
+                guard ruleWays.contains(tag) else {
+                    way = ["action": "reject", "no_drop": true]
+                    break
+                }
+                way = ["outbound": .string(tag)]
+                guard !group.domains.isEmpty else { break }
+                if let known = ruleResolvers.first(where: { $0.detour == tag }) {
+                    resolver = known.tag
+                } else {
+                    resolver = "dns-rule-\(ruleResolvers.count + 1)"
+                    ruleResolvers.append((resolver, tag))
+                }
+            }
+            // «Без QUIC через VPN» holds for the owner's rules too: they stand before its own rule.
+            func send(_ match: [String: JSONValue]) {
+                if options.blockQUIC, group.target == .proxy, way["outbound"] != nil { routeRules.append(Self.withoutQUIC(match)) }
+                routeRules.append(.object(match.merging(way) { $1 }))
+            }
             if !group.domains.isEmpty {
-                routeRules.append(["domain_suffix": JSONValue(group.domains), "outbound": outbound])
+                send(["domain_suffix": JSONValue(group.domains)])
                 if group.target == .direct { dnsRules.append(Self.withoutIPv6(["domain_suffix": JSONValue(group.domains)])) }
-                dnsRules.append(["domain_suffix": JSONValue(group.domains), "server": group.target == .proxy ? "dns-remote" : "dns-direct"])
+                dnsRules.append(["domain_suffix": JSONValue(group.domains), "server": .string(resolver)])
             }
-            if !group.networks.isEmpty {
-                routeRules.append(["ip_cidr": JSONValue(group.networks), "outbound": outbound])
-            }
+            if !group.networks.isEmpty { send(["ip_cidr": JSONValue(group.networks)]) }
         }
         if options.adBlocking {
             // Ad rules come first after DNS: before any bypass, as in Anywhere's Purify.
@@ -425,7 +462,7 @@ public enum ConfigBuilder {
             // 3.6.19 (the owner: calls through the VPN on mobile failed): only what the
             // core's sniffing recognised as QUIC. Calls also use UDP/443 (STUN, TURN
             // relays, media), and the rule refused them all.
-            routeRules.append(["network": "udp", "port": 443, "protocol": "quic", "action": "reject", "no_drop": true])
+            routeRules.append(Self.withoutQUIC([:]))
         }
 
         if probeExit != nil {
@@ -445,27 +482,10 @@ public enum ConfigBuilder {
         if !ruleSets.isEmpty { route["rule_set"] = .array(ruleSets) }
 
         var dns: [String: JSONValue] = [
-            "servers": .array([
-                // Everything apps ask is resolved through the VPN: nothing leaks to the local network.
-                // 3.0.5: a group of two ways through the server (the core's `group`).
-                // Some servers break DNS over HTTPS to the resolver (they answer it
-                // with their own certificate, which the system refuses), and with
-                // HTTPS alone no name resolved at all. 3.0.6: mode «parallel» — every
-                // name is asked both ways at once and the first answer counts; with
-                // «stable» a start that picked the broken way waited 5–10 s for it
-                // to fail before the other was asked.
-                // 3.5.22 (the owner): «ordered» (core/patches/0006) — plain DNS over TCP
-                // through the server first, DNS over HTTPS only when TCP gave no
-                // answer. «parallel» asked every name both ways at once. 4.0.5 (the
-                // owner): the failed way is passed over for half an hour, not the core's
-                // two minutes — where a server breaks one of them, a name waited for it
-                // to fail again every two minutes. A change of network clears it, an
-                // answer clears it too, and with both failed the one that failed least
-                // is asked, so nothing stays without DNS for it.
-                ["type": "group", "tag": "dns-remote", "servers": ["dns-remote-tcp", "dns-remote-https"], "mode": "ordered", "error_ttl": .string(remoteDNSRest)],
-                ["type": "https", "tag": "dns-remote-https", "server": .string(options.dnsServer), "detour": .string(selectorTag)],
-                ["type": "tcp", "tag": "dns-remote-tcp", "server": .string(options.dnsServer), "detour": .string(selectorTag)],
-            ] + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])),
+            // Everything apps ask is resolved through the VPN: nothing leaks to the local network.
+            "servers": .array(remoteResolvers("dns-remote", through: selectorTag, options)
+                + ruleResolvers.flatMap { remoteResolvers($0.tag, through: $0.detour, options) }
+                + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])),
             "final": "dns-remote",
             "strategy": .string(options.dnsStrategy),
         ]
@@ -543,7 +563,8 @@ public enum ConfigBuilder {
         let running = tunnelSubscription(subscription, selected: selected, options: options)
         let chosen = selected.flatMap { id in running.nodes.contains { $0.id == id } ? id : nil } ?? running.nodes.first?.id ?? ""
         var parts: [JSONValue] = [.string(options.autoSelect ? "auto" : "single"), .string(chosen)]
-        for node in running.nodes.sorted(by: { $0.id < $1.id }) {
+        // 4.1: the servers of the rules run beside it.
+        for node in running.nodes.sorted(by: { $0.id < $1.id }) + options.ruleServers.sorted(by: { $0.id < $1.id }) {
             parts.append(.array([.string(node.id), node.outbound] + node.members))
         }
         // FNV-1a, 64 bits: the fingerprint is kept in memory only, never written.
@@ -567,6 +588,11 @@ public enum ConfigBuilder {
         rule["action"] = "predefined"
         rule["rcode"] = "NOERROR"
         return .object(rule)
+    }
+
+    /// `match` when it is QUIC: refused (`TunnelOptions.blockQUIC`).
+    static func withoutQUIC(_ match: [String: JSONValue]) -> JSONValue {
+        .object(match.merging(["network": "udp", "port": 443, "protocol": "quic", "action": "reject", "no_drop": true]) { $1 })
     }
 
     /// Every server address of the subscriptions, without repeats (3.1.2).
@@ -696,6 +722,29 @@ public enum ConfigBuilder {
             "listen": "127.0.0.1",
             "listen_port": .int(Int64(exit.port)),
             "users": [["username": .string(exit.username), "password": .string(exit.password)]],
+        ]
+    }
+
+    /// The tunnel's DNS through a server (the connection's own, or one of the rules).
+    ///
+    /// 3.0.5: a group of two ways through it (the core's `group`). Some servers break DNS
+    /// over HTTPS to the resolver (they answer it with their own certificate, which the
+    /// system refuses), and with HTTPS alone no name resolved at all. 3.0.6: mode
+    /// «parallel» — every name is asked both ways at once and the first answer counts;
+    /// with «stable» a start that picked the broken way waited 5–10 s for it to fail
+    /// before the other was asked.
+    /// 3.5.22 (the owner): «ordered» (core/patches/0006) — plain DNS over TCP through the
+    /// server first, DNS over HTTPS only when TCP gave no answer. «parallel» asked every
+    /// name both ways at once. 4.0.5 (the owner): the failed way is passed over for half
+    /// an hour, not the core's two minutes — where a server breaks one of them, a name
+    /// waited for it to fail again every two minutes. A change of network clears it, an
+    /// answer clears it too, and with both failed the one that failed least is asked, so
+    /// nothing stays without DNS for it.
+    static func remoteResolvers(_ tag: String, through detour: String, _ options: TunnelOptions) -> [JSONValue] {
+        [
+            ["type": "group", "tag": .string(tag), "servers": [.string(tag + "-tcp"), .string(tag + "-https")], "mode": "ordered", "error_ttl": .string(remoteDNSRest)],
+            ["type": "https", "tag": .string(tag + "-https"), "server": .string(options.dnsServer), "detour": .string(detour)],
+            ["type": "tcp", "tag": .string(tag + "-tcp"), "server": .string(options.dnsServer), "detour": .string(detour)],
         ]
     }
 
@@ -861,14 +910,16 @@ public enum ConfigBuilder {
 
     /// The Xray configuration beside sing-box, when the subscription has servers
     /// only Xray-core can run: the tunnel's, or the app's own for measuring.
-    public static func xrayRuntime(subscription: Subscription, instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
-        XrayBacked.runtime(subscription.nodes.map(XrayBacked.promoted), instance: instance)
+    /// `ruleServers`: the same as the configuration beside it has (`TunnelOptions`).
+    public static func xrayRuntime(subscription: Subscription, ruleServers: [ServerNode] = [], instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
+        XrayBacked.runtime((subscription.nodes + ruleServers).map(XrayBacked.promoted), instance: instance)
     }
 
     /// sing-box's configuration and the Xray one beside it.
     public static func tunnel(subscription: Subscription, selected: String?, options: TunnelOptions,
                               probeExit: ProbeExit? = nil) throws -> (config: JSONValue, xray: JSONValue?) {
-        (try build(subscription: subscription, selected: selected, options: options, probeExit: probeExit), xrayRuntime(subscription: subscription))
+        (try build(subscription: subscription, selected: selected, options: options, probeExit: probeExit),
+         xrayRuntime(subscription: subscription, ruleServers: options.ruleServers))
     }
 
     /// Tags the selector offers, in order (without the `auto` group).

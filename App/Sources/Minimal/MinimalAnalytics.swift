@@ -2196,7 +2196,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             case CoreConnections.dns: return "DNS"
             // 4.0.5 (the owner: «Эстония · 1», «Эстония · 2»): a balancer's servers go
             // under its own name, added up.
-            default: return App.shared.routeServer(key).tag
+            default: return App.shared.routeServer(key).name
             }
         }
         var named: [String: Int64] = [:]
@@ -2548,7 +2548,9 @@ private final class ConnectionCell: UITableViewCell {
 
     func show(_ item: CoreConnection) {
         destination.showText(item.destination)
-        let route = item.chain.isEmpty ? (item.outbound.isEmpty ? "—" : item.outbound) : item.chain.joined(separator: " → ")
+        // 4.1: a server of a rule under its own name.
+        func name(_ tag: String) -> String { RuleServers.key(ofTag: tag)?.server ?? tag }
+        let route = item.chain.isEmpty ? (item.outbound.isEmpty ? "—" : name(item.outbound)) : item.chain.map(name).joined(separator: " → ")
         let direct = item.outbound.lowercased() == "direct" || route.lowercased() == "direct"
         dot.backgroundColor = direct ? .systemGray3 : .systemGreen
         outbound.showText(direct ? L("Напрямую") : route)

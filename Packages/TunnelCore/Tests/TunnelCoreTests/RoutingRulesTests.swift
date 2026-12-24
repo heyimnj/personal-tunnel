@@ -64,12 +64,17 @@ final class RoutingRulesTests: XCTestCase {
         options.rules = [RoutingRule("ozon.ru", .proxy), RoutingRule("example.com", .direct), RoutingRule("203.0.113.0/24", .direct)]
         let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         let rules = config.at("route", "rules")?.arrayValue ?? []
-        let proxy = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
+        // 4.1: «Без QUIC через VPN» holds here too, right before the rule itself.
+        let quic = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
+        XCTAssertEqual(rules[quic]["protocol"], "quic")
+        XCTAssertEqual(rules[quic]["action"], "reject")
+        let proxy = quic + 1
+        XCTAssertEqual(rules[proxy]["domain_suffix"], ["ozon.ru"])
         XCTAssertEqual(rules[proxy]["outbound"], "proxy")
         let direct = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["example.com"] })
         XCTAssertEqual(rules[direct]["outbound"], "direct")
         XCTAssertNotNil(rules.firstIndex { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["outbound"] == "direct" })
-        let ads = try XCTUnwrap(rules.firstIndex { $0["action"] == "reject" })
+        let ads = try XCTUnwrap(rules.firstIndex { $0["action"] == "reject" && $0["rule_set"] != nil })
         let russia = try XCTUnwrap(rules.firstIndex { $0["rule_set"]?.stringList.contains("pt-ru-domains") == true && $0["outbound"] == "direct" })
         // 3.7 beta 6: the owner's rules before the ad blocking (a blocked name can be let through).
         XCTAssertLessThan(proxy, ads)
@@ -179,6 +184,177 @@ final class RuleGroupTests: XCTestCase {
         // Round trip.
         let data = try! JSONEncoder().encode(groups)
         XCTAssertEqual(try! JSONDecoder().decode([RuleGroup].self, from: data), groups)
+    }
+}
+
+/// 4.1: a rule through another server than the connection's.
+final class RuleServerTests: XCTestCase {
+    private typealias Key = RuleGroup.ServerKey
+
+    /// Two subscriptions with a server of the same name; the second has a balancer too.
+    private func library() throws -> Library {
+        let own = NodeAssembler.assemble([try ShareLink.parse("trojan://pw@a.example.com:443#Hy2"), try ShareLink.parse("trojan://pw@b.example.com:443#Запасной")])
+        let other = NodeAssembler.assemble(try ContentImporter.parse(ImportTests.xraySubscription).nodes)
+        return Library(subscriptions: [Subscription(id: 1, name: "A", nodes: own), Subscription(id: 2, name: "B", nodes: other)], activeSubscriptionID: 1)
+    }
+
+    /// As the app writes it: the rules of this connection and the servers they name.
+    private func config(_ library: Library, _ groups: [RuleGroup], selected: String = "Hy2", change: (inout TunnelOptions) -> Void = { _ in }) throws -> JSONValue {
+        let own = try XCTUnwrap(library.subscription(1))
+        var options = TunnelOptions()
+        options.rules = RuleGroup.flatten(groups, subscription: 1, selected: selected, servers: own.nodes.map(\.id))
+        options.ruleServers = library.servers(for: options.rules)
+        change(&options)
+        let running = ConfigBuilder.tunnelSubscription(own, selected: selected, options: options)
+        return try ConfigBuilder.tunnel(subscription: running, selected: selected, options: options).config
+    }
+
+    private func outbound(_ config: JSONValue, _ tag: String) -> JSONValue? {
+        config["outbounds"]?.arrayValue?.first { $0["tag"]?.stringValue == tag }
+    }
+
+    private func rules(_ config: JSONValue, _ domain: String) -> [JSONValue] {
+        (config.at("route", "rules")?.arrayValue ?? []).filter { $0["domain_suffix"]?.stringList.contains(domain) ?? false }
+    }
+
+    private func resolver(_ config: JSONValue, _ domain: String) -> JSONValue? {
+        config.at("dns", "rules")?.arrayValue?.first { $0["domain_suffix"]?.stringList.contains(domain) ?? false }?["server"]
+    }
+
+    func testTags() {
+        let key = Key(subscription: 12, server: "Германия: 2")
+        XCTAssertEqual(RuleServers.tag(key), "rule:12:Германия: 2")
+        XCTAssertEqual(RuleServers.key(ofTag: RuleServers.tag(key)), key)
+        for tag in ["Германия", "proxy", "rule:", "rule:x:Германия", "rule:12"] { XCTAssertNil(RuleServers.key(ofTag: tag), tag) }
+    }
+
+    /// The site, its name and its address go out by the rule's server; the connection's own stays the only one offered.
+    func testThroughAServerOfAnotherSubscription() throws {
+        let key = Key(subscription: 2, server: "Hy2")
+        let made = try config(try library(), [RuleGroup(name: "r", entries: ["netflix.com", "203.0.113.0/24"], target: .proxy, via: key),
+                                              RuleGroup(name: "own", entries: ["ozon.ru"], target: .proxy)])
+        let tag: JSONValue = "rule:2:Hy2"
+        XCTAssertEqual(outbound(made, "Hy2")?["type"], "trojan")
+        XCTAssertEqual(outbound(made, "rule:2:Hy2")?["type"], "hysteria2")
+        XCTAssertEqual(outbound(made, "proxy")?["outbounds"], ["Hy2"])
+        XCTAssertEqual(made.at("route", "final"), "proxy")
+
+        // QUIC first, refused as everywhere through the VPN; then the way itself.
+        let sent = rules(made, "netflix.com")
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[0]["protocol"], "quic")
+        XCTAssertEqual(sent[0]["action"], "reject")
+        XCTAssertEqual(sent[1]["outbound"], tag)
+        XCTAssertTrue(made.at("route", "rules")?.arrayValue?.contains { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["outbound"] == tag } ?? false)
+        XCTAssertEqual(rules(made, "ozon.ru").last?["outbound"], "proxy")
+
+        XCTAssertEqual(resolver(made, "netflix.com"), "dns-rule-1")
+        XCTAssertEqual(resolver(made, "ozon.ru"), "dns-remote")
+        let servers = made.at("dns", "servers")?.arrayValue ?? []
+        XCTAssertEqual(servers.first { $0["tag"] == "dns-rule-1" }?["servers"], ["dns-rule-1-tcp", "dns-rule-1-https"])
+        for way in ["dns-rule-1-tcp", "dns-rule-1-https"] { XCTAssertEqual(servers.first { $0["tag"]?.stringValue == way }?["detour"], tag, way) }
+        XCTAssertEqual(servers.filter { $0["detour"] == "proxy" }.count, 2)
+        XCTAssertEqual(made.at("dns", "final"), "dns-remote")
+
+        let open = try config(try library(), [RuleGroup(name: "r", entries: ["netflix.com"], target: .proxy, via: key)]) { $0.blockQUIC = false }
+        XCTAssertEqual(rules(open, "netflix.com").count, 1)
+    }
+
+    /// Two rules through one server: it runs once and has one resolver.
+    func testTwoRulesOneServer() throws {
+        let key = Key(subscription: 2, server: "Hy2")
+        let made = try config(try library(), [RuleGroup(name: "a", entries: ["a.example"], target: .proxy, via: key), RuleGroup(name: "b", entries: ["b.a.example"], target: .proxy),
+                                              RuleGroup(name: "c", entries: ["c.example", "d.b.a.example"], target: .proxy, via: key)])
+        XCTAssertEqual(made["outbounds"]?.arrayValue?.filter { $0["tag"] == "rule:2:Hy2" }.count, 1)
+        XCTAssertEqual(made.at("dns", "servers")?.arrayValue?.filter { $0["type"] == "group" && $0["tag"]?.stringValue?.hasPrefix("dns-rule") == true }.count, 1)
+        // The most precise first, each its own way.
+        XCTAssertEqual(rules(made, "d.b.a.example").last?["outbound"], "rule:2:Hy2")
+        XCTAssertEqual(rules(made, "b.a.example").last?["outbound"], "proxy")
+        XCTAssertEqual(rules(made, "a.example").last?["outbound"], "rule:2:Hy2")
+        XCTAssertEqual(rules(made, "a.example").last?["domain_suffix"], ["a.example", "c.example"])
+    }
+
+    /// The provider's balancer comes with its servers, all under the rules' tags; its traffic is its own.
+    func testThroughABalancer() throws {
+        let library = try library()
+        let made = try config(library, [RuleGroup(name: "r", entries: ["a.example"], target: .proxy, via: Key(subscription: 2, server: "Самый быстрый | Авто"))])
+        let group = try XCTUnwrap(outbound(made, "rule:2:Самый быстрый | Авто"))
+        XCTAssertEqual(group["outbounds"], ["rule:2:Самый быстрый | Авто · 1", "rule:2:Самый быстрый | Авто · 2"])
+        for member in group["outbounds"]?.stringList ?? [] { XCTAssertNotNil(outbound(made, member), member) }
+        let found = library.server(ofRoute: "rule:2:Самый быстрый | Авто · 2")
+        XCTAssertEqual(found?.subscription.id, 2)
+        XCTAssertEqual(found?.node.id, "Самый быстрый | Авто")
+        XCTAssertEqual(library.server(ofRoute: "rule:2:Hy2")?.subscription.id, 2)
+        XCTAssertEqual(library.server(ofRoute: "Hy2")?.subscription.id, 1)
+        XCTAssertNil(library.server(ofRoute: "rule:2:Запасной"))
+        XCTAssertNil(library.server(ofRoute: "rule:7:Hy2"))
+    }
+
+    /// A server only Xray-core runs: its connections go into the tunnel's instance, which has both.
+    func testThroughAnXrayServer() throws {
+        let mask: JSONValue = ["type": .string(XrayBacked.type), "xray": ["outbounds": [["protocol": "trojan", "tag": "proxy", "settings": ["servers": [["address": "x.example.com", "port": 443, "password": "p"]]]]]]]
+        func node(_ name: String) -> ServerNode { NodeAssembler.assemble([ParsedNode(name: name, outbound: mask)])[0] }
+        let library = Library(subscriptions: [Subscription(id: 1, name: "A", nodes: [node("X")]), Subscription(id: 2, name: "B", nodes: [node("X")])], activeSubscriptionID: 1)
+        var options = TunnelOptions()
+        options.rules = [RoutingRule("a.example", .proxy, via: Key(subscription: 2, server: "X"))]
+        options.ruleServers = library.servers(for: options.rules)
+        let made = try ConfigBuilder.tunnel(subscription: library.subscriptions[0], selected: "X", options: options)
+        XCTAssertEqual(outbound(made.config, "X")?["inbound"], "in0")
+        XCTAssertEqual(outbound(made.config, "rule:2:X")?["inbound"], "in1")
+        XCTAssertEqual(made.xray?.at("routing", "rules")?.arrayValue?.compactMap { $0["inboundTag"]?.stringList.first }, ["in0", "in1"])
+    }
+
+    /// The server the tunnel is on is no other one; one that is gone refuses its sites and nothing else.
+    func testOwnAndMissing() throws {
+        let groups = [RuleGroup(name: "own", entries: ["a.example"], target: .proxy, via: Key(subscription: 1, server: "Hy2")),
+                      RuleGroup(name: "gone", entries: ["b.example"], target: .proxy, via: Key(subscription: 2, server: "нет такого")),
+                      RuleGroup(name: "deleted", entries: ["c.example"], target: .proxy, via: Key(subscription: 9, server: "Hy2"))]
+        let made = try config(try library(), groups)
+        XCTAssertEqual(rules(made, "a.example").last?["outbound"], "proxy")
+        XCTAssertFalse(made["outbounds"]?.arrayValue?.contains { $0["tag"]?.stringValue?.hasPrefix("rule:") ?? false } ?? true)
+        for domain in ["b.example", "c.example"] {
+            XCTAssertEqual(rules(made, domain).map { $0["action"] }, ["reject"], domain)
+            XCTAssertNil(rules(made, domain)[0]["protocol"], domain)
+            XCTAssertEqual(resolver(made, domain), "dns-remote", domain)
+        }
+        // The same server is another one once the tunnel is on its neighbour.
+        let next = try config(try library(), groups, selected: "Запасной")
+        XCTAssertEqual(rules(next, "a.example").last?["outbound"], "rule:1:Hy2")
+        XCTAssertEqual(outbound(next, "proxy")?["outbounds"], ["Запасной"])
+        // Automatic selection has no one server of its own.
+        XCTAssertEqual(RuleGroup.flatten(groups, subscription: 1, selected: nil, servers: ["Hy2"])[0].via, Key(subscription: 1, server: "Hy2"))
+        XCTAssertEqual(RuleGroup.servers(groups).count, 3)
+        XCTAssertTrue(RuleGroup.servers([RuleGroup(name: "d", entries: ["a.example"], target: .direct, via: Key(subscription: 1, server: "Hy2"))]).isEmpty)
+    }
+
+    /// A rule's server that changed is a reason to start the core again, as the connection's own is.
+    func testFingerprint() throws {
+        var library = try library()
+        let rules = [RoutingRule("a.example", .proxy, via: Key(subscription: 2, server: "Hy2"))]
+        func fingerprint() -> String {
+            var options = TunnelOptions()
+            options.ruleServers = library.servers(for: rules)
+            return ConfigBuilder.runningFingerprint(library.subscriptions[0], selected: "Hy2", options: options)
+        }
+        let before = fingerprint()
+        XCTAssertNotEqual(before, ConfigBuilder.runningFingerprint(library.subscriptions[0], selected: "Hy2", options: TunnelOptions()))
+        // Another server of that subscription, a new name: nothing to do.
+        library.subscriptions[1].nodes[0].outbound["server"] = "new.example.com"
+        XCTAssertEqual(fingerprint(), before)
+        let index = try XCTUnwrap(library.subscriptions[1].nodes.firstIndex { $0.id == "Hy2" })
+        library.subscriptions[1].nodes[index].outbound["server"] = "new.example.com"
+        XCTAssertNotEqual(fingerprint(), before)
+    }
+
+    /// 4.0's rules read as before, and 4.0 reads the new ones as «через VPN».
+    func testStoredRules() throws {
+        let old = #"[{"id":"1","name":"r","entries":["a.example"],"target":"proxy","scope":{"all":{}}}]"#
+        XCTAssertNil(try JSONDecoder().decode([RuleGroup].self, from: Data(old.utf8))[0].via)
+        let rule = RuleGroup(name: "r", entries: ["a.example"], target: .proxy, via: Key(subscription: 2, server: "Hy2"))
+        let data = try JSONEncoder().encode([rule])
+        XCTAssertEqual(try JSONDecoder().decode([RuleGroup].self, from: data), [rule])
+        struct Rule40: Decodable { let entries: [String]; let target: RoutingRule.Target?; let scope: RuleGroup.Scope }
+        XCTAssertEqual(try JSONDecoder().decode([Rule40].self, from: data)[0].target, .proxy)
     }
 }
 

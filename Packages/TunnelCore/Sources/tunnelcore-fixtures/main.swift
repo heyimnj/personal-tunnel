@@ -164,13 +164,46 @@ try write("rules-and-tls-fragment", try samples.filter { !$0.0.hasPrefix("vless-
                      RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct), RoutingRule("2001:db8::/32", .proxy)]
     options.tlsFragment = .full
 }
+// 4.1: rules through servers of other subscriptions beside the connection's own: a
+// namesake of it, a provider's balancer, a WireGuard endpoint, and one that is gone.
+let ruleLibrary = Library(subscriptions: [
+    Subscription(id: 1, name: "own", nodes: NodeAssembler.assemble(try samples[0].1.map(ShareLink.parse))),
+    Subscription(id: 2, name: "links", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) })),
+    Subscription(id: 3, name: "xray", nodes: NodeAssembler.assemble(try ContentImporter.parse(xray).nodes)),
+])
+let ruleServers = ruleLibrary.subscriptions.dropFirst().flatMap { subscription in
+    subscription.nodes.filter { $0.type != XrayBacked.type }.map { RuleGroup.ServerKey(subscription: subscription.id, server: $0.id) }
+}
+guard ruleLibrary.subscriptions[0].nodes.contains(where: { own in ruleServers.contains { $0.server == own.id } }),
+      ruleServers.contains(where: { key in ruleLibrary.subscription(key.subscription)?.node(key.server)?.isGroup == true }),
+      ruleServers.contains(where: { key in ruleLibrary.subscription(key.subscription)?.node(key.server)?.isEndpoint == true }) else {
+    FileHandle.standardError.write(Data("rule servers sample: no namesake, balancer or endpoint among them\n".utf8))
+    exit(1)
+}
+try write("rules-through-servers", ruleLibrary.subscriptions[0]) { options in
+    options.rules = ruleServers.enumerated().flatMap { index, key in
+        [RoutingRule("site\(index).example", .proxy, via: key), RoutingRule("198.51.100.\(index)", .proxy, via: key)]
+    } + [RoutingRule("gone.example", .proxy, via: RuleGroup.ServerKey(subscription: 3, server: "gone")), RoutingRule("own.example", .proxy)]
+    options.ruleServers = ruleLibrary.servers(for: options.rules)
+}
 // 3.8.4: «DNS» — the tunnel's resolver by choice (here AdGuard's, and an own IPv6 one).
 try write("tunnel-dns-adguard", try samples[0].1.map(ShareLink.parse)) { $0.dnsServer = TunnelDNS.address("adguard", custom: "") }
 try write("tunnel-dns-own-ipv6", try samples[0].1.map(ShareLink.parse)) { $0.dnsServer = TunnelDNS.address("custom", custom: "2606:4700:4700::1111") }
 try write("tls-fragment-records", try samples.filter { !$0.0.hasPrefix("vless-xhttp") && !$0.0.hasPrefix("vless-grpc") }.flatMap { try $0.1.map(ShareLink.parse) }) { $0.tlsFragment = .records }
 // 3.5.17: a WebSocket path with its own query (a relay's token), to a local
-// server — `scripts/e2e-local.sh` runs real traffic through it.
+// server, for real traffic by hand.
 try write("e2e-local-ws-query", [try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:30443?security=none&type=ws&host=relay.example&path=%2Frelay%3Ftoken%3Dabc%26pool%3Dde#Local WS")])
+// 4.1: a rule through a second local server, named as the first, and one whose server is gone —
+// `scripts/e2e-rules.py` runs real traffic through it.
+let ruleLocal = Library(subscriptions: try [30001, 30002].enumerated().map { index, port in
+    Subscription(id: Int64(index + 1), name: "local", nodes: NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:\(port)?security=none#Local")]))
+})
+try write("e2e-local-rules", ruleLocal.subscriptions[0]) { options in
+    options.rules = [RoutingRule("rule.example", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local")),
+                     RoutingRule("gone.example", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "gone")),
+                     RoutingRule("own.rule.example", .proxy), RoutingRule("203.0.113.0/24", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local"))]
+    options.ruleServers = ruleLocal.servers(for: options.rules)
+}
 try write("auto-select", try samples.prefix(3).flatMap { try $0.1.map(ShareLink.parse) }) { $0.autoSelect = true }
 // What the app's own core measures servers with, without the VPN.
 for (name, subscription) in [("probe-all-together", Subscription(id: 1, name: "all", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) } + ContentImporter.parse(xray).nodes))),

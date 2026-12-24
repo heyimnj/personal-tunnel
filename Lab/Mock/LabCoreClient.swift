@@ -187,6 +187,11 @@ final class CoreClient {
             add(part.share * part.direct, part.site, CoreConnections.direct)
             for server in servers { add(part.share * (1 - part.direct) / Double(servers.count), part.site, server) }
         }
+        // 4.1: the rules through another server take their sites' part.
+        for rule in Prefs.ruleGroups where rule.target == .proxy {
+            guard let via = rule.via, let site = rule.entries.first else { continue }
+            add(whole * 0.05, SiteName.fold(site), RuleServers.tag(via))
+        }
         routes[CoreConnections.dns, default: 0] += bytes / 40
     }
 

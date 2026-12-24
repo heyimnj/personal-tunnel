@@ -4,8 +4,8 @@ import UIKit
 /// «Правила» (3.7 beta 3; 3.7 beta 6 — the owner's layout): «+» at the top right
 /// asks for a name; the new rule waits at the top until it is set up on its own page
 /// (its domains, through the VPN or past it, for which connections), then stands
-/// under «Через VPN» or «Напрямую». Shared by both styles. A change reloads the core
-/// without reconnecting.
+/// under «Через VPN» or «Напрямую»; 4.1 (the owner): or under the server it sends its
+/// sites through. Shared by both styles. A change reloads the core without reconnecting.
 final class RulesViewController: FormViewController {
     init() { super.init(title: L("Правила")) }
 
@@ -29,7 +29,7 @@ final class RulesViewController: FormViewController {
             }
         }
         let fresh = rules.filter { $0.target == nil }
-        let proxy = rules.filter { $0.target == .proxy }
+        let proxy = rules.filter { $0.target == .proxy && $0.via == nil }
         let direct = rules.filter { $0.target == .direct }
         var sections: [FormSection] = []
         if rules.isEmpty {
@@ -45,6 +45,14 @@ final class RulesViewController: FormViewController {
         }
         if !proxy.isEmpty {
             sections.append(FormSection(L("Через VPN"), footer: L("Всегда через VPN, даже если сайт в списке обхода российских сайтов."), rows(proxy)))
+        }
+        for key in RuleGroup.servers(rules) {
+            let list = rows(rules.filter { $0.target == .proxy && $0.via == key })
+            if let name = RuleEditorViewController.serverTitle(key) {
+                sections.append(FormSection(Lf("Через сервер «%@»", name), footer: L("Сайты этих правил идут через этот сервер, остальные — через сервер подключения."), list))
+            } else {
+                sections.append(FormSection(L("Сервера больше нет"), footer: L("Сервер этих правил удалён или пропал из подписки, и их сайты не открываются. Откройте правило и выберите другой."), list))
+            }
         }
         if !direct.isEmpty {
             sections.append(FormSection(L("Напрямую"), footer: L("Мимо VPN, с вашим настоящим IP."), rows(direct)))
@@ -92,6 +100,10 @@ final class RulesViewController: FormViewController {
 /// One rule: its name, where it goes, its domains, which connections it is for.
 final class RuleEditorViewController: FormViewController {
     private let ruleID: String
+    /// 4.1: «Другой сервер» is picked and the server itself not yet; the rule goes the way
+    /// it went until it is.
+    private var awaitsServer = false
+    private static let otherServer = "server"
 
     init(_ id: String) {
         ruleID = id
@@ -121,8 +133,24 @@ final class RuleEditorViewController: FormViewController {
         guard let rule else { return [] }
         // 3.7 beta 7 (the owner): where and for which connections — floating menus that
         // open from the value, not lists on the page.
-        var targets: [(value: String, title: String)] = [(RoutingRule.Target.proxy.rawValue, L("Через VPN")), (RoutingRule.Target.direct.rawValue, L("Напрямую"))]
-        if rule.target == nil { targets.insert(("", L("Не выбрано")), at: 0) }
+        var targets: [(value: String, title: String)] = [(RoutingRule.Target.proxy.rawValue, L("Через VPN")), (Self.otherServer, L("Другой сервер")),
+                                                         (RoutingRule.Target.direct.rawValue, L("Напрямую"))]
+        let other = awaitsServer || (rule.target == .proxy && rule.via != nil)
+        if rule.target == nil, !other { targets.insert(("", L("Не выбрано")), at: 0) }
+        var ways: [FormRow] = [
+            .picker(title: L("Куда"), options: targets, get: { [weak self] in other ? Self.otherServer : self?.rule?.target?.rawValue ?? "" }, set: { [weak self] value in
+                guard let self else { return }
+                self.awaitsServer = value == Self.otherServer && self.rule?.via == nil
+                guard let target = RoutingRule.Target(rawValue: value) else { return }
+                self.update { $0.target = target; $0.via = nil }
+            }),
+        ]
+        if other {
+            ways.append(.menu(title: L("Сервер"), value: { [weak self] in self?.rule?.via.map { Self.serverTitle($0) ?? L("Нет в подписках") } ?? L("Не выбран") },
+                              menu: { [weak self] refresh in self?.serverMenu(refresh) ?? UIMenu() }))
+        }
+        ways.append(.menu(title: L("Применять"), value: { [weak self] in self.map { Self.scopeTitle($0.rule?.scope ?? .all) } ?? "" },
+                          menu: { [weak self] refresh in self?.scopeMenu(refresh) ?? UIMenu() }))
         var sections: [FormSection] = [
             FormSection([
                 .field(title: L("Название"), placeholder: L("Яндекс Карты"), get: { [weak self] in self?.rule?.name ?? "" }, set: { [weak self] name in
@@ -135,14 +163,7 @@ final class RuleEditorViewController: FormViewController {
                     Prefs.ruleGroups = rules
                 }, keyboard: .default),
             ]),
-            FormSection(footer: rule.target == nil ? L("Пока не выбрано, куда, правило не действует.") : Self.scopeNote(rule.scope), [
-                .picker(title: L("Куда"), options: targets, get: { [weak self] in self?.rule?.target?.rawValue ?? "" }, set: { [weak self] value in
-                    guard let target = RoutingRule.Target(rawValue: value) else { return }
-                    self?.update { $0.target = target }
-                }),
-                .menu(title: L("Применять"), value: { [weak self] in self.map { Self.scopeTitle($0.rule?.scope ?? .all) } ?? "" },
-                      menu: { [weak self] refresh in self?.scopeMenu(refresh) ?? UIMenu() }),
-            ]),
+            FormSection(footer: Self.wayNote(rule, awaitsServer: awaitsServer), ways),
         ]
         var domains: [FormRow] = rule.entries.map { entry in .button(title: entry, destructive: false) { [weak self] in self?.confirmRemove(entry) } }
         domains.append(.button(title: L("Добавить домены"), destructive: false) { [weak self] in self?.askEntries() })
@@ -158,6 +179,21 @@ final class RuleEditorViewController: FormViewController {
         if !ids.isEmpty { parts.append(Format.plural(ids.count, L("подписка"), L("подписки"), L("подписок"))) }
         if !keys.isEmpty { parts.append(Format.plural(keys.count, L("сервер"), L("сервера"), L("серверов"))) }
         return parts.isEmpty ? L("Ничего не выбрано") : parts.joined(separator: ", ")
+    }
+
+    /// What the rule does as it is set now.
+    private static func wayNote(_ rule: RuleGroup, awaitsServer: Bool) -> String {
+        if awaitsServer { return L("Выберите сервер: до этого правило работает, как раньше.") }
+        guard rule.target != nil else { return L("Пока не выбрано, куда, правило не действует.") }
+        guard rule.target == .proxy, rule.via != nil else { return scopeNote(rule.scope) }
+        return L("Сайты из правила идут через этот сервер, остальные — через сервер подключения. Если этот сервер не отвечает, сайты из правила не открываются: ваш адрес не сменится незаметно.")
+            + "\n\n" + scopeNote(rule.scope)
+    }
+
+    /// The name of a rule's server as the lists show it; nil once its subscription has it no more.
+    static func serverTitle(_ key: RuleGroup.ServerKey) -> String? {
+        guard let subscription = App.shared.library.subscription(key.subscription), let node = subscription.node(key.server) else { return nil }
+        return App.shared.store.label(of: node, in: subscription).text
     }
 
     static func scopeNote(_ scope: RuleGroup.Scope) -> String {
@@ -219,6 +255,43 @@ final class RuleEditorViewController: FormViewController {
             let menu = UIMenu(title: L("Серверы"), identifier: UIMenu.Identifier("pt.scope.own"), children: own.flatMap { subscription in subscription.nodes.map { server($0, in: subscription) } })
             menu.subtitle = chosen > 0 ? Format.plural(chosen, L("сервер"), L("сервера"), L("серверов")) : nil
             children.append(UIMenu(identifier: UIMenu.Identifier("pt.scope.ownGroup"), options: .displayInline, children: [menu]))
+        }
+        return UIMenu(children: children)
+    }
+
+    /// 4.1 (the owner): the servers a rule may go through, folded as in «Применять». When
+    /// the other rules name as many as there may be (`RuleServers.limit`), only those.
+    private func serverMenu(_ refresh: @escaping () -> Void) -> UIMenu {
+        let library = App.shared.library
+        let current = rule?.via
+        func action(_ key: RuleGroup.ServerKey, _ title: String) -> UIAction {
+            UIAction(title: title, state: key == current ? .on : .off) { [weak self] _ in
+                self?.awaitsServer = false
+                self?.update(apply: false, rebuildPage: false) { $0.target = .proxy; $0.via = key }
+                refresh()
+                DispatchQueue.main.async { App.shared.networkSettingsChanged() }
+                // The note of «Куда» follows once the menu is gone.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.rebuild() }
+            }
+        }
+        func actions(_ subscription: Subscription) -> [UIAction] {
+            subscription.nodes.map { action(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id), App.shared.store.label(of: $0, in: subscription).text) }
+        }
+        let taken = RuleGroup.servers(Prefs.ruleGroups.filter { $0.id != ruleID }).compactMap { key in Self.serverTitle(key).map { action(key, $0) } }
+        guard taken.count < RuleServers.limit else {
+            return UIMenu(children: [UIMenu(title: Lf("Серверов в правилах может быть не больше %@", "\(RuleServers.limit)"), options: .displayInline, children: taken)])
+        }
+        let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
+            let menu = UIMenu(title: subscription.name, children: actions(subscription))
+            menu.subtitle = current.flatMap { $0.subscription == subscription.id ? Self.serverTitle($0) : nil }
+            return menu
+        }
+        let own = library.subscriptions.filter(\.isStandalone)
+        var children: [UIMenuElement] = groups
+        if !own.isEmpty {
+            let menu = UIMenu(title: L("Серверы"), children: own.flatMap(actions))
+            menu.subtitle = current.flatMap { key in own.contains { $0.id == key.subscription } ? Self.serverTitle(key) : nil }
+            children.append(menu)
         }
         return UIMenu(children: children)
     }

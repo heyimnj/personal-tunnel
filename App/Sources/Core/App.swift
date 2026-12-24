@@ -439,8 +439,9 @@ final class App {
     }
 
     func reloadTunnel() {
-        guard tunnel.state.value.isOn else { return }
+        // 4.1: stored with the VPN off as well: iOS may start it by itself (On Demand).
         _ = try? store.writeActiveConfig()
+        guard tunnel.state.value.isOn else { return }
         let target = activeFingerprint()
         // 3.3 beta 3: a reload that did not take effect leaves the old configuration
         // running; the tunnel is restarted then, as when the server changes.
@@ -544,8 +545,11 @@ final class App {
             library.replace(subscription)
         }
         // The server in use changed: the tunnel comes back on its new settings.
-        if let active = library.activeSubscription, active.id == id {
-            if library.selectedNodeID(in: active) == tag { _ = try? store.writeActiveConfig(); switchServer() } else { reloadTunnel() }
+        if let active = library.activeSubscription, active.id == id, library.selectedNodeID(in: active) == tag {
+            _ = try? store.writeActiveConfig()
+            switchServer()
+        } else if tunnelUses(id) {
+            reloadTunnel()
         }
     }
 
@@ -562,8 +566,11 @@ final class App {
             subscription.nodes[index].link = nil
             library.replace(subscription)
         }
-        if let active = library.activeSubscription, active.id == id {
-            if library.selectedNodeID(in: active) == tag { _ = try? store.writeActiveConfig(); switchServer() } else { reloadTunnel() }
+        if let active = library.activeSubscription, active.id == id, library.selectedNodeID(in: active) == tag {
+            _ = try? store.writeActiveConfig()
+            switchServer()
+        } else if tunnelUses(id) {
+            reloadTunnel()
         }
     }
 
@@ -583,7 +590,8 @@ final class App {
                 let device = try subscription.sendsDeviceIdentity ? SubscriptionService.device(hwid: subscription.hwid(device: DeviceIdentity.current())) : nil
                 let fetched = try await SubscriptionService.fetch(url: url, device: device)
                 self.logImport(fetched, name: subscription.name)
-                let previous = self.library.activeSubscription?.id == id ? self.activeFingerprint() : nil
+                let running = self.tunnelUses(id)
+                let previous = running ? self.activeFingerprint() : nil
                 self.store.update { library in
                     guard var current = library.subscription(id) else { return }
                     current.nodes = fetched.nodes
@@ -592,8 +600,9 @@ final class App {
                     current.warnings = fetched.summary.map { [$0] } ?? []
                     library.replace(current)
                 }
-                if self.library.activeSubscription?.id == id { self.activeSubscriptionUpdated(previous: previous) }
+                if running { self.activeSubscriptionUpdated(id, previous: previous) }
                 if let summary = App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)) { say(summary, 3) }
+                self.noteLostRuleServer(before: subscription)
                 if let updated = self.library.subscription(id) { self.autoPing(updated) }
             } catch let error as URLError where self.tunnel.state.value == .connecting {
                 // 3.3 beta 4: the VPN is coming up under the download: again once it is up.
@@ -626,17 +635,30 @@ final class App {
     /// «Эстония · 2»): a provider's balancer is one server in the lists, and the core knows
     /// it by its members — their traffic is the balancer's.
     struct RouteServer {
-        /// Its own tag, as the provider named it.
+        /// What its traffic is added up by: its own tag, or (4.1) the one it runs under
+        /// for a rule.
         let tag: String
+        /// Its whole name, as the provider gave it.
+        let name: String
         /// As the list shows it.
         let title: String
     }
 
     func routeServer(_ tag: String) -> RouteServer {
         if let known = routeServers[tag] { return known }
-        var server = RouteServer(tag: tag, title: tag)
+        let key = RuleServers.key(ofTag: tag)
+        var server = RouteServer(tag: tag, name: key?.server ?? tag, title: key?.server ?? tag)
         if let (subscription, node) = library.server(ofRoute: tag) {
-            server = RouteServer(tag: node.id, title: store.label(of: node, in: subscription).text)
+            let title = store.label(of: node, in: subscription).text
+            if key == nil {
+                server = RouteServer(tag: node.id, name: node.id, title: title)
+            } else {
+                // Told apart by its subscription from a namesake: of the connection's own, or of another rule.
+                let rivals = RuleGroup.servers(Prefs.ruleGroups).filter { $0.server == node.id }.map(\.subscription)
+                    + (library.activeSubscription.map { $0.node(node.id) == nil ? [] : [$0.id] } ?? [])
+                let origin = rivals.contains { $0 != subscription.id } ? " · " + subscription.name : ""
+                server = RouteServer(tag: RuleServers.tag(.init(subscription: subscription.id, server: node.id)), name: node.id + origin, title: title + origin)
+            }
         }
         routeServers[tag] = server
         return server
@@ -648,14 +670,32 @@ final class App {
     /// What the tunnel would run with the stored servers and settings.
     private func activeFingerprint() -> String? {
         guard let subscription = library.activeSubscription else { return nil }
-        return ConfigBuilder.runningFingerprint(subscription, selected: library.selectedNodeID(in: subscription), options: Prefs.tunnelOptions)
+        return ConfigBuilder.runningFingerprint(subscription, selected: library.selectedNodeID(in: subscription), options: store.tunnelOptions(on: subscription))
     }
 
-    /// The connected subscription was updated. The new configuration is stored at
-    /// once (the next connection takes it); the running core is left alone when
-    /// the server it runs did not change (new names, other servers), and otherwise
-    /// restarted only when the owner agrees (`applyServerUpdate`).
-    private func activeSubscriptionUpdated(previous: String?) {
+    /// Whether the tunnel runs anything of a subscription: it is the connected one, or
+    /// (4.1) a rule of this connection goes through a server of it.
+    private func tunnelUses(_ id: Int64) -> Bool {
+        guard let active = library.activeSubscription else { return false }
+        return active.id == id || store.tunnelOptions(on: active).rules.contains { $0.via?.subscription == id }
+    }
+
+    /// 4.1: a server a rule goes through is gone (an update took it away, or the owner
+    /// deleted it), and the rule's sites stay shut until another is chosen: said on screen,
+    /// after an automatic update too.
+    private func noteLostRuleServer(before: Subscription) {
+        let now = library.subscription(before.id)
+        guard let lost = RuleGroup.servers(Prefs.ruleGroups).first(where: { $0.subscription == before.id && before.node($0.server) != nil && now?.node($0.server) == nil }) else { return }
+        let text = Lf("Сервера «%@» из правил больше нет: сайты этих правил не откроются, пока в них не выбран другой.", lost.server)
+        core.note(Redactor.redact(text), level: 3)
+        notice.value = text
+    }
+
+    /// A subscription the tunnel runs a server of (`tunnelUses`) was updated. The new
+    /// configuration is stored at once (the next connection takes it); the running core
+    /// is left alone when the servers it runs did not change (new names, other servers),
+    /// and otherwise restarted only when the owner agrees (`applyServerUpdate`).
+    private func activeSubscriptionUpdated(_ id: Int64, previous: String?) {
         let state = tunnel.state.value
         guard state.isOn || state == .connecting else {
             _ = try? store.writeActiveConfig()
@@ -670,7 +710,8 @@ final class App {
         // the running tunnel reads it only when it is reloaded.
         _ = try? store.writeActiveConfig()
         guard now != declinedServers, now != offeredServers else { return }
-        core.note(L("Подписка обновлена: параметры текущего сервера изменились. Новые применятся после переподключения."), level: 4)
+        core.note(library.activeSubscription?.id == id ? L("Подписка обновлена: параметры текущего сервера изменились. Новые применятся после переподключения.")
+            : L("Подписка обновлена: параметры сервера из правил изменились. Новые применятся после переподключения."), level: 4)
         offeredServers = now
         serverUpdateOffered.set(true)
     }
@@ -764,16 +805,20 @@ final class App {
 
     func delete(subscription id: Int64) {
         let wasActive = library.activeSubscription?.id == id
+        let before = library.subscription(id)
         store.update { $0.remove(subscription: id) }
-        if wasActive, tunnel.state.value.isOn { tunnel.stop() }
+        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if tunnelUses(id) { reloadTunnel() }
+        if let before { noteLostRuleServer(before: before) }
     }
 
     func delete(node tag: String, in id: Int64) {
-        guard var subscription = library.subscription(id) else { return }
+        guard let before = library.subscription(id) else { return }
+        var subscription = before
         subscription.nodes.removeAll { $0.id == tag }
         if subscription.nodes.isEmpty { delete(subscription: id); return }
         store.update { $0.replace(subscription) }
-        if library.activeSubscription?.id == id { reloadTunnel() }
+        if tunnelUses(id) { reloadTunnel() }
+        noteLostRuleServer(before: before)
     }
 
     func rename(subscription id: Int64, to name: String) {

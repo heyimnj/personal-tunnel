@@ -293,7 +293,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             (L("Блокировка рекламы"), "nosign"), (L("Не пускать в обход блокировки"), "hand.raised"),
             (L("Передавать данные устройства провайдеру"), "iphone"), (L("Для новых подписок"), "plus.circle"),
             (L("Интервал проверки"), "timer"), (L("Куда"), "arrow.triangle.turn.up.right.diamond"),
-            (L("Применять"), "checklist"),
+            (L("Применять"), "checklist"), (L("Сервер"), "server.rack"),
         ]
         return signs.first { $0.0 == title }?.1 ?? "slider.horizontal.3"
     }

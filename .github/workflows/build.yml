@@ -15,12 +15,16 @@ on:
         description: "Ядра из прежнего кэша без сверки (только для черновой беты, по решению владельца)"
         type: boolean
         default: false
+      runner:
+        description: "Машина macOS (macos-26-intel или macos-26)"
+        default: macos-26-intel
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  # 24.12: Mac на Intel не выделяли по 15 минут — запуск вручную может ждать сразу в обеих очередях.
+  group: build-${{ github.ref }}-${{ inputs.runner || 'macos-26-intel' }}
   cancel-in-progress: true
 
 env:
@@ -95,7 +99,7 @@ jobs:
 
   ios:
     name: Неподписанный IPA (ядро расширения ${{ matrix.tunnel_core }})
-    runs-on: macos-26-intel
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 90
     strategy:
       fail-fast: false

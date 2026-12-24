@@ -285,7 +285,11 @@ public struct Library: Codable, Hashable, Sendable {
 
     /// `Subscription.node(ofRoute:)` over the whole library, the connected subscription
     /// first: a session can go on through a server of another one, and names repeat.
+    /// 4.1: a server of the rules carries its subscription in its tag.
     public func server(ofRoute tag: String) -> (subscription: Subscription, node: ServerNode)? {
+        if let key = RuleServers.key(ofTag: tag), let subscription = subscription(key.subscription) {
+            return subscription.node(ofRoute: key.server).map { (subscription, $0) }
+        }
         let active = activeSubscription
         for subscription in (active.map { [$0] } ?? []) + subscriptions.filter({ $0.id != active?.id }) {
             if let node = subscription.node(ofRoute: tag) { return (subscription, node) }
