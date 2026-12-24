@@ -26,6 +26,7 @@ final class ImportConfirmViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop()
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: L("Отмена"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
     }
 

@@ -2417,8 +2417,12 @@ final class ConnectionsViewController: UITableViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    /// PTLab 3.33: the page's background under its title, not the system's blur (`TopVeil`).
+    override func loadView() { tableView = FormTableView(frame: .zero, style: .insetGrouped) }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop(dressed: false, colour: tableView.backgroundColor ?? .systemGroupedBackground)
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         tableView.allowsSelection = false
@@ -2691,8 +2695,12 @@ final class SitesTrafficViewController: UITableViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    /// PTLab 3.33: the page's background under its title, not the system's blur (`TopVeil`).
+    override func loadView() { tableView = FormTableView(frame: .zero, style: .insetGrouped) }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop(dressed: false, colour: tableView.backgroundColor ?? .systemGroupedBackground)
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("Готово"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         tableView.allowsSelection = false

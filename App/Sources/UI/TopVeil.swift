@@ -4,25 +4,31 @@ import UIKit
 /// of the page must go): iOS lays both over whatever a page scrolls under its title. Here the
 /// page's own background stands under the title instead, with a soft lower edge: what is
 /// scrolled away dissolves there — nothing is blurred, nothing darkens, there is no band.
+/// PTLab 3.33 (the owner: «Да, убрать»): on the settings' inner pages (`PageBar`), the import's
+/// question and the other sheets too.
 final class TopVeil: UIView {
     /// The content is whole again this far under the bar, and goes over this much.
     private static let past: CGFloat = 4
     private static let fade: CGFloat = 20
+    /// Over the rows, whichever of them the list adds later; a page's own bar goes over it.
+    static let level: CGFloat = 5
 
     /// The page's background in full, so that a picture lies here just as it does under the page.
     private let page = UIView()
     private var wallpaper: UIImageView?
     private let shape = CAGradientLayer()
     private let dressed: Bool
+    private let colour: UIColor?
 
     /// `dressed`: the page is on Home's background (`InnerLook`), not on the plain one.
-    init(dressed: Bool) {
+    /// `colour`: the page's own, where it is neither.
+    init(dressed: Bool, colour: UIColor? = nil) {
         self.dressed = dressed
+        self.colour = colour
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isAccessibilityElement = false
-        // Over the rows, whichever of them the list adds later.
-        layer.zPosition = 5
+        layer.zPosition = Self.level
         addSubview(page)
         shape.colors = [1, 1, 0.72, 0.24, 0].map { UIColor(white: 0, alpha: $0).cgColor }
         layer.mask = shape
@@ -33,7 +39,7 @@ final class TopVeil: UIView {
     required init?(coder _: NSCoder) { fatalError() }
 
     func dress() {
-        page.backgroundColor = Theme.background
+        page.backgroundColor = colour ?? Theme.background
         if dressed { InnerLook.background(page, holder: &wallpaper) }
     }
 
@@ -44,6 +50,20 @@ final class TopVeil: UIView {
         if frame != next { frame = next }
         let whole = CGRect(origin: .zero, size: seen.size)
         if page.frame != whole { page.frame = whole }
+    }
+
+    /// On a page of one colour whose list is inside it, not the page itself: from the page's
+    /// top to a little past `bar`, which stays over it.
+    func stand(in view: UIView, under bar: UIView) {
+        translatesAutoresizingMaskIntoConstraints = false
+        page.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.insertSubview(self, belowSubview: bar)
+        NSLayoutConstraint.activate([
+            topAnchor.constraint(equalTo: view.topAnchor),
+            leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: Self.past),
+        ])
     }
 
     override func layoutSubviews() {
@@ -57,10 +77,17 @@ final class TopVeil: UIView {
     }
 }
 
+extension UIScrollView {
+    /// The system's own blur and dimming over the top (iOS 26).
+    func hideTopEdge() {
+        if #available(iOS 26.0, *) { topEdgeEffect.isHidden = true }
+    }
+}
+
 extension UIViewController {
     /// The system's own blur and dimming over the top of `scroll` go; the bar's title and buttons stay.
     func clearTopEdge(of scroll: UIScrollView) {
-        if #available(iOS 26.0, *) { scroll.topEdgeEffect.isHidden = true }
+        scroll.hideTopEdge()
         let clear = UINavigationBarAppearance()
         clear.configureWithTransparentBackground()
         // The app's own title font (`RootViewController`): an appearance does not take it by itself.
@@ -68,6 +95,15 @@ extension UIViewController {
         navigationItem.standardAppearance = clear
         navigationItem.compactAppearance = clear
         navigationItem.scrollEdgeAppearance = clear
+    }
+}
+
+extension UITableViewController {
+    /// For a page under the system's own bar whose table is a `FormTableView`: its background
+    /// under the title in place of the system's blur and dimming.
+    func veilTop(dressed: Bool, colour: UIColor? = nil) {
+        clearTopEdge(of: tableView)
+        (tableView as? FormTableView)?.veil = TopVeil(dressed: dressed, colour: colour)
     }
 }
 

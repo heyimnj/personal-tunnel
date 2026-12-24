@@ -11,6 +11,7 @@ final class LabHomeViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop()
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
             self?.dismiss(animated: true)
         })

@@ -485,10 +485,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     /// PTLab 3.32: for a page under the system's own bar — its background under the title in
     /// place of the system's blur and dimming (`TopVeil`).
-    func veilTop() {
-        clearTopEdge(of: tableView)
-        (tableView as? FormTableView)?.veil = TopVeil(dressed: dressed)
-    }
+    func veilTop() { veilTop(dressed: dressed) }
 
     override func numberOfSections(in _: UITableView) -> Int { sections.count }
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].rows.count }

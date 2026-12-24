@@ -35,6 +35,7 @@ final class ServerEditorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop()
         let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         close.accessibilityLabel = L("Отмена")
         close.tintColor = .label
@@ -225,6 +226,7 @@ final class GroupEditorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop()
         let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         close.accessibilityLabel = L("Отмена")
         close.tintColor = .label

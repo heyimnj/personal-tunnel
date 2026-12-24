@@ -42,8 +42,12 @@ final class SubscriptionEditorViewController: UITableViewController {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    /// PTLab 3.33: the page's background under its title, not the system's blur (`TopVeil`).
+    override func loadView() { tableView = FormTableView(frame: .zero, style: .insetGrouped) }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop(dressed: true)
         tableView.backgroundColor = Theme.background
         // PTLab 3.23: Home's background and the outer settings' capsules.
         InnerLook.background(tableView, holder: &wallpaper)

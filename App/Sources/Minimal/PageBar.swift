@@ -6,6 +6,8 @@ import UIKit
 /// not iOS's navigation bar over the whole stack. It is built with the page and moves with
 /// it, so nothing is pictured, hidden or shown again on the way in or out, and its glass is
 /// live from the first frame. iOS's bar stays hidden in these stacks (`BackSwipe`).
+/// PTLab 3.33 (the owner: the system's blur and dimming at the top go here too): what scrolls
+/// under it dissolves into the page's own background (`TopVeil`).
 final class PageBar: UIView {
     static var height: CGFloat {
         if #available(iOS 26.0, *) { return 54 }
@@ -47,7 +49,7 @@ final class PageBar: UIView {
                 bar.heightAnchor.constraint(equalToConstant: height),
             ])
         }
-        bar.edgeEffect(over: (view as? UIScrollView) ?? firstScroll(in: view))
+        bar.veil(view, of: controller)
     }
 
     /// The page's buttons as they are now (a page that changes them calls this).
@@ -74,12 +76,7 @@ final class PageBar: UIView {
         self.navigation = navigation
         super.init(frame: .zero)
         backgroundColor = .clear
-        if #unavailable(iOS 26.0) {
-            let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-            blur.frame = bounds
-            blur.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            addSubview(blur)
-        }
+        layer.zPosition = TopVeil.level + 1
 
         var config: UIButton.Configuration
         if #available(iOS 26.0, *) {
@@ -125,13 +122,13 @@ final class PageBar: UIView {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    private func edgeEffect(over scroll: UIScrollView?) {
-        guard let scroll else { return }
-        if #available(iOS 26.0, *) {
-            let interaction = UIScrollEdgeElementContainerInteraction()
-            interaction.scrollView = scroll
-            interaction.edge = .top
-            addInteraction(interaction)
+    /// The page's background between its rows and this bar, up to the top of the screen.
+    private func veil(_ view: UIView, of controller: UIViewController) {
+        ((view as? UIScrollView) ?? Self.firstScroll(in: view))?.hideTopEdge()
+        if let table = view as? FormTableView {
+            if table.veil == nil { table.veil = TopVeil(dressed: (controller as? FormViewController)?.dressed ?? false) }
+        } else if !(view is UIScrollView) {
+            TopVeil(dressed: false, colour: view.backgroundColor).stand(in: view, under: self)
         }
     }
 
