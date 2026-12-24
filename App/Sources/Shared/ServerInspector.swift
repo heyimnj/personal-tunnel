@@ -136,7 +136,7 @@ final class ServerInspectorViewController: FormViewController {
             sections.append(FormSection([.custom(height: InfoLook.heroHeight(share: false, chips: true, note: false)) {
                 InfoLook.hero(big: delayText, unit: isNumber ? "ms" : nil, caption: caption, share: nil, chips: node.facts.badges, note: nil)
             }]))
-            sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { InfoLook.actions(actions, tall: false) }]))
+            sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { InfoLook.actions(actions, tall: false, veiled: InnerLook.on) }]))
             if let summary {
                 sections.append(FormSection(L("Надёжность за сутки"), [.custom(height: 44) { ReliabilityBars(hours: summary.hours) }]))
             }

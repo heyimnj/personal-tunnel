@@ -122,10 +122,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// PTLab 3.23: the page wears the inner look (Home's background, the outer capsules) —
     /// the settings' inner pages and the edit pages; not the settings' root (Home's own
     /// background lies under it already) nor the info sheets (kept as the owner liked them).
+    /// PTLab 3.30 (the owner: a server's info with see-through cards, as the settings'): it too.
     var dressed: Bool {
         guard arranges else { return false }
-        return !(self is MinimalSettingsViewController || self is SubscriptionInfoViewController
-            || self is ServerInspectorViewController || self is ImportConfirmViewController)
+        return !(self is MinimalSettingsViewController || self is SubscriptionInfoViewController || self is ImportConfirmViewController)
     }
     var look: Trial.Forms { arranges ? Trial.forms : .off }
 
@@ -477,14 +477,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// PTLab 3.23: the inner pages on Home's background, their rows without lines, as the
     /// outer settings' capsules.
     private func dressBackground() {
-        guard InnerLook.on, arranges else { return }
-        // PTLab 3.26 (the owner: the server's info stood on plain black or white): Home's
-        // background under it too, its own (Б) rows kept as they are.
-        if self is ServerInspectorViewController {
-            InnerLook.background(tableView, holder: &wallpaper)
-            return
-        }
-        guard dressed else { return }
+        guard InnerLook.on, dressed else { return }
         InnerLook.background(tableView, holder: &wallpaper)
         tableView.separatorStyle = .none
     }

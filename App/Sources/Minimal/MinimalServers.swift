@@ -1102,6 +1102,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func orderingChanged() {
         list.ordering = ordering
         selectionChanged(actions: true)
+        // The connected server goes to its own place, and back up after (`sortedNodes`).
+        if App.shared.liftedServer != nil { reload() }
     }
 
     /// The pin of the order's tools: a lone server is pinned as its subscription.
@@ -1121,15 +1123,23 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return ordering ? orderPins.contains(key) : Prefs.arrangement.isPinned(key)
     }
 
-    /// A step of the grip: the order by hand from now on (as the order page wrote it).
+    /// What the grip carried is let go: the order by hand from now on (as the order page wrote it).
     private func moveFromOrder(subscriptions ids: [Int64]) {
         var arrangement = Prefs.arrangement
         let old = ordered.map { Arrangement.subscription($0.id) }
-        arrangement.setManualOrder(ids.map(Arrangement.subscription), replacing: old)
+        // Subscriptions the search hides keep their order after the ones shown.
+        let shown = ids.map(Arrangement.subscription)
+        arrangement.setManualOrder(shown + old.filter { !shown.contains($0) }, replacing: old)
         Prefs.arrangement = arrangement
+        reloadMoved()
+    }
+
+    /// The list shows the new order already; it is filled again when what was moved has landed
+    /// (PTLab 3.30: done at once, it took the first frames of the landing).
+    private func reloadMoved() {
         Prefs.sortByLatency = false
         Prefs.sortByRecent = false
-        reload()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reload() }
     }
 
     private func moveFromOrder(servers tags: [String], in id: Int64) {
@@ -1142,9 +1152,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let rest = sortedNodes(subscription).map(\.id).filter { !shown.contains($0) }.map { Arrangement.server(id, $0) }
         arrangement.setManualOrder(moved + rest, replacing: old)
         Prefs.arrangement = arrangement
-        Prefs.sortByLatency = false
-        Prefs.sortByRecent = false
-        reload()
+        reloadMoved()
     }
 
     private func selectionChanged(actions: Bool = false) {
@@ -1403,7 +1411,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func sortedNodes(_ subscription: Subscription) -> [ServerNode] {
         let labels = App.shared.store.labels(for: subscription)
         // 3.3 beta 3: the server the VPN is connected to rises under the pinned ones.
-        let lifted = App.shared.liftedServer
+        // PTLab 3.30: not in «Порядок серверов» — carried anywhere, it went back up when let go.
+        let lifted = ordering ? nil : App.shared.liftedServer
         var nodes = Prefs.arrangement.sorted(subscription.nodes, key: { Arrangement.server(subscription.id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name }, lifted: lifted)
         if Prefs.sortByRecent {
             // The latest chosen first; servers never chosen keep their order after them.

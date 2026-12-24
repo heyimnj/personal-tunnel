@@ -1067,13 +1067,16 @@ enum InnerLook {
     /// A cell of a grouped table dressed as part of one capsule: the veil, the corners of
     /// its section's first and last rows rounded, the hairline along the outside only. Drawn
     /// as the cell's background, so it follows the cell's size.
-    static func dress(_ cell: UITableViewCell, at indexPath: IndexPath, in tableView: UITableView) {
+    /// `eased`: a row already on screen takes its new shape in a quick turn.
+    static func dress(_ cell: UITableViewCell, at indexPath: IndexPath, in tableView: UITableView, eased: Bool = false) {
         guard on else { return }
         if cell.backgroundColor == .clear, !(cell.backgroundView is InnerCellBack) { return }
         let count = tableView.numberOfRows(inSection: indexPath.section)
         let back = cell.backgroundView as? InnerCellBack ?? InnerCellBack()
-        back.first = indexPath.row == 0
-        back.last = indexPath.row == count - 1
+        let first = indexPath.row == 0, last = indexPath.row == count - 1
+        if eased, back.first != first || back.last != last || back.lifted { back.easeNext = true }
+        back.first = first
+        back.last = last
         back.lifted = false
         cell.backgroundColor = .clear
         cell.backgroundConfiguration = nil
@@ -1115,6 +1118,7 @@ extension InnerLook {
             // a plain slice of the capsule, square, without the outline.
             if back.lifted != (r == s) {
                 back.lifted = r == s
+                back.easeNext = true
                 back.setNeedsLayout()
             }
             if r == s {
@@ -1160,11 +1164,13 @@ extension InnerLook {
             }
         }
     }
+    /// PTLab 3.30 (the owner: the corners rounded at once): let go, a row turns its corners on
+    /// its way to its place, as the others do while it is moved.
     static func settle(_ tableView: UITableView) {
         guard on else { return }
         DispatchQueue.main.async {
             for cell in tableView.visibleCells {
-                if let path = tableView.indexPath(for: cell) { dress(cell, at: path, in: tableView) }
+                if let path = tableView.indexPath(for: cell) { dress(cell, at: path, in: tableView, eased: true) }
             }
         }
     }

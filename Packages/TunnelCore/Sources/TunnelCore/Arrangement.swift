@@ -63,6 +63,11 @@ public struct Arrangement: Codable, Equatable, Sendable {
         // The order set by hand wins over the order of connecting.
         raised.removeAll { dropped.contains($0) }
         byName = false
+        // Pinned ones are listed in the order of `pinned`: those among `keys` take their new
+        // order there, in the same places (3.30: a pinned one moved among the pinned went back).
+        let pins = Set(pinned), group = Set(keys)
+        var next = keys.filter(pins.contains).makeIterator()
+        pinned = pinned.map { group.contains($0) ? (next.next() ?? $0) : $0 }
     }
 
     /// Pinned first (in pin order); then `lifted` (3.3 beta 3: the server the VPN

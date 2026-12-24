@@ -300,6 +300,22 @@ final class ArrangementRaiseTests: XCTestCase {
         XCTAssertEqual(arrangement.sorted(servers, key: key, name: { $0 }, lifted: key("e")), ["b", "e", "a", "c", "d"])
     }
 
+    /// 3.30: a pinned server moved among the pinned stays where it was put; the pins of other
+    /// subscriptions keep their places.
+    func testPinnedOnesTakeTheOrderSetByHand() {
+        var arrangement = Arrangement()
+        let servers = ["a", "b", "c", "d"]
+        let key = { (tag: String) in Arrangement.server(1, tag) }
+        for pin in [key("a"), Arrangement.server(2, "x"), key("b"), Arrangement.subscription(1), key("c")] { arrangement.togglePin(pin) }
+        XCTAssertEqual(arrangement.sorted(servers, key: key, name: { $0 }), ["a", "b", "c", "d"])
+        arrangement.setManualOrder(["c", "a", "b", "d"].map(key), replacing: servers.map(key))
+        XCTAssertEqual(arrangement.sorted(servers, key: key, name: { $0 }), ["c", "a", "b", "d"])
+        XCTAssertEqual(arrangement.pinned, [key("c"), Arrangement.server(2, "x"), key("a"), Arrangement.subscription(1), key("b")])
+        // One that is not pinned stays under them, wherever it was put.
+        arrangement.setManualOrder(["d", "b", "c", "a"].map(key), replacing: servers.map(key))
+        XCTAssertEqual(arrangement.sorted(servers, key: key, name: { $0 }), ["b", "c", "a", "d"])
+    }
+
     func testAConnectedSubscriptionRisesAndStays() throws {
         var arrangement = Arrangement()
         let ids: [Int64] = [1, 2, 3, 4]

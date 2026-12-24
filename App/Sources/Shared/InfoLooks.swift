@@ -150,8 +150,9 @@ enum InfoLook {
         let run: () -> Void
     }
 
-    /// Б: pills in a row; В (`tall`): buttons with the sign above the name.
-    static func actions(_ actions: [Action], tall: Bool) -> UIView {
+    /// Б: pills in a row; В (`tall`): buttons with the sign above the name. `veiled`: on Home's
+    /// background, in the settings' see-through veil with its hairline.
+    static func actions(_ actions: [Action], tall: Bool, veiled: Bool = false) -> UIView {
         let buttons = actions.map { action -> UIButton in
             var configuration = UIButton.Configuration.filled()
             configuration.title = action.title
@@ -159,7 +160,11 @@ enum InfoLook {
             configuration.imagePlacement = tall ? .top : .leading
             configuration.imagePadding = tall ? 6 : 5
             configuration.cornerStyle = tall ? .large : .capsule
-            configuration.baseBackgroundColor = FormViewController.cellColor
+            configuration.baseBackgroundColor = veiled ? TrialGroup.fill : FormViewController.cellColor
+            if veiled {
+                configuration.background.strokeColor = TrialGroup.edge
+                configuration.background.strokeWidth = 1 / UIScreen.main.scale
+            }
             configuration.baseForegroundColor = action.destructive ? .systemRed : Theme.accentInk
             configuration.titleLineBreakMode = .byTruncatingTail
             configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)

@@ -170,7 +170,7 @@ final class HoldMenuView: UIView {
                 // 2.85 (the owner): an open subscription is lit as in the release — nothing else on
                 // the screen to stand out from, so no rise; the menu under its title, as there.
                 if let surface = source.view as? SurfaceView, surface.bounds.height <= surface.header.frame.height + 1,
-                   let end = menu.liftSubscription(surface, detail: detail, lift: source.lift) {
+                   let end = menu.liftSubscription(surface, detail: detail) {
                     row = end
                 } else {
                     menu.lift(source.view, source.lift)
@@ -179,9 +179,7 @@ final class HoldMenuView: UIView {
         }
         if menu.dims { menu.keep(keep) }
         menu.place(at: point, row: row)
-        // PTLab 3.29 (the owner: about one opening in five, dark bits flashed at the top left,
-        // the «Информация» sign among them): the items were first laid out inside the
-        // opening's springs, so they flew in from the corner. Laid out before, at rest.
+        // PTLab 3.29: laid out at rest, before the opening's springs.
         UIView.performWithoutAnimation {
             menu.setNeedsLayout()
             menu.layoutIfNeeded()
@@ -210,6 +208,9 @@ final class HoldMenuView: UIView {
         stretch.layer.shadowOpacity = dark ? 0.4 : 0.12
         card.addSubview(stretch)
         card.accessibilityViewIsModal = true
+        // PTLab 3.30: clear until `animateIn` — it has no place yet, and its signs stood dark
+        // in the screen's top left corner whenever something drew the screen before then.
+        card.alpha = 0
         addSubview(card)
 
         for item in list {
@@ -242,52 +243,35 @@ final class HoldMenuView: UIView {
         return end
     }
 
-    /// PTLab 2.80: a card of the subscription's head (its picture) that rises 4 % larger with a
-    /// shadow, as a server's does, and grows to show the provider's description under it.
+    /// PTLab 2.80: a card of a closed subscription's head that rises 4 % larger with a shadow, as
+    /// a server's does, and grows to show the provider's description under it.
     ///
-    /// 2.82 (the owner): only a closed subscription grows to show its description — it is
-    /// hidden under its card meanwhile, so no copy of it stays behind when the card moves to
-    /// make room for the menu. 2.83 (the owner): an open one lifts the whole part that is lit
-    /// (`lift`: the title, the provider's lines, the filters), as before, rising in place; the
-    /// description's lines come in as a held server's protocols do — each springs in after
-    /// the one before it — and go as they do.
-    private func liftSubscription(_ surface: SurfaceView, detail: String?, lift: CGRect) -> CGRect? {
-        let open = surface.bounds.height > surface.header.frame.height + 1
-        let detail = open ? nil : detail
-        let head = open ? lift.intersection(surface.bounds)
-            : CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
-        // 4.0 (the owner: the head's own edge stayed in the picture, its round end showing on
-        // the grown card): with the «strip» edge the head is pictured without it — the card
-        // draws its own, from top to bottom.
-        let ownEdge = Trial.servers == .strip && surface.accent != nil && !open
-        // PTLab 3.1 (the owner: something dark jerked as the menu closed): the pressed head is
-        // at 85 % (`TapControl`) and the picture took it so — grey words that turned black at
-        // once when the row came back. Pictured at full strength.
-        // PTLab 3.3 (the owner: the words blinked once as the menu came, a server's do not):
-        // only the control the finger holds — 3.2 took every control under the head, the
-        // hidden ones (alpha 0) too, and the picture began empty.
-        let pressed = Self.controls(in: surface).filter { $0.isHighlighted && !$0.isHidden && $0.alpha > 0.01 && $0.alpha < 1 }
-        let alphas = pressed.map(\.alpha)
-        // PTLab 3.2 (the owner: in 3.1 the dark jerk came at the start instead): the picture
-        // starts as pressed and comes to full strength as the card rises.
-        let pressedAlpha = pressed.map { $0.layer.presentation()?.opacity ?? Float($0.alpha) }.min().map { CGFloat($0) } ?? 1
-        for control in pressed {
-            control.layer.removeAnimation(forKey: "opacity")
-            control.alpha = 1
-        }
-        if ownEdge { surface.edgeHeld = true }
-        let snapshot = surface.resizableSnapshotView(from: head, afterScreenUpdates: ownEdge || !pressed.isEmpty, withCapInsets: .zero)
-        if ownEdge { surface.edgeHeld = false }
-        for (control, alpha) in zip(pressed, alphas) { control.alpha = alpha }
-        guard head.width > 1, head.height > 1, let picture = snapshot else { return nil }
+    /// 2.82 (the owner): the subscription is hidden under its card meanwhile, so no copy of it
+    /// stays behind when the card moves to make room for the menu; the description's lines
+    /// come in as a held server's protocols do — each springs in after the one before it —
+    /// and go as they do.
+    ///
+    /// PTLab 3.30 (the owner: the menu jerked, and about one opening in five dark bits flashed at
+    /// the top left, the «Информация» sign among them): the card used to hold a picture of the
+    /// head, taken with the head's edge hidden and its words at full strength. For such a
+    /// picture UIKit first puts the changed views on the screen — the head without its edge, and
+    /// the menu, still without a place, in the corner — and a frame that fell in between showed
+    /// them. Now the head on the card is a real one, built and filled again by the list
+    /// (`SurfaceView.restingCopy`): nothing half-made is ever drawn.
+    private func liftSubscription(_ surface: SurfaceView, detail: String?) -> CGRect? {
+        let head = CGRect(x: 0, y: 0, width: surface.bounds.width, height: min(surface.bounds.height, surface.headLightHeight))
+        guard head.width > 1, head.height > 1, let words = surface.restingCopy?(self) else { return nil }
+        // PTLab 3.1–3.3: the pressed head is at 85 % (`TapControl`); the card's words start as
+        // they show now and come to full strength as it rises.
+        let strength = Self.controls(in: surface).filter { $0.isHighlighted && !$0.isHidden && $0.alpha > 0.01 && $0.alpha < 1 }
+            .map { CGFloat($0.layer.presentation()?.opacity ?? Float($0.alpha)) }.min() ?? 1
+        let radius = surface.shownCornerRadius
         let card = UIView(frame: CGRect(origin: .zero, size: head.size))
-        card.backgroundColor = SurfaceView.card
-        card.layer.cornerRadius = 22
+        card.backgroundColor = surface.shownColor
+        card.layer.cornerRadius = radius
         card.layer.cornerCurve = .continuous
         card.clipsToBounds = true
-        picture.frame = CGRect(origin: .zero, size: head.size)
-        picture.autoresizingMask = []
-        /// What holds the picture and the description's lines.
+        /// What holds the words and the description's lines.
         var content = card
         var inset: CGFloat = 0
         var height = head.height
@@ -295,11 +279,10 @@ final class HoldMenuView: UIView {
         // were redrawn in pieces): the card is the edge's colour under a card 4 pt in from the
         // left with the same circular corners — the crescent between them is the list's edge
         // exactly (`edgePath`), and it grows with the card as one shape, no pieces to join.
+        let ownEdge = surface.showsEdge
         if ownEdge, let accent = surface.accent {
-            let radius = surface.shownCornerRadius
             card.backgroundColor = .clear
             card.layer.cornerCurve = .circular
-            card.layer.cornerRadius = radius
             let colour = UIView(frame: CGRect(x: 0, y: 0, width: radius * 2 + 8, height: head.height))
             colour.backgroundColor = accent
             colour.autoresizingMask = [.flexibleHeight]
@@ -308,7 +291,7 @@ final class HoldMenuView: UIView {
             // 4 pt wider than the card: its right corners lie past the card's clip, so only
             // the card's own right corners show — no rim of the edge's colour there.
             let inner = UIView(frame: CGRect(x: 4, y: 0, width: head.width, height: head.height))
-            inner.backgroundColor = SurfaceView.card
+            inner.backgroundColor = surface.shownColor
             inner.layer.cornerCurve = .circular
             inner.layer.cornerRadius = radius
             inner.clipsToBounds = true
@@ -317,9 +300,10 @@ final class HoldMenuView: UIView {
             card.addSubview(inner)
             content = inner
             inset = 4
-            picture.frame.origin.x = -4
         }
-        content.addSubview(picture)
+        words.frame.origin = CGPoint(x: -inset, y: 0)
+        words.autoresizingMask = []
+        content.addSubview(words)
         // PTLab 3.4 (the owner's frames: as the card rose, the edge's ends grew longer for a
         // frame and its body seemed to leave the card's side): the edge's thin ends were drawn
         // anew on every frame of the rise at a new fraction of a pixel, longer or shorter each
@@ -329,9 +313,9 @@ final class HoldMenuView: UIView {
             card.layer.shouldRasterize = true
             card.layer.rasterizationScale = (surface.window?.screen.scale ?? UIScreen.main.scale) * 1.04
         }
-        if pressedAlpha < 0.99 {
-            picture.alpha = pressedAlpha
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { picture.alpha = 1 }
+        if strength < 0.99 {
+            words.alpha = strength
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { words.alpha = 1 }
         }
         var lines: [UILabel] = []
         if let detail, !detail.isEmpty {
@@ -365,11 +349,9 @@ final class HoldMenuView: UIView {
                 line.transform = .identity
             }
         }
-        let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, stay: open, holdPlace: !open)
-        if !open {
-            surface.isHidden = true
-            hiddenRow = surface
-        }
+        let end = raise(card, height: height, layout: layout, from: surface.convert(head, to: self), source: surface, holdPlace: true)
+        surface.isHidden = true
+        hiddenRow = surface
         return end
     }
 
@@ -400,8 +382,7 @@ final class HoldMenuView: UIView {
 
     /// The lifted card rises from `start` — 4 % larger, a soft shadow under it — and grows
     /// to `height`; returns where it ends, for the menu.
-    /// `stay`: it rises where it is (an open subscription's head over its own servers).
-    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView, stay: Bool = false,
+    private func raise(_ card: UIView, height: CGFloat, layout: @escaping (Bool) -> Void, from start: CGRect, source view: UIView,
                        holdPlace: Bool = false) -> CGRect {
         liftedLayout = layout
         var end = start
@@ -423,17 +404,17 @@ final class HoldMenuView: UIView {
                 end.origin.y = max(top + grown, end.minY - need)
             }
         } else {
-            if !stay, end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
-            raisePlace(&end, menu: menu, grown: grown, top: top, bottom: bottom, stay: stay)
+            if end.maxY > bounds.height - safeAreaInsets.bottom - 80 { end.origin.y = start.maxY - height }
+            raisePlace(&end, menu: menu, grown: grown, top: top, bottom: bottom)
         }
         return lift(card, to: end, from: start, source: view)
     }
 
-    private func raisePlace(_ end: inout CGRect, menu: CGFloat, grown: CGFloat, top: CGFloat, bottom: CGFloat, stay: Bool) {
+    private func raisePlace(_ end: inout CGRect, menu: CGFloat, grown: CGFloat, top: CGFloat, bottom: CGFloat) {
         // 3.10.8 (the owner: with the menu above, it covered the top of a tall card; below
         // it was fine): the menu goes below if it fits there; otherwise the card moves down
         // as far as it takes for the menu to fit above it, as a card at the bottom moves up.
-        if !stay, end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
+        if end.maxY + grown + HoldMenuMetrics.gap + menu > bottom {
             let lowest = top + menu + HoldMenuMetrics.gap + grown
             if end.minY < lowest { end.origin.y = min(lowest, bottom - grown - end.height) }
         }
