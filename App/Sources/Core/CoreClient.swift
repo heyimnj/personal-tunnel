@@ -161,16 +161,11 @@ final class CoreClient {
     /// Owned by `parse`: the routes at the last «Сбросить статистику» (3.5.27).
     private var routesBase: [String: Int64] = [:]
     private var counted: [String: Int64] = [:]
-    /// Owned by `parse` (3.6.21): the routes of the session's earlier core
-    /// instances, and the carry (`TrafficCarry`) they belong to. A reload of the
-    /// core starts its connections again; what they moved stays in the session.
-    private var routesCarried: [String: Int64] = [:]
-    private var routesCarry: (started: Int64, generation: Int64) = (0, 0)
-    /// Owned by `parse` (3.8): the same per site and route (4.0.5) — the running core's,
-    /// its earlier instances', the base at «Сбросить статистику» — and each open
-    /// connection's site.
+    /// Owned by `parse` (3.6.21): the session the routes belong to (`TrafficCarry.started`).
+    private var routesSession: Int64 = 0
+    /// Owned by `parse` (3.8): the same per site and route (4.0.5), the base at «Сбросить
+    /// статистику» — and each open connection's site.
     private var sessionSites: [SiteRoute: Int64] = [:]
-    private var sitesCarried: [SiteRoute: Int64] = [:]
     private var sitesBase: [SiteRoute: Int64] = [:]
     private var siteOf: [String: String] = [:]
     /// 3.8.1 (the owner: a bare address among the sites): the name seen for an address
@@ -222,10 +217,8 @@ final class CoreClient {
         routesBase = [:]
         counted = [:]
         routeOf = [:]
-        routesCarried = [:]
-        routesCarry = (0, 0)
+        routesSession = 0
         sessionSites = [:]
-        sitesCarried = [:]
         sitesBase = [:]
         siteOf = [:]
         nameOf = [:]
@@ -236,48 +229,15 @@ final class CoreClient {
         AppGroup.defaults.data(forKey: SharedKey.trafficCarry).flatMap(TrafficCarry.init(encoded:))
     }
 
-    /// On `parse` (3.6.21): a new core instance in the same session counts its
-    /// connections from zero; a new session forgets the routes counted so far.
-    /// 4.0.5: what the earlier instances carried is the extension's breakdown, taken from
-    /// each as it closed. It was this app's own count, which missed what went by while it
-    /// was in the background, and all of it in an app opened after a reload.
-    private func followCarry() {
-        guard let carry = Self.storedCarry(), (carry.started, carry.generation) != routesCarry else { return }
-        let sameSession = carry.started == routesCarry.started
-        if !sameSession, routesCarry.started != 0 { forgetRoutes() }
-        let stored = carry.generation > 0 ? Self.storedSites(of: carry) : nil
-        if sameSession {
-            if stored == nil {
-                for (route, value) in sessionRoutes { routesCarried[route, default: 0] += value }
-                sitesCarried = allSites
-            }
-            sessionRoutes = [:]
-            counted = [:]
-            routeOf = [:]
-            sessionSites = [:]
-            siteOf = [:]
-        }
-        if let stored {
-            routesCarried = stored.routes
-            sitesCarried = stored.sites
-        }
-        routesCarry = (carry.started, carry.generation)
-    }
-
-    /// The breakdown the extension stored with these totals.
-    private static func storedSites(of carry: TrafficCarry) -> SiteCarry? {
-        let stored = AppGroup.defaults.data(forKey: SharedKey.siteCarry).flatMap(SiteCarry.init(encoded:))
-        return stored.flatMap { $0.started == carry.started && $0.generation == carry.generation ? $0 : nil }
-    }
-
-    /// On `parse`: the session's routes, the earlier instances' with the running one's.
-    private var allRoutes: [String: Int64] {
-        sessionRoutes.merging(routesCarried, uniquingKeysWith: +)
-    }
-
-    /// On `parse`: the session's sites, the earlier instances' with the running one's.
-    private var allSites: [SiteRoute: Int64] {
-        sitesCarried.isEmpty ? sessionSites : sessionSites.merging(sitesCarried, uniquingKeysWith: +)
+    /// On `parse` (3.6.21): a new session forgets the routes counted so far. 4.0.5: a new
+    /// core instance in the same session needs nothing here: it goes on with the breakdown
+    /// of the one before (core/patches/0009), so its stream's snapshot is the whole session
+    /// too. This app added up the instances itself before, and missed what went by while it
+    /// was in the background, or all of it if it was opened after a reload.
+    private func followSession() {
+        guard let started = Self.storedCarry()?.started, started != routesSession else { return }
+        if routesSession != 0 { forgetRoutes() }
+        routesSession = started
     }
 
     /// The site a connection counts under: of the domain the core sniffed or resolved,
@@ -327,8 +287,8 @@ final class CoreClient {
         samples.value = CoreSamples()
         connections.value = CoreConnections()
         parse.async {
-            self.routesBase = self.allRoutes
-            self.sitesBase = self.allSites
+            self.routesBase = self.sessionRoutes
+            self.sitesBase = self.sessionSites
         }
     }
 
@@ -456,7 +416,7 @@ final class CoreClient {
             totalsBase = (0, 0)
         }
         // …and the routes of the last one go with it (3.5.14; 3.6.21: told by the
-        // carry, see `followCarry`; an extension without one, by the fall).
+        // carry, see `followSession`; an extension without one, by the fall).
         if carry == nil, value.uplinkTotal < rawTotals.up || value.downlinkTotal < rawTotals.down { parse.async { self.forgetRoutes() } }
         // 3.3 beta 4: a reload starts the core's counters again, and its first rate
         // came out negative: the graph drew far below its card.
@@ -513,7 +473,7 @@ final class CoreClient {
         // and on every new stream (a return to the app) the core sends the session's
         // closed connections again: those were lost to «Без разбивки».
         if let events {
-            followCarry()
+            followSession()
             countRoutes(events)
             store.apply(events)
         }
@@ -566,15 +526,12 @@ final class CoreClient {
         // «Сбросить статистику»: what came before it is taken off (the snapshot
         // counts from the tunnel's start).
         result.routes = [:]
-        for (route, value) in allRoutes {
+        for (route, value) in sessionRoutes {
             let shown = value - routesBase[route, default: 0]
             if shown > 0 { result.routes[route] = shown }
         }
-        for (key, value) in allSites {
-            let shown = value - sitesBase[key, default: 0]
-            guard shown > 0 else { continue }
-            // An address counted before its name was seen goes under the name now.
-            result.domains[nameOf[key.site] ?? key.site, default: SiteTraffic()].add(shown, by: key.route)
+        for (key, value) in SiteRoute.shown(sessionSites, since: sitesBase, names: nameOf) {
+            result.domains[key.site, default: SiteTraffic()].add(value, by: key.route)
         }
         return result
     }

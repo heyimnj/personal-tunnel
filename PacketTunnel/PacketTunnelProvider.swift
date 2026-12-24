@@ -79,7 +79,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // 3.6.21: a new session counts from zero.
             self.carry = TrafficCarry(started: Int64(Date().timeIntervalSince1970))
             defaults.set(self.carry.encoded, forKey: SharedKey.trafficCarry)
-            defaults.removeObject(forKey: SharedKey.siteCarry)
             do {
                 try self.start(options: options)
                 defaults.removeObject(forKey: SharedKey.lastTunnelError)
@@ -105,8 +104,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // update (stop reason 9) ends the process while the core is closing, and
             // the app then reported a tunnel the system had ended without a stop.
             AppGroup.defaults.removeObject(forKey: SharedKey.tunnelStartedAt)
-            // 4.0.5: the session's sites are nobody's after it.
-            AppGroup.defaults.removeObject(forKey: SharedKey.siteCarry)
             self.stopping = true
             self.saveSessionSummary()
             self.log("остановка, причина \(reason.rawValue)")
@@ -670,15 +667,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func carryTraffic() {
         guard let total = commandServer?.trafficTotal(), total.uplink > 0 || total.downlink > 0 else { return }
         noteTraffic()
-        let defaults = AppGroup.defaults
         carry = carry.adding(up: total.uplink, down: total.downlink)
-        // 4.0.5: by route and site as well, read from the core that is about to go — the
-        // app knew only what it had seen itself, and a reload in the background left the
-        // rest to «Без разбивки». Before the totals: the app takes both when it sees the
-        // new generation.
-        let sites = defaults.data(forKey: SharedKey.siteCarry).flatMap(SiteCarry.init(encoded:)) ?? SiteCarry(started: carry.started)
-        defaults.set(sites.adding(core: commandServer?.trafficRoutes() ?? "", carry: carry).encoded, forKey: SharedKey.siteCarry)
-        defaults.set(carry.encoded, forKey: SharedKey.trafficCarry)
+        AppGroup.defaults.set(carry.encoded, forKey: SharedKey.trafficCarry)
     }
 
     /// Close to the limit: the core returns what it can to the system at once,

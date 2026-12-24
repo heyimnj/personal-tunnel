@@ -1,12 +1,12 @@
 diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
-index 1b88b4e..44f88c4 100644
+index 1b88b4e..7223e3c 100644
 --- a/common/trafficcontrol/manager.go
 +++ b/common/trafficcontrol/manager.go
 @@ -42,6 +42,7 @@ type Manager struct {
  	closedConnections       list.List[TrackerMetadata]
  	closedUploadTotal       int64
  	closedDownloadTotal     int64
-+	evictedLx               map[evictedKeyLx]*evictedCountLx // lx: Personal Tunnel, see manager_evicted_lx.go
++	evictedLx               CarriedLx // lx: Personal Tunnel, see manager_evicted_lx.go
  
  	eventSubscriber *observable.Subscriber[ConnectionEvent]
  	eventObserver   *observable.Observer[ConnectionEvent]
@@ -28,10 +28,10 @@ index 1b88b4e..44f88c4 100644
  }
 diff --git a/common/trafficcontrol/manager_evicted_lx.go b/common/trafficcontrol/manager_evicted_lx.go
 new file mode 100644
-index 0000000..4e47b33
+index 0000000..755eaa9
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx.go
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,259 @@
 +package trafficcontrol
 +
 +import (
@@ -47,14 +47,14 @@ index 0000000..4e47b33
 +// трафик» from the connections a new stream lists, and these were lost to «Без
 +// разбивки» after a while in the background.
 +type EvictedRouteLx struct {
-+	Inbound      string `json:"inbound,omitempty"`
-+	Outbound     string `json:"outbound,omitempty"`
-+	OutboundType string `json:"type,omitempty"`
++	Inbound      string
++	Outbound     string
++	OutboundType string
 +	// Site is the site the connection went to, else its address; empty for what the
 +	// table had no room for.
-+	Site     string `json:"site,omitempty"`
-+	Upload   int64  `json:"up,omitempty"`
-+	Download int64  `json:"down,omitempty"`
++	Site     string
++	Upload   int64
++	Download int64
 +}
 +
 +// evictedSitesLimitLx bounds the entries kept by site: past it a route's traffic is
@@ -137,7 +137,7 @@ index 0000000..4e47b33
 +		return
 +	}
 +	if m.evictedLx == nil {
-+		m.evictedLx = make(map[evictedKeyLx]*evictedCountLx)
++		m.evictedLx = make(CarriedLx)
 +	}
 +	key := evictedKeyOfLx(metadata)
 +	count := m.evictedLx[key]
@@ -173,13 +173,7 @@ index 0000000..4e47b33
 +	}
 +	delete(m.evictedLx, smallestKey)
 +	smallestKey.site = ""
-+	rest := m.evictedLx[smallestKey]
-+	if rest == nil {
-+		rest = new(evictedCountLx)
-+		m.evictedLx[smallestKey] = rest
-+	}
-+	rest.upload += smallest.upload
-+	rest.download += smallest.download
++	m.evictedLx.add(smallestKey, smallest.upload, smallest.download)
 +	return smallest.rank()
 +}
 +
@@ -191,31 +185,27 @@ index 0000000..4e47b33
 +	return sortedRoutesLx(m.evictedLx)
 +}
 +
-+// SessionRoutesLx is everything the manager has counted, by route and site: the
-+// connections no longer listed, the closed ones still listed, the open ones.
-+// Personal Tunnel's extension takes it from a core instance it is about to replace.
-+func (m *Manager) SessionRoutesLx() []EvictedRouteLx {
++// CarriedLx is what a manager has counted, by route and site, on its way to the
++// manager of the instance that takes this one's place.
++type CarriedLx map[evictedKeyLx]*evictedCountLx
++
++// CarriedLx is everything the manager has counted: the connections no longer listed,
++// the closed ones still listed, the open ones.
++func (m *Manager) CarriedLx() CarriedLx {
 +	// Held throughout, as in Total: a connection that closes meanwhile is counted once.
 +	m.closedConnectionsAccess.Lock()
 +	defer m.closedConnectionsAccess.Unlock()
-+	counts := make(map[evictedKeyLx]*evictedCountLx, len(m.evictedLx)+m.closedConnections.Len())
++	carried := make(CarriedLx, len(m.evictedLx)+m.closedConnections.Len())
 +	for key, count := range m.evictedLx {
 +		whole := *count
-+		counts[key] = &whole
++		carried[key] = &whole
 +	}
 +	add := func(metadata *TrackerMetadata) {
 +		upload, download := metadata.Upload.Load(), metadata.Download.Load()
 +		if upload == 0 && download == 0 {
 +			return
 +		}
-+		key := evictedKeyOfLx(metadata)
-+		count := counts[key]
-+		if count == nil {
-+			count = new(evictedCountLx)
-+			counts[key] = count
-+		}
-+		count.upload += upload
-+		count.download += download
++		carried.add(evictedKeyOfLx(metadata), upload, download)
 +	}
 +	for element := m.closedConnections.Front(); element != nil; element = element.Next() {
 +		add(&element.Value)
@@ -224,10 +214,61 @@ index 0000000..4e47b33
 +		add(tracker.Metadata())
 +		return true
 +	})
-+	return sortedRoutesLx(counts)
++	return carried
 +}
 +
-+func sortedRoutesLx(counts map[evictedKeyLx]*evictedCountLx) []EvictedRouteLx {
++func (c CarriedLx) add(key evictedKeyLx, upload, download int64) {
++	count := c[key]
++	if count == nil {
++		count = new(evictedCountLx)
++		c[key] = count
++	}
++	count.upload += upload
++	count.download += download
++}
++
++// CarryLx puts what an earlier instance of the same session counted among the
++// connections no longer listed (Personal Tunnel): a change of server or network starts
++// the core again, and its breakdown by site began from nothing with it. Total stays this
++// instance's own: the extension adds the earlier ones' itself. For a new manager,
++// before it is used.
++func (m *Manager) CarryLx(carried CarriedLx) {
++	if len(carried) == 0 {
++		return
++	}
++	table := make(CarriedLx, min(len(carried), evictedSitesLimitLx))
++	named := make([]evictedKeyLx, 0, len(carried))
++	for key, count := range carried {
++		if key.site != "" {
++			named = append(named, key)
++		} else {
++			table.add(key, count.upload, count.download)
++		}
++	}
++	// Closed and open connections came on top of a table that may be full already.
++	sort.Slice(named, func(i, j int) bool {
++		if a, b := carried[named[i]].rank(), carried[named[j]].rank(); a != b {
++			return a > b
++		}
++		return named[i].site < named[j].site
++	})
++	for index, key := range named {
++		count := *carried[key]
++		if index < evictedSitesLimitLx {
++			key.site = strings.Clone(key.site)
++			table[key] = &count
++		} else {
++			key.site = ""
++			table.add(key, count.upload, count.download)
++		}
++	}
++	m.closedConnectionsAccess.Lock()
++	m.evictedLx = table
++	m.closedConnectionsAccess.Unlock()
++}
++
++// sortedRoutesLx: in a stable order.
++func sortedRoutesLx(counts CarriedLx) []EvictedRouteLx {
 +	routes := make([]EvictedRouteLx, 0, len(counts))
 +	for key, count := range counts {
 +		routes = append(routes, EvictedRouteLx{
@@ -252,10 +293,10 @@ index 0000000..4e47b33
 +}
 diff --git a/common/trafficcontrol/manager_evicted_lx_test.go b/common/trafficcontrol/manager_evicted_lx_test.go
 new file mode 100644
-index 0000000..038300c
+index 0000000..be0039a
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx_test.go
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,276 @@
 +package trafficcontrol
 +
 +import (
@@ -406,7 +447,7 @@ index 0000000..038300c
 +	}
 +}
 +
-+// The same names as in Packages/TunnelCore/Tests/TunnelCoreTests/SiteCarryTests.swift.
++// The same names as in Packages/TunnelCore/Tests/TunnelCoreTests/SiteRouteTests.swift.
 +func TestFoldSiteLX(t *testing.T) {
 +	for host, site := range map[string]string{
 +		"rr5---sn-abc.googlevideo.com": "googlevideo.com",
@@ -456,9 +497,9 @@ index 0000000..038300c
 +	}
 +}
 +
-+// What the extension takes from a core it replaces: everything counted, whatever list
-+// a connection is on.
-+func TestSessionRoutesLX(t *testing.T) {
++// A core started again within a session goes on with the breakdown of the one before:
++// everything counted, whatever list a connection was on.
++func TestCarriedRoutesLX(t *testing.T) {
 +	m := NewManager()
 +	for i := 0; i < closedConnectionsLimit+30; i++ {
 +		tracker := newTestTrackerLx("a", 1, 10)
@@ -471,8 +512,10 @@ index 0000000..038300c
 +		tracker.metadata.Metadata.Domain = "open.site0.test"
 +		m.join(tracker)
 +	}
-+	routes := m.SessionRoutesLx()
 +	up, down := m.Total()
++	next := NewManager()
++	next.CarryLx(m.CarriedLx())
++	routes := next.EvictedRoutesLx()
 +	sites, total := siteTotalsLx(routes)
 +	if total != up+down {
 +		t.Fatalf("%d of %d", total, up+down)
@@ -480,9 +523,54 @@ index 0000000..038300c
 +	if len(routes) != 4 || sites["site1.test"] != 11*77 || sites["site0.test"] != 11*77+5*1100 {
 +		t.Fatalf("%+v", routes)
 +	}
-+	// Asking changes nothing.
++	// The totals are the instance's own, and asking the old one changed nothing in it.
++	if up, down := next.Total(); up != 0 || down != 0 {
++		t.Fatalf("total %d %d", up, down)
++	}
 +	if again, _ := m.Total(); again != up || len(m.EvictedRoutesLx()) != 3 {
-+		t.Fatal("the counts changed")
++		t.Fatal("the old counts changed")
++	}
++	// The next instance adds its own, and hands on both.
++	evictLx(next, "b", "site0.test", 0, 5)
++	last := NewManager()
++	last.CarryLx(next.CarriedLx())
++	if sites, _ := siteTotalsLx(last.EvictedRoutesLx()); sites["site0.test"] != 11*77+5*1100+5 {
++		t.Fatalf("%+v", sites)
++	}
++	if next.CarryLx(nil); len(next.EvictedRoutesLx()) != 4 {
++		t.Fatal("nothing to carry took what was there")
++	}
++}
++
++// A full table and a full list of closed connections of other sites still make a table
++// within the limit, the biggest by name.
++func TestCarriedRoutesWithinLimitLX(t *testing.T) {
++	m := NewManager()
++	var expected int64
++	for i := 0; i < evictedSitesLimitLx; i++ {
++		evictLx(m, "a", fmt.Sprintf("old%d.test", i), 0, 1000+int64(i))
++		expected += 1000 + int64(i)
++	}
++	for i := 0; i < closedConnectionsLimit; i++ {
++		tracker := newTestTrackerLx("b", 0, 5000)
++		tracker.metadata.Metadata.Domain = fmt.Sprintf("new%d.test", i)
++		m.join(tracker)
++		m.leave(tracker)
++		expected += 5000
++	}
++	next := NewManager()
++	next.CarryLx(m.CarriedLx())
++	routes := next.EvictedRoutesLx()
++	sites, total := siteTotalsLx(routes)
++	if total != expected || len(routes) != evictedSitesLimitLx+1 {
++		t.Fatalf("%d of %d in %d entries", total, expected, len(routes))
++	}
++	if sites["new0.test"] != 5000 || sites["old299.test"] != 1299 || sites["old0.test"] != 0 {
++		t.Fatalf("new0 %d, old299 %d, old0 %d", sites["new0.test"], sites["old299.test"], sites["old0.test"])
++	}
++	evictLx(next, "a", "one-more.test", 0, 1)
++	if len(next.EvictedRoutesLx()) != evictedSitesLimitLx+1 {
++		t.Fatal("grew past the limit")
 +	}
 +}
 diff --git a/daemon/connections_evicted_lx.go b/daemon/connections_evicted_lx.go
@@ -533,10 +621,50 @@ index 0000000..04d7325
 +	return events
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 8bb9b29..e60560e 100644
+index 8bb9b29..aa0da95 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
-@@ -934,6 +934,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
+@@ -71,6 +71,7 @@ type StartedService struct {
+ 	logSubscriber           *observable.Subscriber[*log.Entry]
+ 	logObserver             *observable.Observer[*log.Entry]
+ 	instance                *Instance
++	carriedLx               trafficcontrol.CarriedLx // lx: Personal Tunnel, see traffic_carry_lx.go
+ 	startedAt               time.Time
+ 	urlTestSubscriber       *observable.Subscriber[struct{}]
+ 	urlTestObserver         *observable.Observer[struct{}]
+@@ -272,6 +273,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+ 			defer oomRecorder.EndReload()
+ 		}
+ 		_ = oldInstance.Close()
++		s.keepTrafficLx(oldInstance) // lx: Personal Tunnel
+ 		runtimeDebug.FreeOSMemory()
+ 		s.serviceAccess.Lock()
+ 	}
+@@ -288,6 +290,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+ 		s.serviceAccess.Unlock()
+ 		return err
+ 	}
++	s.handTrafficLx(instance) // lx: Personal Tunnel
+ 	instance.urlTestHistoryStorage.AddUpdateHook(s.urlTestSubscriber)
+ 	if instance.clashMode != nil {
+ 		instance.clashMode.AddUpdateHook(s.clashModeSubscriber)
+@@ -316,6 +319,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+ 	s.startedAt = time.Now()
+ 	s.updateStatus(ServiceStatus_STARTED)
+ 	s.serviceAccess.Unlock()
++	s.carriedLx = nil // lx: Personal Tunnel: the running instance has it
+ 	runtimeDebug.FreeOSMemory()
+ 	return nil
+ }
+@@ -347,6 +351,7 @@ func (s *StartedService) CloseService() error {
+ 	if instance != nil {
+ 		_ = instance.Close()
+ 	}
++	s.carriedLx = nil // lx: Personal Tunnel: a stop ends the session
+ 	s.serviceAccess.Lock()
+ 	s.startedAt = time.Time{}
+ 	s.updateStatus(ServiceStatus_IDLE)
+@@ -934,6 +939,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
  		})
  	}
  
@@ -544,76 +672,132 @@ index 8bb9b29..e60560e 100644
  	return events
  }
  
-diff --git a/daemon/traffic_routes_lx.go b/daemon/traffic_routes_lx.go
+diff --git a/daemon/traffic_carry_lx.go b/daemon/traffic_carry_lx.go
 new file mode 100644
-index 0000000..d5ecf06
+index 0000000..d5fdb15
 --- /dev/null
-+++ b/daemon/traffic_routes_lx.go
-@@ -0,0 +1,20 @@
++++ b/daemon/traffic_carry_lx.go
+@@ -0,0 +1,18 @@
 +package daemon
 +
-+import "github.com/sagernet/sing-box/common/trafficcontrol"
++// The breakdown by route and site of a session goes on when the service is started
++// again in place (Personal Tunnel: a change of server or network). Only in memory:
++// the names of the sites a user went to are never written down. Both are called with
++// lifecycleAccess held; what a failed start leaves is there for the next one.
 +
-+// TrafficRoutes is everything the running service has counted, by route and site,
-+// read in the same process: Personal Tunnel's extension takes it from an instance it
-+// is about to replace, whose connections are forgotten with it. A function, not a
-+// method, for the same reason as TrafficTotals.
-+func TrafficRoutes(s *StartedService) []trafficcontrol.EvictedRouteLx {
-+	if s == nil {
-+		return nil
++func (s *StartedService) keepTrafficLx(old *Instance) {
++	if old.trafficManager != nil {
++		s.carriedLx = old.trafficManager.CarriedLx()
 +	}
-+	s.serviceAccess.RLock()
-+	instance := s.instance
-+	s.serviceAccess.RUnlock()
-+	if instance == nil || instance.trafficManager == nil {
-+		return nil
-+	}
-+	return instance.trafficManager.SessionRoutesLx()
 +}
-diff --git a/experimental/libbox/command_server_routes_lx.go b/experimental/libbox/command_server_routes_lx.go
++
++func (s *StartedService) handTrafficLx(next *Instance) {
++	if next.trafficManager != nil {
++		next.trafficManager.CarryLx(s.carriedLx)
++	}
++}
+diff --git a/daemon/traffic_carry_lx_test.go b/daemon/traffic_carry_lx_test.go
 new file mode 100644
-index 0000000..08ddfc7
+index 0000000..a99ae8a
 --- /dev/null
-+++ b/experimental/libbox/command_server_routes_lx.go
-@@ -0,0 +1,25 @@
-+package libbox
++++ b/daemon/traffic_carry_lx_test.go
+@@ -0,0 +1,99 @@
++package daemon_test
 +
 +import (
-+	"encoding/json"
++	"context"
++	"fmt"
++	"io"
++	"net"
++	"testing"
++	"time"
 +
 +	"github.com/sagernet/sing-box/daemon"
++	"github.com/sagernet/sing-box/include"
++
++	"github.com/stretchr/testify/require"
 +)
 +
-+// TrafficRoutes is what the running service has carried so far, by route and site
-+// (Personal Tunnel): a JSON array of {inbound, type, outbound, site, up, down}, the
-+// empty ones left out. Empty text while no service runs or nothing went through.
-+func (s *CommandServer) TrafficRoutes() string {
-+	if s.StartedService == nil {
-+		return ""
-+	}
-+	routes := daemon.TrafficRoutes(s.StartedService)
-+	if len(routes) == 0 {
-+		return ""
-+	}
-+	content, err := json.Marshal(routes)
-+	if err != nil {
-+		return ""
-+	}
-+	return string(content)
++type carryHandlerLx struct{}
++
++func (carryHandlerLx) WriteDebugMessage(string)        {}
++func (carryHandlerLx) ConnectSSHAgent() (int32, error) { return 0, io.EOF }
++
++func freePortLx(t *testing.T) int {
++	listener, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer listener.Close()
++	return listener.Addr().(*net.TCPAddr).Port
 +}
-diff --git a/experimental/libbox/command_server_routes_lx_test.go b/experimental/libbox/command_server_routes_lx_test.go
-new file mode 100644
-index 0000000..8f8d02c
---- /dev/null
-+++ b/experimental/libbox/command_server_routes_lx_test.go
-@@ -0,0 +1,10 @@
-+package libbox
 +
-+import "testing"
-+
-+// Personal Tunnel: without a service there are no routes, and no crash.
-+func TestTrafficRoutesWithoutServiceLX(t *testing.T) {
-+	if routes := (&CommandServer{}).TrafficRoutes(); routes != "" {
-+		t.Fatalf("got %q", routes)
++// Personal Tunnel: a service started again in place goes on with the breakdown by site,
++// also when a start in between fails; a stop ends it.
++func TestTrafficCarriedAcrossReloadLX(t *testing.T) {
++	t.Chdir(t.TempDir()) // the service's cache.db
++	echo, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	defer echo.Close()
++	go func() {
++		for {
++			conn, err := echo.Accept()
++			if err != nil {
++				return
++			}
++			go func() {
++				defer conn.Close()
++				_, _ = io.Copy(conn, conn)
++			}()
++		}
++	}()
++	config := func(port int) string {
++		return fmt.Sprintf(`{"log":{"disabled":true},"inbounds":[{"type":"direct","tag":"in","listen":"127.0.0.1","listen_port":%d,"network":"tcp","override_address":"127.0.0.1","override_port":%d}],"outbounds":[{"type":"direct","tag":"direct"}]}`,
++			port, echo.Addr().(*net.TCPAddr).Port)
 +	}
++	port := freePortLx(t)
++	ctx := include.Context(context.Background())
++	service := daemon.NewStartedService(daemon.ServiceOptions{Context: ctx, Handler: carryHandlerLx{}, LogMaxLines: 10})
++	defer service.CloseService()
++	send := func(size int) {
++		conn, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
++		require.NoError(t, err)
++		_, err = conn.Write(make([]byte, size))
++		require.NoError(t, err)
++		_, err = io.ReadFull(conn, make([]byte, size))
++		require.NoError(t, err)
++		require.NoError(t, conn.Close())
++		require.Eventually(t, func() bool {
++			up, down := service.Instance().TrafficManager().Total()
++			return up == int64(size) && down == int64(size)
++		}, 5*time.Second, 5*time.Millisecond)
++	}
++	carried := func(size int64) {
++		up, down := service.Instance().TrafficManager().Total()
++		require.Zero(t, up+down, "the totals start from nothing")
++		routes := service.Instance().TrafficManager().EvictedRoutesLx()
++		if size == 0 {
++			require.Empty(t, routes)
++			return
++		}
++		require.Len(t, routes, 1)
++		require.Equal(t, "127.0.0.1", routes[0].Site)
++		require.Equal(t, "direct", routes[0].Outbound)
++		require.Equal(t, size, routes[0].Upload)
++		require.Equal(t, size, routes[0].Download)
++	}
++	require.NoError(t, service.StartOrReloadService(ctx, config(port), nil))
++	carried(0)
++	send(1000)
++	require.NoError(t, service.StartOrReloadService(ctx, config(port), nil))
++	carried(1000)
++	send(500)
++	require.NoError(t, service.StartOrReloadService(ctx, config(port), nil))
++	carried(1500)
++	// Its port taken: the start fails, the next one still has it all.
++	require.Error(t, service.StartOrReloadService(ctx, config(echo.Addr().(*net.TCPAddr).Port), nil))
++	require.Error(t, service.StartOrReloadService(ctx, `{"outbounds":[{"type":"no such"}]}`, nil))
++	require.NoError(t, service.StartOrReloadService(ctx, config(port), nil))
++	carried(1500)
++	require.NoError(t, service.CloseService())
++	require.NoError(t, service.StartOrReloadService(ctx, config(port), nil))
++	carried(0)
 +}

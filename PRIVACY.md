@@ -128,7 +128,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 | Шрифт, который вы выбрали сами | папка приложения `Application Support/Fonts` | — | да |
 | Последние результаты пинга (задержка и время проверки по названию сервера), чтобы плитка задержки не пустела после запуска | настройки приложения (UserDefaults), в резервную копию приложения не входят | — | да |
 | Трафик по времени (общие суммы раз в 2 минуты, до полутора суток), итог последнего сеанса (начало, конец, объём), суммы трафика при перезагрузке ядра; без адресов и сайтов | общие настройки приложения и расширения (App Group) | — | да |
-| Статистика по сайтам и маршрутам (сколько трафика ушло на каждый сайт и через какой сервер), список соединений, журнал ядра на экране | только в памяти, пропадают при закрытии приложения | — | — |
+| Статистика по сайтам и маршрутам (сколько трафика ушло на каждый сайт и через какой сервер), список соединений, журнал ядра на экране | только в памяти приложения и VPN-расширения, на диск не пишутся; пропадают при выключении VPN | — | — |
 
 Ключи хранятся в JSON без дополнительного шифрования, под защитой файлов iOS. Ядро больше не делает своих копий
 конфигурации (`configuration.json`), а сделанные прежними версиями удаляются при запуске. Ядра sing-box и Xray-core
@@ -343,7 +343,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 | A font you picked yourself | the app's `Application Support/Fonts` folder | — | yes |
 | The latest ping results (delay and time of the check, by server name), so the delay tile is not empty after a launch | app settings (UserDefaults); not in the app's own backup file | — | yes |
 | Traffic over time (running totals every 2 minutes, up to a day and a half), the last session's summary (start, end, amount), traffic totals across core reloads; no addresses or sites | settings shared by the app and the extension (App Group) | — | yes |
-| Per-site and per-route statistics (how much traffic went to each site and through which server), the connection list, the on-screen core log | memory only; gone when the app closes | — | — |
+| Per-site and per-route statistics (how much traffic went to each site and through which server), the connection list, the on-screen core log | only in the memory of the app and the VPN extension, never written to disk; gone when the VPN is turned off | — | — |
 
 Keys are stored as JSON with no encryption beyond iOS file protection. The core no longer makes copies of the
 configuration (`configuration.json`), and those earlier versions made are deleted at launch. sing-box and Xray-core run
