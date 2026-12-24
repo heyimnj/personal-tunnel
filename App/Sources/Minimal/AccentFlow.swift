@@ -175,10 +175,11 @@ extension CALayer {
         guard let old, let new, old != new else { return }
         let from = UIColor(cgColor: old), to = UIColor(cgColor: new)
         let ease = CAKeyframeAnimation(keyPath: path)
-        ease.values = (0 ... 10).map { step -> CGColor in
-            // The ends exactly as they are.
-            step == 0 ? old : step == 10 ? new : ColourPath.mix(from, to, CGFloat(step) / 10).cgColor
-        }
+        // The ends exactly as they are.
+        var colours: [CGColor] = [old]
+        for step in 1 ... 9 { colours.append(ColourPath.mix(from, to, CGFloat(step) / 10).cgColor) }
+        colours.append(new)
+        ease.values = colours
         ease.duration = time
         ease.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         ease.beginTime = CACurrentMediaTime() + delay
