@@ -280,7 +280,7 @@ final class HoldMenuView: UIView {
         // left with the same circular corners — the crescent between them is the list's edge
         // exactly (`edgePath`), and it grows with the card as one shape, no pieces to join.
         let ownEdge = surface.showsEdge
-        if ownEdge, let accent = surface.accent {
+        if ownEdge, let accent = surface.edgeColour {
             card.backgroundColor = .clear
             card.layer.cornerCurve = .circular
             let colour = UIView(frame: CGRect(x: 0, y: 0, width: radius * 2 + 8, height: head.height))

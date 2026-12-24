@@ -22,6 +22,9 @@ final class App {
     /// connection (a server rose or went back, a subscription rose).
     let orderChanged = Signal()
     private var lastLifted: String?
+    /// PTLab 3.32: the VPN has been seen coming up since the app started (it may have been on
+    /// already then: the servers panel shows no connecting that nobody saw).
+    private(set) var cameUp = false
     /// 3.2.2: an update of the connected subscription changed the server the tunnel
     /// runs: «Конфиг сервера обновлён — переподключиться?» is offered at the top.
     /// The core is not restarted on its own: a call or a download would be cut.
@@ -92,6 +95,7 @@ final class App {
         if store.unread { core.note(L("Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки."), level: 3) }
         tunnel.state.observe(self) { [weak self] state in
             guard let self else { return }
+            if state == .connecting { self.cameUp = true }
             self.connectionOrderChanged()
             if self.refreshDueWhenSettled, state == .connected || state == .disconnected {
                 self.refreshDueWhenSettled = false

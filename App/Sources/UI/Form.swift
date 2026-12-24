@@ -477,9 +477,17 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// PTLab 3.23: the inner pages on Home's background, their rows without lines, as the
     /// outer settings' capsules.
     private func dressBackground() {
+        (tableView as? FormTableView)?.veil?.dress()
         guard InnerLook.on, dressed else { return }
         InnerLook.background(tableView, holder: &wallpaper)
         tableView.separatorStyle = .none
+    }
+
+    /// PTLab 3.32: for a page under the system's own bar — its background under the title in
+    /// place of the system's blur and dimming (`TopVeil`).
+    func veilTop() {
+        clearTopEdge(of: tableView)
+        (tableView as? FormTableView)?.veil = TopVeil(dressed: dressed)
     }
 
     override func numberOfSections(in _: UITableView) -> Int { sections.count }
@@ -1015,9 +1023,18 @@ final class FormTableView: UITableView {
     var onLayout: (() -> Void)?
     /// PTLab 3.22: the glass bar of actions (inner pages, variant 4) keeps to the bottom.
     var onLayoutDock: (() -> Void)?
+    /// PTLab 3.32: the page's background over its top edge, under the bar.
+    var veil: TopVeil? {
+        didSet {
+            guard veil !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let veil { addSubview(veil) }
+        }
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        veil?.place(over: bounds, bar: safeAreaInsets.top)
         onLayout?()
         onLayoutDock?()
     }

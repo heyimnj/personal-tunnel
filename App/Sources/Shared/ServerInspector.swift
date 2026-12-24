@@ -21,6 +21,7 @@ final class ServerInspectorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        veilTop()
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in
             guard let self, keys.contains(LatencyService.key(self.subscriptionID, self.tag)) else { return }
@@ -181,18 +182,13 @@ final class ServerInspectorViewController: FormViewController {
     }
 
     private func showJSON(_ text: String) {
-        let page = UIViewController()
-        page.title = "JSON"
-        page.view.backgroundColor = Theme.background
         let view = UITextView()
         view.isEditable = false
         view.backgroundColor = .clear
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         view.text = text
         view.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 24, right: 16)
-        page.view.addSubview(view)
-        view.pin(to: page.view)
-        navigationController?.pushViewController(page, animated: true)
+        navigationController?.pushViewController(VeiledPage(title: "JSON", view), animated: true)
     }
 
     private func showQR(_ link: String?, name: String) {

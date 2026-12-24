@@ -1,4 +1,3 @@
-import CoreImage
 import TunnelCore
 import UIKit
 
@@ -12,25 +11,6 @@ import UIKit
 // MARK: - Spring
 
 /// A damped spring towards `target`, stepped by the display link.
-/// PTLab 2.58 (the owner: closing a subscription still drags; tried «снимок» and
-/// «гармошка»): how a subscription's servers leave as it closes. `live` — the rows
-/// themselves move (the app); the others put a picture of the rows in their place
-/// at the first frame, so nothing is laid out or made while it closes.
-enum CloseLook: String, CaseIterable {
-    /// 2.59 (the owner: «all five»): `wave` — the servers leave one by one from the
-    /// bottom; `stack` — they slide up into a deck under the head that melts; `suck` —
-    /// drawn into the head's arrow; `blur` — blurred and faded where they are; `lead` —
-    /// the picture slides up ahead of the edge.
-    case live, slide, fold, wave, stack, suck, blur, lead
-    static let key = "pt.lab.closeLook"
-
-    static var current: CloseLook {
-        // PTLab 2.81 (the owner): the lab runs as the release does.
-        // 3.11 (the owner, after PTLab 2.59): drawn into the head.
-        return .suck
-    }
-}
-
 struct DisclosureSpring {
     var value: CGFloat
     var velocity: CGFloat = 0
@@ -469,7 +449,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             guard let self else { return }
             self.preparing = false
-            guard self.window != nil, !self.actions.isEmpty, self.offset == 0, !self.panning else { return }
+            guard self.window != nil, !self.isHidden, !self.actions.isEmpty, self.offset == 0, !self.panning else { return }
             if self.railStale { self.rebuildRail() }
             guard !self.prepared else { return }
             self.prepared = true
@@ -797,8 +777,9 @@ final class OrderTools: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         translatesAutoresizingMaskIntoConstraints = false
-        alpha = 0
         isUserInteractionEnabled = false
+        pin.alpha = 0
+        grip.alpha = 0
         pin.addAction(UIAction { [weak self] _ in
             Haptics.selection()
             self?.onPin?()
@@ -829,14 +810,18 @@ final class OrderTools: UIView {
 
     @objc private func pressed(_ press: UILongPressGestureRecognizer) { onGrip?(press) }
 
-    private var shownPinned: Bool?
+    /// nil: not ordering; otherwise whether the row is pinned, as shown.
+    private(set) var shown: Bool?
+    private var drawnPinned: Bool?
 
     /// nil: not ordering (hidden); otherwise whether the row is pinned.
     func show(pinned: Bool?) {
-        alpha = pinned == nil ? 0 : 1
+        shown = pinned
+        // Each on its own: they come and go one after the other (`OrderFan`).
+        for part in [pin, grip] as [UIView] { part.alpha = pinned == nil ? 0 : 1 }
         isUserInteractionEnabled = pinned != nil
-        guard let pinned, pinned != shownPinned else { return }
-        shownPinned = pinned
+        guard let pinned, pinned != drawnPinned else { return }
+        drawnPinned = pinned
         let symbol = pinned ? "pin.fill" : "pin"
         pin.setImage(UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)), for: .normal)
         pin.tintColor = pinned ? Theme.text : UIColor.tertiaryLabel.withAlphaComponent(0.5)
@@ -862,21 +847,19 @@ final class ServerRowView: SwipeRow {
     private let orderSpace = UIView()
     private(set) var key: (subscription: Int64, node: String) = (0, "")
     /// A single server shown on its own: the subscription surface is its card.
-    /// The plate takes the subscription's rounding then (3.1.2), and the row lets
-    /// the card's content move out past its sides with the surface.
+    /// The plate takes the subscription's rounding then (3.1.2), and the surface lets
+    /// the card's content move out past its sides.
     var plain = false {
         didSet {
             card.backgroundColor = plain ? .clear : (restColor ?? SurfaceView.card)
             tileRadius = plain ? 24 : 14
-            clipsToBounds = !plain
         }
     }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        // Clipped at the container's edge while uncovered; faded without an
-        // offscreen group pass (each layer fades on its own).
-        clipsToBounds = true
+        // Cut at the container's edge by the surface (`SurfaceView.body`); faded without
+        // an offscreen group pass (each layer fades on its own).
         layer.allowsGroupOpacity = false
         // A plain dim when pressed: the spreading shade is kept for the two big
         // buttons of Home (it cost frames as the list moved under it).
@@ -976,8 +959,20 @@ final class ServerRowView: SwipeRow {
     /// nil: not ordering; otherwise whether this row is pinned. The name and the ping
     /// make room on the right for the pin and the grip.
     func setOrdering(_ pinned: Bool?) {
-        if orderSpace.isHidden != (pinned == nil) { orderSpace.isHidden = pinned == nil }
-        order.show(pinned: pinned)
+        let change = {
+            if self.orderSpace.isHidden != (pinned == nil) { self.orderSpace.isHidden = pinned == nil }
+            self.order.show(pinned: pinned)
+        }
+        guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
+        OrderFan.turn(self, tools: order, opening: pinned != nil, home: nil, aside: [pingButton, check], texts: [name, badges], change: change)
+    }
+
+    /// PTLab 3.32: `change` gives the chosen server's outline another colour; it is seen going there.
+    func easeOutline(after delay: CFTimeInterval, over time: CFTimeInterval, _ change: () -> Void) {
+        let old = card.layer.borderWidth > 0 ? card.layer.presentation()?.borderColor ?? card.layer.borderColor : nil
+        change()
+        guard let old, card.layer.borderWidth > 0 else { return }
+        card.layer.easeColour("borderColor", from: old, to: card.layer.borderColor, after: delay, over: time)
     }
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
@@ -1177,8 +1172,6 @@ final class ServerRowView: SwipeRow {
         guard rise != carried else { return }
         carried = rise
         CarryLook.withoutActions {
-            // The shadow falls outside the row.
-            clipsToBounds = rise <= 0 && !plain
             front.transform = rise <= 0 ? .identity : CGAffineTransform(scaleX: CarryLook.scale(rise), y: CarryLook.scale(rise))
             CarryLook.shade(card.layer, rise: rise, shape: card.bounds, radius: card.layer.cornerRadius)
         }
@@ -1439,10 +1432,22 @@ final class SubscriptionHeaderView: SwipeRow {
 
     /// PTLab 3.27: nil — not ordering; otherwise whether the subscription is pinned.
     func setOrdering(_ pinned: Bool?) {
-        if orderSpace.isHidden != (pinned == nil) { orderSpace.isHidden = pinned == nil }
-        let inline = pinShown && pinned == nil
-        if pin.isHidden == inline { pin.isHidden = !inline }
-        order.show(pinned: pinned)
+        let change = {
+            if self.orderSpace.isHidden != (pinned == nil) { self.orderSpace.isHidden = pinned == nil }
+            let inline = self.pinShown && pinned == nil
+            if self.pin.isHidden == inline { self.pin.isHidden = !inline }
+            self.order.show(pinned: pinned)
+        }
+        guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
+        OrderFan.turn(self, tools: order, opening: pinned != nil, home: chevron.isHidden ? nil : chevron, aside: [chevron, spinner],
+                      texts: [title, summary], inline: pin, change: change)
+    }
+
+    /// PTLab 3.32: `change` gives the traffic bar another colour (`showSummary`); it is seen going there.
+    func easeBar(after delay: CFTimeInterval, over time: CFTimeInterval, _ change: () -> Void) {
+        let old = fill.layer.presentation()?.backgroundColor ?? fill.layer.backgroundColor
+        change()
+        fill.layer.easeColour("backgroundColor", from: old, to: fill.layer.backgroundColor, after: delay, over: time)
     }
 
     /// `alpha`: the open head's own card (0 hides it); `clipped`: the head keeps
@@ -1456,7 +1461,8 @@ final class SubscriptionHeaderView: SwipeRow {
     /// `progress`: how open the subscription is, 0…1, straight from the spring.
     func show(progress: CGFloat) {
         chevron.transform = CGAffineTransform(rotationAngle: .pi * progress)
-        if Trial.servers == .tinted { return }
+        // The count in its pill is the release's old head's; the others do not show it.
+        if Trial.servers == .tinted || count.isHidden { return }
         countPill.backgroundColor = SurfaceView.blend(UIColor.label.withAlphaComponent(0.06), Theme.accent.withAlphaComponent(0.14), progress, traits: traitCollection)
         count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accentInk, progress, traits: traitCollection)
     }
@@ -1659,6 +1665,13 @@ final class SurfaceView: UIView {
     /// subscription): it shows through a frame that ends at the moving edge.
     let noteClip = UIView()
     let filters = FilterBar()
+    /// PTLab 3.32 (the owner's video: several subscriptions closed one after another jerked):
+    /// the server rows, in the surface's own coordinates, seen through one plain rectangle
+    /// that ends at the moving edge. The rows used to be cut one by one (a new height, a new
+    /// layout, on every frame), and a closing drew a picture of them all first — 25–35 ms on
+    /// the main thread, in which everything on the screen stood still, the subscription still
+    /// closing from the tap before included.
+    let body = PassThroughView()
     private let swipeClip = UIView()
     private let swipeCard = UIView()
     /// PTLab 3.7 (the owner: swiped, an open subscription's head should part from its
@@ -1719,9 +1732,72 @@ final class SurfaceView: UIView {
     /// PTLab 2.92: the subscription's own colour — «strip»: an edge along the card's left
     /// side, as a CSS border-left on a rounded card (a shape, no clipping); «tinted»: the card's tint.
     var accent: UIColor? {
-        didSet { shownStale = true; edge.fillColor = accent?.cgColor; setNeedsLayout() }
+        didSet { shownStale = true; paintEdge(); setNeedsLayout() }
     }
     private let edge = CAShapeLayer()
+    /// PTLab 3.32 (the owner): the VPN goes through this subscription — its edge is in the
+    /// accent colour, not its own.
+    private(set) var isLive = false
+    /// The colour of its edge now.
+    var edgeColour: UIColor? { isLive ? Theme.accentInk : accent }
+    private var edgeInk: CGColor? { edgeColour?.resolvedColor(with: traitCollection).cgColor }
+    /// The accent on its way in along the card's rim (`AccentFlow`).
+    private var flow: AccentFlow?
+
+    /// How the edge takes its new colour.
+    enum Turn {
+        case atOnce
+        /// From one colour to the other where it is.
+        case fade
+        /// The accent runs in from the card's upper right corner; `down`: as far as can be seen.
+        case flow(after: CFTimeInterval, down: CGFloat)
+    }
+
+    func setLive(_ live: Bool, _ turn: Turn) {
+        guard live != isLive else { return }
+        endFlow(cut: true)
+        isLive = live
+        let old = edge.presentation()?.fillColor ?? edge.fillColor
+        guard showsEdge, window != nil else { paintEdge(); return }
+        switch turn {
+        case .atOnce:
+            paintEdge()
+        case .fade:
+            paintEdge()
+            edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.45)
+        case let .flow(delay, down):
+            guard let accent else { return }
+            let flow = AccentFlow(size: plate.bounds.size, radius: plate.layer.cornerRadius, down: down, edge: edge.path,
+                                  from: accent.resolvedColor(with: traitCollection), to: Theme.accentInk.resolvedColor(with: traitCollection))
+            self.flow = flow
+            plate.layer.insertSublayer(flow.layer, above: edge)
+            flow.run(after: delay) { [weak self, weak flow] in
+                guard let self, let flow, self.flow === flow else { return }
+                self.endFlow(cut: false)
+            }
+        }
+    }
+
+    /// The accent is in, or the card opens, closes or is swiped meanwhile: the edge itself is in
+    /// the accent colour from here on.
+    private func endFlow(cut: Bool) {
+        guard let flow else { return }
+        self.flow = nil
+        let old = edge.fillColor
+        paintEdge()
+        if cut {
+            edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.2)
+            flow.fade()
+        } else {
+            flow.layer.removeFromSuperlayer()
+        }
+    }
+
+    private func paintEdge() {
+        // While the accent runs in, the edge under it keeps its own colour.
+        guard flow == nil else { return }
+        CarryLook.withoutActions { edge.fillColor = edgeInk }
+    }
     /// The coloured edge shows: the «strip» look, not a lone server.
     var showsEdge: Bool { Trial.servers == .strip && accent != nil && shownStandalone == false }
     /// PTLab 3.0 (the owner: a held subscription's corners were cut and came back on letting
@@ -1740,7 +1816,7 @@ final class SurfaceView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         // No clipping: a rounded mask over moving content renders offscreen every
-        // frame. The server rows clip themselves at the container's edge instead.
+        // frame. The server rows are cut by a plain rectangle of their own (`body`).
         layer.cornerCurve = .continuous
         plate.isUserInteractionEnabled = false
         plate.layer.cornerCurve = .continuous
@@ -1780,24 +1856,27 @@ final class SurfaceView: UIView {
         noteClip.isHidden = true
         noteClip.addSubview(note)
         addSubview(noteClip)
+        // Over everything: a server's card carried or swiped is never under the head.
+        addSubview(body)
         filters.isHidden = true
         info.isHidden = true
+    }
+
+    /// The part of the surface its rows are seen through. `clipped`: false for a lone server
+    /// (its content moves out past the sides with the surface) and while the finger carries a row.
+    func showRows(from top: CGFloat, to bottom: CGFloat, clipped: Bool) {
+        // The window's own coordinates are the surface's, so a row's frame is its place there.
+        let window = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bottom - top))
+        if body.bounds != window { body.bounds = window }
+        let center = CGPoint(x: window.midX, y: window.midY)
+        if body.center != center { body.center = center }
+        if body.clipsToBounds != clipped { body.clipsToBounds = clipped }
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         shownStale = true
-    }
-
-    /// PTLab 2.58: what the surface shows in `rect`, without its own plate (that keeps
-    /// changing colour as it closes, live under the picture).
-    func picture(of rect: CGRect) -> UIImageView {
-        plate.isHidden = true
-        let image = UIGraphicsImageRenderer(bounds: rect).image { context in layer.render(in: context.cgContext) }
-        plate.isHidden = false
-        let view = UIImageView(image: image)
-        view.isUserInteractionEnabled = false
-        return view
+        paintEdge()
     }
 
     @available(*, unavailable)
@@ -1941,6 +2020,7 @@ final class SurfaceView: UIView {
         // card and its edge are smoothed together at that one corner.
         if plate.clipsToBounds != showEdge { plate.clipsToBounds = showEdge }
         if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
+            endFlow(cut: true)
             edgeSize = plate.bounds.size
             edgeRadius = plate.layer.cornerRadius
             // 2.93 (the owner: the edge jumped as the card opened and closed, and on the thin
@@ -2003,6 +2083,7 @@ final class SurfaceView: UIView {
             noteClip.clipsToBounds = noteSlide == 0
         }
         if open, pull > 0.5 {
+            endFlow(cut: true)
             let clip = CGRect(x: -bounds.width, y: 0, width: 2 * bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
             swipeCard.frame = CGRect(x: bounds.width - pull, y: 0, width: bounds.width, height: height)
@@ -2092,7 +2173,7 @@ final class SurfaceView: UIView {
                 bodyEdge.frame = CGRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
                 bodyEdge.path = Self.edgePath(height: bodyEdge.frame.height, top: hollow, bottom: bodyRadius)
             }
-            bodyEdge.fillColor = accent?.cgColor
+            bodyEdge.fillColor = edgeInk
             bodyEdge.opacity = 1
         }
         bodyEdge.isHidden = !edge
@@ -2137,7 +2218,7 @@ final class SurfaceView: UIView {
                 swipeEdge.path = Self.edgePath(height: swipeEdgeSize.height, radius: corner, outset: 0.5)
             }
         }
-        if edge { swipeEdge.fillColor = accent?.cgColor }
+        if edge { swipeEdge.fillColor = edgeInk }
         swipeEdge.isHidden = !edge
         CATransaction.commit()
     }
@@ -2270,6 +2351,65 @@ final class ServerListView: UIScrollView {
     var onMoveServers: ((Int64, [String]) -> Void)?
     var isPinned: ((Int64, String?) -> Bool)?
 
+    /// PTLab 3.32 (the owner: the chosen server and its subscription flow from their own colour into
+    /// the accent as the VPN connects): what the VPN goes through. `node`: nil while it changes
+    /// its server within the subscription.
+    struct Live: Equatable {
+        var subscription: Int64
+        var node: String?
+    }
+
+    private(set) var live: Live?
+
+    /// `animated`: the accent runs in along the subscription's rim, and the server's outline
+    /// takes it where it is; on the way out both go back to the subscription's own colour.
+    func setLive(_ next: Live?, animated: Bool) {
+        let last = live
+        guard next != last else { return }
+        live = next
+        let seen = animated && window != nil && UIApplication.shared.applicationState == .active
+        var flows = false
+        if last?.subscription != next?.subscription {
+            for section in sections where section.id == last?.subscription || section.id == next?.subscription {
+                guard let surface = surfaces[section.id] else { continue }
+                let on = section.id == next?.subscription
+                guard seen else {
+                    surface.setLive(on, .atOnce)
+                    configureHeader?(surface.header, section.id)
+                    continue
+                }
+                if on, let down = flowRoom(section, surface) {
+                    // After a moment: a subscription just connected may be on its way up the list.
+                    surface.setLive(true, .flow(after: 0.25, down: down))
+                    flows = true
+                } else {
+                    surface.setLive(on, .fade)
+                }
+                // The traffic bar follows as the accent comes down the edge beside it.
+                surface.header.easeBar(after: on && flows ? 0.65 : 0, over: on && flows ? 0.7 : 0.45) { configureHeader?(surface.header, section.id) }
+            }
+        }
+        for row in rows.values {
+            let was = last?.subscription == row.key.subscription && last?.node == row.key.node
+            let now = next?.subscription == row.key.subscription && next?.node == row.key.node
+            guard was != now else { continue }
+            guard seen else {
+                configureRow?(row, row.key.subscription, row.key.node)
+                continue
+            }
+            row.easeOutline(after: now && flows ? 0.6 : 0, over: now ? 0.8 : 0.45) { configureRow?(row, row.key.subscription, row.key.node) }
+        }
+    }
+
+    /// How far down its card the accent can be seen running; nil: it is not to run — the card's
+    /// top is off the screen, the card is moving, or motion is not wanted.
+    private func flowRoom(_ section: Section, _ surface: SurfaceView) -> CGFloat? {
+        guard !UIAccessibility.isReduceMotionEnabled, !section.standalone, travel[section.id] == nil, surface.pull <= 0.5 else { return nil }
+        let bottom = contentOffset.y + bounds.height
+        guard surface.frame.minY > contentOffset.y + adjustedContentInset.top - 12, surface.frame.minY + section.head < bottom else { return nil }
+        return bottom - surface.frame.minY + 30
+    }
+
     private(set) var sections: [Section] = []
     private var springs: [Int64: DisclosureSpring] = [:]
     /// While a subscription moves, the distance its spring covers. Only what can be
@@ -2285,10 +2425,11 @@ final class ServerListView: UIScrollView {
     /// is to where it will rest with the closing itself, from the first frame.
     private var pulls: [Int64: (start: CGFloat, end: CGFloat)] = [:]
     private var surfaces: [Int64: SurfaceView] = [:]
-    /// PTLab 2.58: a closing subscription's rows as a picture (`CloseLook`): its clip
-    /// ends at the moving edge; where it starts and how tall it was.
-    private var pictures: [Int64: ClosePicture] = [:]
+    /// The rows of the subscriptions that are closing, on their way into the head (`Leaving`).
+    private var leaving: [Int64: Leaving] = [:]
     private var rows: [String: ServerRowView] = [:]
+    /// Rows not in use, hidden where they last were (PTLab 3.32): the longest unused first,
+    /// each still filled with the server it showed last, for when that one is wanted again.
     private var pool: [ServerRowView] = []
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
@@ -2371,6 +2512,7 @@ final class ServerListView: UIScrollView {
         let ids = Set(next.map(\.id))
         for id in Array(surfaces.keys) where !ids.contains(id) {
             if let surface = surfaces[id], surface === risen { settleRisen() }
+            endLeaving(id)
             surfaces[id]?.removeFromSuperview()
             surfaces[id] = nil
             springs[id] = nil
@@ -2439,6 +2581,8 @@ final class ServerListView: UIScrollView {
     func setOpen(_ id: Int64, _ open: Bool) {
         guard var spring = springs[id], let section = sections.first(where: { $0.id == id }), let surface = surfaces[id] else { return }
         closeSwipe()
+        // A server of it in the finger's hand goes back to its place first.
+        if !open, holdsRow(id) { dropLift(animated: false); settleRisen() }
         if UIAccessibility.isReduceMotionEnabled {
             springs[id] = DisclosureSpring(open ? 1 : 0)
             travel[id] = nil
@@ -2447,11 +2591,11 @@ final class ServerListView: UIScrollView {
         }
         let body = bodyHeight(section)
         let shown = revealed(section)
-        // What fits between the head and the bottom of the screen, and a little more
-        // so that the edge is still moving when it leaves.
-        let extent = max(160, contentOffset.y + bounds.height - surface.frame.minY - section.head + 100)
+        // What fits between the head and the bottom of the screen.
+        let seen = contentOffset.y + bounds.height - surface.frame.minY - section.head
         if open {
-            let distance = max(1, min(body, max(extent, shown)))
+            // And a little more, so that the edge is still moving when it leaves the screen.
+            let distance = max(1, min(body, max(160, seen + 100, shown)))
             // PTLab 2.88 (the owner: opened again quickly, it would not open): a closing that
             // was still landing kept the subscription shut; opening ends the landing.
             spring.landed = false
@@ -2461,16 +2605,21 @@ final class ServerListView: UIScrollView {
             spring.pace = DisclosureSpring.pace(for: distance, opening: true)
             travel[id] = distance
             anchors[id] = nil
+            pulls[id] = nil
+            bringBack(section)
         } else {
             // Everything below the screen goes at once; the spring closes what is seen.
-            let distance = max(1, min(shown, extent))
+            // PTLab 3.32 (the owner's video: a long subscription stood still for a tenth of a
+            // second after the tap): it used to start 100 pt below the screen as well, and its
+            // first frames were spent there, where nobody sees them.
+            let distance = max(1, min(shown, max(160, seen)))
             if shown > distance { spring.velocity = 0 }
             spring.value = 1
             spring.closeTime = 0
             spring.closeFrom = 1
             spring.pace = DisclosureSpring.pace(for: distance, opening: false)
             travel[id] = distance
-            takePicture(section, surface)
+            sendAway(section, surface)
             let top = surface.frame.minY - adjustedContentInset.top
             anchors[id] = contentOffset.y > top ? (contentOffset.y, distance) : nil
             // Where the list will rest once it is closed: as long as it is then, no shorter
@@ -2485,170 +2634,99 @@ final class ServerListView: UIScrollView {
                 pulls[id] = nil
             }
         }
-        if open { pulls[id] = nil; dropPicture(id) }
         spring.target = open ? 1 : 0
         springs[id] = spring
         layoutList()
         startClock()
     }
 
-    private func takePicture(_ section: Section, _ surface: SurfaceView) {
-        dropPicture(section.id)
-        let look = CloseLook.current
-        guard look != .live else { return }
-        let first = rowsTop(section)
-        let top = max(first, contentOffset.y - surface.frame.minY)
-        let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
-        guard bottom - top > 8 else { return }
-        let rect = CGRect(x: 0, y: top, width: surface.bounds.width, height: bottom - top)
-        let whole = surface.picture(of: rect)
-        let clip = UIView(frame: rect)
-        clip.isUserInteractionEnabled = false
-        clip.clipsToBounds = true
-        surface.addSubview(clip)
-        let shift = max(0, section.head - top)
-        let item = ClosePicture(clip: clip, whole: whole, top: top + shift, height: rect.height - shift, look: look)
-        item.shift = shift
-        switch look {
-        case .wave, .stack, .suck:
-            // A strip a server: their edges fall at the rows' pitch.
-            var edges: [CGFloat] = [0]
-            var y = rowsTop(section)
-            while y < rect.maxY { if y > rect.minY + 1 { edges.append(y - rect.minY) }; y += Self.rowPitch }
-            edges.append(rect.height)
-            if let image = whole.image, let cg = image.cgImage {
-                for index in 0 ..< edges.count - 1 where edges[index + 1] - edges[index] > 1 {
-                    let part = CGRect(x: 0, y: edges[index], width: rect.width, height: edges[index + 1] - edges[index])
-                    let pixels = CGRect(x: 0, y: part.minY * image.scale, width: part.width * image.scale, height: part.height * image.scale).integral
-                    guard let cut = cg.cropping(to: pixels) else { continue }
-                    let strip = UIImageView(image: UIImage(cgImage: cut, scale: image.scale, orientation: .up))
-                    strip.frame = part
-                    item.strips.append((strip, part))
-                }
-            }
-            // The upper strips over the lower: a deck gathers under the top one.
-            for strip in item.strips.reversed() { clip.addSubview(strip.view) }
-        case .blur:
-            // PTLab 2.60 (the owner: «nice, but too quick to see»): not cut by the edge
-            // and not tied to it — the picture stays where the servers were, over the
-            // list, blurs in two steps, swells a little, rises and fades, in 0.9 s.
-            let ghost = UIView(frame: surface.convert(rect, to: self))
-            ghost.isUserInteractionEnabled = false
-            whole.frame = ghost.bounds
-            ghost.addSubview(whole)
-            var steps: [UIImageView] = []
-            if let image = whole.image {
-                for radius in [3.0, 10.0] as [CGFloat] {
-                    guard let blurred = Self.blurred(image, radius: radius) else { continue }
-                    let view = UIImageView(image: blurred)
-                    view.frame = ghost.bounds
-                    view.alpha = 0
-                    ghost.addSubview(view)
-                    steps.append(view)
-                }
-            }
-            addSubview(ghost)
-            UIView.animateKeyframes(withDuration: 0.9, delay: 0, options: [.calculationModeCubic, .allowUserInteraction]) {
-                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 0.22) { steps.first?.alpha = 1 }
-                UIView.addKeyframe(withRelativeStartTime: 0.12, relativeDuration: 0.25) { whole.alpha = 0; steps.last?.alpha = 1 }
-                UIView.addKeyframe(withRelativeStartTime: 0.3, relativeDuration: 0.2) { steps.first?.alpha = 0 }
-                UIView.addKeyframe(withRelativeStartTime: 0, relativeDuration: 1) {
-                    ghost.transform = CGAffineTransform(translationX: 0, y: -18).scaledBy(x: 1.05, y: 1.05)
-                }
-                UIView.addKeyframe(withRelativeStartTime: 0.35, relativeDuration: 0.65) { ghost.alpha = 0 }
-            } completion: { _ in ghost.removeFromSuperview() }
-        default:
-            whole.layer.anchorPoint = CGPoint(x: 0.5, y: 0)
-            whole.frame = clip.bounds
-            clip.addSubview(whole)
+    /// A closing subscription's servers on their way into its head (3.11, the owner's choice of
+    /// eight: drawn into the title).
+    ///
+    /// PTLab 3.32: the rows themselves fly. Each only gets a transform and a strength on every
+    /// frame — nothing is drawn, laid out or made for a closing, however many close at once.
+    private struct Leaving {
+        struct Part {
+            let row: ServerRowView
+            /// From its place to the head's title.
+            let way: CGPoint
+            /// The share of the closing it sets off at, and the share it takes.
+            let start: CGFloat
+            let span: CGFloat
+            /// How strong it showed as the closing began (an opening may have been cut short).
+            let alpha: CGFloat
         }
-        pictures[section.id] = item
+
+        /// The part of the surface it happens in: from here, this much.
+        let top: CGFloat
+        let height: CGFloat
+        let parts: [Part]
     }
 
-    private static let blurContext = CIContext()
-
-    private static func blurred(_ image: UIImage, radius: CGFloat = 7) -> UIImage? {
-        guard let cg = image.cgImage else { return nil }
-        let input = CIImage(cgImage: cg)
-        guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(radius * image.scale, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage?.cropped(to: input.extent),
-              let result = blurContext.createCGImage(output, from: input.extent) else { return nil }
-        return UIImage(cgImage: result, scale: image.scale, orientation: .up)
-    }
-
-    private func dropPicture(_ id: Int64) {
-        pictures[id]?.clip.removeFromSuperview()
-        pictures[id] = nil
-    }
-
-    /// The picture follows the edge (`CloseLook`).
-    private func placePicture(_ id: Int64, _ surface: SurfaceView) {
-        guard let item = pictures[id] else { return }
-        let height = item.height
-        let left = max(0, min(height, surface.bounds.height - item.top))
-        guard left > 0.5, (springs[id]?.target ?? 0) < 0.5 else { dropPicture(id); return }
-        let width = surface.bounds.width
-        item.clip.frame = CGRect(x: 0, y: item.top - item.shift, width: width, height: left + item.shift)
-        let part = left / height
-        let gone = 1 - part
-        func clamp(_ value: CGFloat) -> CGFloat { max(0, min(1, value)) }
-        func ease(_ value: CGFloat) -> CGFloat { value * value * (3 - 2 * value) }
-        /// How far a strip has gone: done as the edge reaches its top.
-        func progress(_ frame: CGRect, span: CGFloat) -> CGFloat {
-            let end = max(0.02, 1 - frame.minY / height)
-            let start = max(0, end - span)
-            return clamp((gone - start) / max(0.02, end - start))
+    private func sendAway(_ section: Section, _ surface: SurfaceView) {
+        endLeaving(section.id)
+        let top = max(rowsTop(section), contentOffset.y - surface.frame.minY)
+        let height = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY) - top
+        guard !section.standalone, height > 8 else { return }
+        // 3.11 (the owner: they went to the right, to the ping, not to the title): into the
+        // head's left part, where its title is.
+        let target = CGPoint(x: 64, y: top - 6)
+        var parts: [Leaving.Part] = []
+        for (key, row) in rows where row.key.subscription == section.id {
+            rows[key] = nil
+            let frame = row.frame
+            // What is off the screen goes at once.
+            guard frame.maxY > top, frame.minY < top + height else { recycle(row); continue }
+            // Gone as the edge reaches its top: the lowest first.
+            let end = max(0.02, 1 - max(0, frame.minY - 3 - top) / height)
+            let start = max(0, end - 0.45)
+            parts.append(Leaving.Part(row: row, way: CGPoint(x: target.x - frame.midX, y: target.y - frame.midY),
+                                      start: start, span: max(0.02, end - start), alpha: row.alpha))
+            // The upper ones over the lower.
+            row.layer.zPosition = 1 + max(0, 1 - (frame.minY - top) / height)
         }
-        switch item.look {
-        case .live:
-            break
-        case .slide:
-            item.whole.transform = .identity
-            item.whole.frame.origin = CGPoint(x: 0, y: left - height)
-            item.whole.alpha = 0.5 + 0.5 * part
-        case .fold:
-            item.whole.transform = CGAffineTransform(scaleX: 1, y: max(0.001, part))
-            item.whole.layer.position = CGPoint(x: width / 2, y: 0)
-            item.whole.alpha = 0.35 + 0.65 * part
-        case .lead:
-            // Ahead of the edge: gone a third sooner, the edge catching up with it.
-            item.whole.transform = .identity
-            item.whole.frame.origin = CGPoint(x: 0, y: max(-height, (left - height) * 1.35))
-            item.whole.alpha = 0.3 + 0.7 * clamp(part * 1.3 - 0.3)
-        case .blur:
-            break
-        case .wave:
-            for strip in item.strips {
-                let q = ease(progress(strip.frame, span: 0.4))
-                strip.view.alpha = 1 - q
-                strip.view.transform = CGAffineTransform(translationX: 0, y: -14 * q).scaledBy(x: 1 - 0.1 * q, y: 1 - 0.1 * q)
-            }
-        case .stack:
-            let count = item.strips.count
-            for (index, strip) in item.strips.enumerated() {
-                let q = ease(progress(strip.frame, span: 0.5))
-                let place = CGFloat(min(index, 2))
-                let goal = place * 5
-                let y = strip.frame.minY + (goal - strip.frame.minY) * q
-                let scale = 1 - 0.05 * place * q
-                strip.view.transform = CGAffineTransform(translationX: 0, y: y - strip.frame.minY).scaledBy(x: scale, y: scale)
-                // The deck melts at the end; what lies deeper in it, sooner.
-                let melt = clamp((gone - 0.8) / 0.2)
-                strip.view.alpha = (1 - melt) * (index > 2 ? 1 - q : 1) * (count > 0 ? 1 : 0)
-            }
-        case .suck:
-            // 3.11 (the owner: they went to the right, to the ping, not to the title):
-            // into the head's left part, where its title is.
-            let target = CGPoint(x: 64, y: -6)
-            for strip in item.strips {
-                let q = progress(strip.frame, span: 0.45)
-                let pull = q * q
-                let center = CGPoint(x: strip.frame.midX, y: strip.frame.midY)
-                let scale = max(0.05, 1 - 0.92 * pull)
-                strip.view.transform = CGAffineTransform(translationX: (target.x - center.x) * pull, y: (target.y - center.y) * pull).scaledBy(x: scale, y: scale)
-                strip.view.alpha = 1 - clamp((q - 0.6) / 0.4)
+        guard !parts.isEmpty else { return }
+        leaving[section.id] = Leaving(top: top, height: height, parts: parts)
+        surface.body.isUserInteractionEnabled = false
+    }
+
+    /// The servers follow the edge into the head.
+    private func placeLeaving(_ item: Leaving, _ id: Int64, _ surface: SurfaceView) {
+        let left = min(item.height, surface.bounds.height - item.top)
+        guard left > 0.5, (springs[id]?.target ?? 0) < 0.5 else { endLeaving(id); return }
+        let gone = 1 - left / item.height
+        // Cut short of the edge, as an open card's rows are: gradually, so nothing jumps as it starts.
+        surface.showRows(from: item.top, to: item.top + left - Self.bottomRoom * min(1, gone * 10), clipped: true)
+        for part in item.parts {
+            let share = max(0, min(1, (gone - part.start) / part.span))
+            let pull = share * share
+            let scale = max(0.05, 1 - 0.92 * pull)
+            part.row.transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: part.way.x * pull, ty: part.way.y * pull)
+            part.row.alpha = part.alpha * (1 - max(0, min(1, (share - 0.6) / 0.4)))
+        }
+    }
+
+    private func endLeaving(_ id: Int64) {
+        guard let item = leaving.removeValue(forKey: id) else { return }
+        for part in item.parts { recycle(part.row) }
+        surfaces[id]?.body.isUserInteractionEnabled = true
+    }
+
+    /// Opened again while its servers were still on their way: they turn round.
+    private func bringBack(_ section: Section) {
+        guard let item = leaving.removeValue(forKey: section.id) else { return }
+        surfaces[section.id]?.body.isUserInteractionEnabled = true
+        let nodes = Set(section.nodes)
+        for part in item.parts {
+            let row = part.row
+            let key = Self.key(section.id, row.key.node)
+            guard nodes.contains(row.key.node), rows[key] == nil else { recycle(row); continue }
+            rows[key] = row
+            row.layer.zPosition = 0
+            // Its place is its own at once (the list sets it), what is seen glides there.
+            UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                row.transform = .identity
+                row.alpha = 1
             }
         }
     }
@@ -2761,12 +2839,17 @@ final class ServerListView: UIScrollView {
         }
         link.add(to: .main, forMode: .common)
         self.link = link
-        lastTick = CACurrentMediaTime()
+        lastTick = 0
     }
 
     @objc private func tick(_ link: CADisplayLink) {
         let now = link.targetTimestamp
-        let dt = CGFloat(max(0, now - lastTick))
+        // PTLab 3.32 (the owner's video: a closing's first frame was already 60 pt on): the
+        // clock counted from the tap, so whatever the tap itself took was made up for in one
+        // jump. The first frame now goes one frame's way, and a frame that comes late goes on
+        // from where the last one was, not from where it would have been.
+        let frame = min(1.0 / 30, max(1.0 / 240, now - link.timestamp))
+        let dt = CGFloat(lastTick == 0 ? frame : min(max(0, now - lastTick), max(frame, 1.0 / 48)))
         lastTick = now
         var moving = false
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
@@ -2835,6 +2918,7 @@ final class ServerListView: UIScrollView {
             if surface.header.frame != headerFrame { surface.header.frame = headerFrame }
             if surface.header.contentHeight != head { surface.header.contentHeight = head }
             if surface.accent != section.accent { surface.accent = section.accent }
+            surface.setLive(live?.subscription == section.id, .atOnce)
             // The provider's line and the filter bar are uncovered by the moving edge like the rows.
             let shown = height - head
             let hasInfo = section.hasInfo && shown > 0.5
@@ -2912,7 +2996,17 @@ final class ServerListView: UIScrollView {
                 }
                 if surface.filters.layer.cornerRadius != 0 { surface.filters.layer.cornerRadius = 0 }
             }
-            if pictures[section.id] != nil { placePicture(section.id, surface) }
+            if let item = leaving[section.id] { placeLeaving(item, section.id, surface) }
+            if leaving[section.id] == nil {
+                // PTLab 3.5 (the owner's frames: the edge's lower end grew and shrank as the
+                // subscription opened, and once ran over a server's card): a card cut flat at the
+                // moving bottom covered the card's rounded corner and the edge's end on some frames
+                // and not on others. Cut 8 pt above it — the room under the last card at rest
+                // (3 + 5), so the open list is unchanged — the corner and the edge's end are
+                // never under a card.
+                surface.showRows(from: section.standalone ? 0 : rowsTop(section), to: section.standalone ? height : height - Self.bottomRoom,
+                                 clipped: !section.standalone && !holdsRow(section.id))
+            }
             y += height + Self.gap
             // PTLab 2.86: a closing that has landed bounces the list below it a few points.
             if let spring = springs[section.id], spring.landed {
@@ -2988,7 +3082,7 @@ final class ServerListView: UIScrollView {
                 continue
             }
             let revealed = frame.height - section.head
-            guard revealed > 0.5, pictures[section.id] == nil else { continue }
+            guard revealed > 0.5, leaving[section.id] == nil else { continue }
             let top0 = rowsTop(section)
             let firstTop = visible.minY - frame.minY - top0
             let lastBottom = min(visible.maxY - frame.minY, frame.height) - top0
@@ -3001,18 +3095,11 @@ final class ServerListView: UIScrollView {
                 if isCarried(section.id, section.nodes[index]) { continue }
                 let row = rowView(section.id, section.nodes[index], in: surface, used: &used, plain: false)
                 row.contentHeight = Self.rowHeight
-                // The row clips itself at the container's moving edge (a plain
-                // rectangle clip, cheap), so the surface needs no mask.
                 // 3.1.2: the row spans the container and the card sits inset in it, so
-                // a card moving aside slides under the container's edge.
+                // a card moving aside slides under the container's edge. Always at its full
+                // height: the surface cuts it at the moving edge (`SurfaceView.body`).
                 row.cardInset = Self.rowInset
-                // PTLab 3.5 (the owner's frames: the edge's lower end grew and shrank as the
-                // subscription opened, and once ran over a server's card): a card cut flat at the
-                // moving bottom covered the card's rounded corner and the edge's end on some frames
-                // and not on others. Cut 8 pt above it — the room under the last card at rest
-                // (3 + 5), so the open list is unchanged — the corner and the edge's end are
-                // never under a card.
-                let rowFrame = CGRect(x: 0, y: top, width: width, height: max(0, min(Self.rowHeight, frame.height - top - Self.bottomRoom)))
+                let rowFrame = CGRect(x: 0, y: top, width: width, height: Self.rowHeight)
                 if row.frame != rowFrame { row.frame = rowFrame }
                 // On its way down from the finger's hand, it still has its own size.
                 if row === risen { continue }
@@ -3037,10 +3124,16 @@ final class ServerListView: UIScrollView {
         let key = Self.key(subscription, node)
         used.insert(key)
         if let row = rows[key] {
-            if row.superview !== surface { surface.addSubview(row) }
+            if row.superview !== surface.body { surface.body.addSubview(row) }
             return row
         }
-        let row = pool.popLast() ?? makeRow()
+        // The one that showed this very server last, if it waits: its texts are drawn already.
+        let row: ServerRowView
+        if let index = pool.lastIndex(where: { $0.key.subscription == subscription && $0.key.node == node }) {
+            row = pool.remove(at: index)
+        } else {
+            row = pool.isEmpty ? makeRow() : pool.removeFirst()
+        }
         row.bind(subscription, node)
         row.plain = plain
         // A lone server has no card of its own: the surface gives way instead.
@@ -3052,7 +3145,9 @@ final class ServerListView: UIScrollView {
         row.close(animated: false)
         configureRow?(row, subscription, node)
         row.actions = actionsForRow?(subscription, node) ?? []
-        surface.addSubview(row)
+        if row.superview !== surface.body { surface.body.addSubview(row) }
+        row.alpha = 1
+        row.isHidden = false
         rows[key] = row
         return row
     }
@@ -3103,8 +3198,10 @@ final class ServerListView: UIScrollView {
                 count += 1
                 let id = section.id
                 steps.append { [weak self] in
-                    guard let self, self.pool.count < 24 else { return }
-                    let row = self.makeRow()
+                    // One of the blank rows made for the list, filled ahead for this very server.
+                    guard let self, self.rows[Self.key(id, node)] == nil, let index = self.pool.firstIndex(where: { $0.key.node.isEmpty }) else { return }
+                    let row = self.pool.remove(at: index)
+                    row.bind(id, node)
                     self.configureRow?(row, id, node)
                     Self.prepare(row, width: width)
                     row.close(animated: false)
@@ -3420,8 +3517,11 @@ final class ServerListView: UIScrollView {
         view.layer.removeAllAnimations()
         risen = view
         view.layer.zPosition = 10
-        // A server comes out over the next subscription too.
-        if view is ServerRowView { view.superview?.layer.zPosition = 10 }
+        // A server comes out over the next subscription too, past its own one's edges.
+        if let row = view as? ServerRowView, let surface = surfaces[row.key.subscription] {
+            surface.layer.zPosition = 10
+            surface.body.clipsToBounds = false
+        }
         rise.run(from: from, to: 100, feel: .snappy)
     }
 
@@ -3437,8 +3537,14 @@ final class ServerListView: UIScrollView {
         (view as? SurfaceView)?.setCarried(0)
         (view as? ServerRowView)?.setCarried(0)
         view.layer.zPosition = 0
-        if view is ServerRowView { view.superview?.layer.zPosition = 0 }
+        if let row = view as? ServerRowView, let surface = surfaces[row.key.subscription] {
+            surface.layer.zPosition = 0
+            surface.body.clipsToBounds = true
+        }
     }
+
+    /// The server in the finger's hand, or on its way down from it, is this subscription's.
+    private func holdsRow(_ id: Int64) -> Bool { (risen as? ServerRowView)?.key.subscription == id }
 
     /// PTLab 3.30: the rows waiting to be shown take the pin, the grip and the room for them
     /// ahead of an opening, one per turn (they used to as they came into view).
@@ -3447,7 +3553,7 @@ final class ServerListView: UIScrollView {
         guard width > 0 else { return }
         spread(pool.map { row -> (() -> Void) in
             return { [weak self, weak row] in
-                guard let self, self.ordering, let row, row.superview == nil else { return }
+                guard let self, self.ordering, let row, self.pool.contains(where: { $0 === row }) else { return }
                 row.setOrdering(false)
                 Self.prepare(row, width: width)
             }
@@ -3458,12 +3564,17 @@ final class ServerListView: UIScrollView {
         // 3.3 beta 4: a row taken mid-glide must not carry the glide to its next server.
         if row === risen { settleRisen() }
         row.layer.removeAllAnimations()
-        row.removeFromSuperview()
+        // PTLab 3.32: it stays where it is, hidden: taken out of the list and put back in, a
+        // dozen rows took a few milliseconds of the frame a subscription landed or opened in.
+        // Clear as well: a hold menu that hid it (`HoldMenuView.hiddenRow`) shows it again later.
+        row.isHidden = true
+        row.alpha = 0
         row.close(animated: false)
         row.onSlide = nil
-        row.alpha = 1
-        row.isHidden = false
+        row.transform = .identity
+        row.layer.zPosition = 0
         row.front.transform = .identity
+        row.spinner.stopAnimating()
         if openSwipe === row { openSwipe = nil }
         pool.append(row)
     }
@@ -3521,33 +3632,12 @@ final class ServerListView: UIScrollView {
                 }
                 Haptics.holdSubscription()
                 onHold?(section.id, nil, point, (view: surface as UIView, rect: place, lift: lift)) {}
-            } else if let row = rows.values.first(where: { $0.superview === surface && $0.frame.contains(local) }) {
+            } else if let row = rows.values.first(where: { $0.superview === surface.body && $0.frame.contains(local) }) {
                 Haptics.holdServer()
                 row.setHeld(true)
                 onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in row?.setHeld(false) }
             }
             return
         }
-    }
-}
-
-/// PTLab 2.58–2.59: a closing subscription's rows as a picture (`CloseLook`); its
-/// clip ends at the moving edge.
-private final class ClosePicture {
-    let clip: UIView
-    let whole: UIImageView
-    let top: CGFloat
-    let height: CGFloat
-    let look: CloseLook
-    var strips: [(view: UIImageView, frame: CGRect)] = []
-    /// How far the picture starts above `top` (the line risen into the head).
-    var shift: CGFloat = 0
-
-    init(clip: UIView, whole: UIImageView, top: CGFloat, height: CGFloat, look: CloseLook) {
-        self.clip = clip
-        self.whole = whole
-        self.top = top
-        self.height = height
-        self.look = look
     }
 }

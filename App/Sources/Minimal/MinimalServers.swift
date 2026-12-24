@@ -201,14 +201,21 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         buildHeader()
         buildSearch()
         buildEdgeClose()
+        // Before the list is filled: a connection seen before is in the accent from the start.
+        showLive()
         App.shared.store.library.observe(self) { [weak self] _ in
             self?.reload()
             self?.showBar()
+            self?.choiceChanged()
         }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.refresh(keys) }
         App.shared.latency.progress.observe(self) { [weak self] in self?.show($0) }
         App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.list.reconfigureHeaders() }
-        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.list.reconfigureRows() }
+        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in
+            self?.list.reconfigureRows()
+            self?.changing = false
+            self?.showLive()
+        }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
         App.shared.orderChanged.observe(self) { [weak self] in self?.reload() }
     }
@@ -797,6 +804,70 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         list.prewarm()
+        up = true
+        showLive()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        up = false
+    }
+
+    // MARK: What the VPN goes through
+
+    /// PTLab 3.32 (the owner: the chosen server and its subscription flow from their own colour
+    /// into the accent as the VPN connects): the connection the accent was last seen coming in
+    /// for. One made while the panel was away is seen as the panel opens next; after that it is
+    /// in the accent from the start.
+    private static var seen: (live: ServerListView.Live, since: Date?)?
+    /// The panel is up: what changes is seen changing.
+    private var up = false
+    /// Another server was chosen with the VPN on, and the tunnel has not begun to change yet.
+    private var changing = false
+    private var changes = 0
+
+    private var chosen: ServerListView.Live? {
+        let library = App.shared.library
+        guard let subscription = library.activeSubscription, let node = library.selectedNodeID(in: subscription) else { return nil }
+        return ServerListView.Live(subscription: subscription.id, node: node)
+    }
+
+    /// What is in the accent now.
+    private var live: ServerListView.Live? {
+        let state = App.shared.tunnel.state.value
+        guard state.isOn, let chosen else { return nil }
+        if state == .connected, !changing { return chosen }
+        // On the way to another server («Смена сервера…»): what stays the same stays as it is.
+        guard list.live?.subscription == chosen.subscription else { return nil }
+        return list.live?.node == chosen.node ? chosen : ServerListView.Live(subscription: chosen.subscription, node: nil)
+    }
+
+    private func showLive() {
+        let next = live
+        let since = App.shared.tunnel.connectedSince.value
+        guard up else {
+            // The panel is on its way in: what is new waits until it is up.
+            let known = Self.seen.map { $0.live == next && $0.since == since } ?? !App.shared.cameUp
+            if known || next?.node == nil { list.setLive(next, animated: false) }
+            return
+        }
+        list.setLive(next, animated: true)
+        if let next, next.node != nil { Self.seen = (next, since) }
+    }
+
+    /// Another server chosen while the VPN is on: in the accent once the VPN goes through it.
+    private func choiceChanged() {
+        guard App.shared.tunnel.state.value == .connected, let shown = list.live, let chosen, shown != chosen else { return }
+        changing = true
+        changes += 1
+        let change = changes
+        showLive()
+        // The system says so in a moment; should it not, the VPN is there by now.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.changing, self.changes == change else { return }
+            self.changing = false
+            self.showLive()
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1258,7 +1329,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 header.count.text = "\(subscription.nodes.count)"
             }
             header.pinShown = Prefs.arrangement.isPinned(Arrangement.subscription(id))
-            header.pin.isHidden = !header.pinShown
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             header.setOrdering(self?.ordering == true ? header.pinShown : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
@@ -1274,7 +1344,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                     text = Lf("%@ из %@", "\(section.nodes.count)", text)
                 }
                 if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
-                header.showSummary(text, tint: Trial.tint(id), share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
+                // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge.
+                let tint = self?.list.live?.subscription == id ? Theme.accentInk : Trial.tint(id)
+                header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             case .tinted:
                 header.title.font = Theme.font(16, .semibold)
                 header.showSummary(Self.headLine(subscription) ?? L("Без лимита"), tint: Trial.tint(id), share: nil, line: nil)
@@ -1374,13 +1446,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         if Trial.servers != .off, !row.plain {
             // 2.92 (mock-ups 1 and 4): white servers in the subscription's card; the chosen one
             // outlined in the subscription's colour («strip») or filled with it («tinted»).
+            // PTLab 3.32: the one the VPN goes through — in the accent.
             let tint = Trial.tint(subscription.id)
             let picked = !row.check.isHidden
             let filled = picked && Trial.servers == .tinted
             row.restColor = filled ? tint : ServerRowView.white
             row.tileColor = filled ? SurfaceView.blend(tint, .black, 0.18, traits: row.traitCollection) : SurfaceView.container
             row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
-            row.card.layer.borderColor = tint.cgColor
+            let lit = list.live == ServerListView.Live(subscription: subscription.id, node: node.id)
+            row.card.layer.borderColor = (lit ? Theme.accentInk : tint).resolvedColor(with: list.traitCollection).cgColor
             row.name.textColor = filled ? .white : .label
             row.check.tintColor = filled ? .white : Theme.accentInk
         } else {
