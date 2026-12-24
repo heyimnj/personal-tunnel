@@ -2418,7 +2418,7 @@ final class ConnectionsViewController: UITableViewController {
     required init?(coder _: NSCoder) { fatalError() }
 
     /// PTLab 3.33: the page's background under its title, not the system's blur (`TopVeil`).
-    override func loadView() { tableView = FormTableView(frame: .zero, style: .insetGrouped) }
+    override func loadView() { tableView = FormTableView.page() }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -2696,7 +2696,7 @@ final class SitesTrafficViewController: UITableViewController {
     required init?(coder _: NSCoder) { fatalError() }
 
     /// PTLab 3.33: the page's background under its title, not the system's blur (`TopVeil`).
-    override func loadView() { tableView = FormTableView(frame: .zero, style: .insetGrouped) }
+    override func loadView() { tableView = FormTableView.page() }
 
     override func viewDidLoad() {
         super.viewDidLoad()

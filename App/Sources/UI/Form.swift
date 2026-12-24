@@ -1020,6 +1020,10 @@ final class FormTableView: UITableView {
     var onLayout: (() -> Void)?
     /// PTLab 3.22: the glass bar of actions (inner pages, variant 4) keeps to the bottom.
     var onLayoutDock: (() -> Void)?
+    /// A table page's list as iOS makes it: as wide as the screen from the start (the traffic
+    /// sheets measure their header before the page is laid out).
+    static func page() -> FormTableView { FormTableView(frame: UIScreen.main.bounds, style: .insetGrouped) }
+
     /// PTLab 3.32: the page's background over its top edge, under the bar.
     var veil: TopVeil? {
         didSet {
