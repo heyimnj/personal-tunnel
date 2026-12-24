@@ -64,6 +64,72 @@ public struct UsageSpan: Equatable, Sendable {
     }
 }
 
+/// 4.0.5: what about ten minutes of the extension's processor time say about the core.
+/// It is started again in place only when it burns the processor for nothing: that
+/// closes every connection, and a big upload (an iCloud backup) starts over.
+///
+/// The owner's log of 17.12: 817 s in ten minutes while a backup went out — Go
+/// collecting about 150 times a second with its heap pressed against the limit. Until
+/// then any 300 s in ten minutes counted, whatever went through.
+public struct CoreLoad: Equatable, Sendable {
+    /// How long was watched, seconds.
+    public var span: Double
+    /// Processor time of the extension in it, seconds.
+    public var cpu: Double
+    /// Of that, Go collecting garbage (its own estimate), seconds.
+    public var collecting: Double
+    /// Traffic both ways in it, bytes.
+    public var bytes: Int64
+
+    public init(span: Double, cpu: Double, collecting: Double, bytes: Int64) {
+        self.span = span; self.cpu = cpu; self.collecting = collecting; self.bytes = bytes
+    }
+
+    public enum Fault: Equatable, Sendable {
+        /// A fifth of a processor while almost nothing went through.
+        case idle
+        /// Collecting garbage without a pause.
+        case collecting
+        /// Half a processor and more that the traffic does not explain.
+        case spinning
+    }
+
+    /// Shorter than this says nothing yet.
+    public static let shortest: Double = 8 * 60
+    /// Processor time a megabyte may take, seconds. The core takes 0.01 in one long
+    /// transfer; whole hours of ordinary use come to 0.15–0.5, but at a few hundred
+    /// megabytes, far from half a processor.
+    static let perMegabyte = 0.1
+
+    public var fault: Fault? {
+        guard span >= CoreLoad.shortest else { return nil }
+        let share = span / 600
+        // Go's estimate alone is not proof: it counts time a paused process slept through.
+        guard cpu > 120 * share else { return nil }
+        if collecting > cpu / 2 { return .collecting }
+        if bytes < 2_000_000 { return .idle }
+        let traffic = Double(bytes) / 1_000_000 * CoreLoad.perMegabyte
+        return cpu - traffic > 300 * share ? .spinning : nil
+    }
+
+    /// The line for the extension's log; `details` are the Go runtime's numbers.
+    public func line(_ fault: Fault, details: String) -> String {
+        func whole(_ value: Double) -> String { String(format: "%.0f", value) }
+        // The same texts as in `TunnelText.formats`.
+        switch fault {
+        case .idle:
+            return CoreText.f("[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново (%@)",
+                              whole(cpu), whole(span / 60), details)
+        case .collecting:
+            return CoreText.f("[cpu] %@ с процессора за %@ мин, из них сборка мусора %@ с: ядро запускается заново (%@)",
+                              whole(cpu), whole(span / 60), whole(collecting), details)
+        case .spinning:
+            return CoreText.f("[cpu] %@ с процессора за %@ мин при трафике %@ МБ: ядро запускается заново (%@)",
+                              whole(cpu), whole(span / 60), whole(Double(max(bytes, 0)) / 1_000_000), details)
+        }
+    }
+}
+
 /// The extension's own short log in the shared container. It outlives the
 /// extension, unlike the core's log, which lives in its memory.
 public enum TunnelEvents {

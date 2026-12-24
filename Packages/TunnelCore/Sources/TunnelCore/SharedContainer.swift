@@ -129,6 +129,9 @@ public enum SharedKey {
     /// 3.6.21: what the session's earlier core instances counted (`TrafficCarry`,
     /// 32 bytes), written by the extension before each reload of the core.
     public static let trafficCarry = "pt.tunnel.trafficCarry"
+    /// 4.0.5: the same by route and site (`SiteCarry`, JSON): written before it at each
+    /// reload of the core, gone when the tunnel stops.
+    public static let siteCarry = "pt.tunnel.siteCarry"
 }
 
 /// Start options and messages the app sends to the packet tunnel.

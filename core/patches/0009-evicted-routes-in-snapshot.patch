@@ -1,12 +1,12 @@
 diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
-index 1b88b4e..ae0c7cd 100644
+index 1b88b4e..44f88c4 100644
 --- a/common/trafficcontrol/manager.go
 +++ b/common/trafficcontrol/manager.go
 @@ -42,6 +42,7 @@ type Manager struct {
  	closedConnections       list.List[TrackerMetadata]
  	closedUploadTotal       int64
  	closedDownloadTotal     int64
-+	evictedLx               map[string]*EvictedRouteLx // lx: Personal Tunnel, see manager_evicted_lx.go
++	evictedLx               map[evictedKeyLx]*evictedCountLx // lx: Personal Tunnel, see manager_evicted_lx.go
  
  	eventSubscriber *observable.Subscriber[ConnectionEvent]
  	eventObserver   *observable.Observer[ConnectionEvent]
@@ -26,90 +26,215 @@ index 1b88b4e..ae0c7cd 100644
  	}
  	m.closedConnections.Init()
  }
-diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 8bb9b29..e60560e 100644
---- a/daemon/started_service.go
-+++ b/daemon/started_service.go
-@@ -934,6 +934,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
- 		})
- 	}
- 
-+	events = append(events, evictedRouteEventsLx(manager)...) // lx: Personal Tunnel
- 	return events
- }
- 
 diff --git a/common/trafficcontrol/manager_evicted_lx.go b/common/trafficcontrol/manager_evicted_lx.go
 new file mode 100644
-index 0000000..29dc4b3
+index 0000000..4e47b33
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx.go
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,218 @@
 +package trafficcontrol
 +
-+import "sort"
++import (
++	"sort"
++	"strings"
++
++	"github.com/gofrs/uuid/v5"
++)
 +
 +// EvictedRouteLx is the traffic of closed connections the manager no longer
 +// lists (pushed out past closedConnectionsLimit, or cleared to free memory), by
-+// route: Personal Tunnel counts its session's routes from the connections a new
-+// stream lists, and these were lost to «Без разбивки» after a while in the
-+// background.
++// route and site: Personal Tunnel counts its session's routes and «Куда уходит
++// трафик» from the connections a new stream lists, and these were lost to «Без
++// разбивки» after a while in the background.
 +type EvictedRouteLx struct {
-+	Inbound      string
-+	Outbound     string
-+	OutboundType string
-+	// Site is the domain the connection went to, else its address (lx 0011:
-+	// Personal Tunnel's «Куда уходит трафик»); empty past evictedSitesLimitLx.
-+	Site         string
-+	Upload       int64
-+	Download     int64
++	Inbound      string `json:"inbound,omitempty"`
++	Outbound     string `json:"outbound,omitempty"`
++	OutboundType string `json:"type,omitempty"`
++	// Site is the site the connection went to, else its address; empty for what the
++	// table had no room for.
++	Site     string `json:"site,omitempty"`
++	Upload   int64  `json:"up,omitempty"`
++	Download int64  `json:"down,omitempty"`
 +}
 +
-+// evictedSitesLimitLx bounds the entries kept by site (a few hundred bytes each):
-+// past it a route's traffic is kept without its site, never dropped. 300 (was 2000):
-+// the extension sat at its memory limit (Personal Tunnel 3.12.1, battery).
++// evictedSitesLimitLx bounds the entries kept by site: past it a route's traffic is
++// kept without its site, never dropped. 300 (was 2000): the extension sat at its
++// memory limit (Personal Tunnel 3.12.1, battery). 4.0.5: the entries are sites, not
++// hosts («rr5---sn….googlevideo.com» alone took dozens), and the smallest gives way.
 +const evictedSitesLimitLx = 300
 +
++// probesInboundLx is the inbound Personal Tunnel tests its servers through
++// (`ProbeExit.inboundTag`).
++const probesInboundLx = "probe-in"
++
++type evictedKeyLx struct {
++	inbound, outboundType, outbound, site string
++}
++
++type evictedCountLx struct {
++	upload, download int64
++	// What the entry that gave way to this one had come to. It is not this site's
++	// traffic and is only used to rank: a newcomer is not the first to go again, and a
++	// site that keeps coming back stays however small its connections are («space
++	// saving»: whatever makes up more than 1/300 of the traffic ends up in the table).
++	credit int64
++}
++
++func (c *evictedCountLx) rank() int64 {
++	return c.upload + c.download + c.credit
++}
++
++func evictedKeyOfLx(metadata *TrackerMetadata) evictedKeyLx {
++	return evictedKeyLx{metadata.Metadata.Inbound, metadata.OutboundType, metadata.Outbound, siteLx(metadata)}
++}
++
 +func siteLx(metadata *TrackerMetadata) string {
++	// The app shows the tunnel's DNS and its own tests as one line each, without sites.
++	if metadata.OutboundType == "dns" || metadata.Metadata.Inbound == probesInboundLx {
++		return ""
++	}
 +	if metadata.Metadata.Domain != "" {
-+		return metadata.Metadata.Domain
++		return foldSiteLx(metadata.Metadata.Domain)
 +	}
 +	if metadata.Metadata.Destination.IsValid() {
-+		return metadata.Metadata.Destination.AddrString()
++		return foldSiteLx(metadata.Metadata.Destination.AddrString())
 +	}
 +	return ""
 +}
 +
-+// noteEvictedLx is called with closedConnectionsAccess held.
-+func (m *Manager) noteEvictedLx(metadata *TrackerMetadata) {
-+	if m.evictedLx == nil {
-+		m.evictedLx = make(map[string]*EvictedRouteLx)
++// foldSiteLx is the site a host belongs to, the same as `SiteName.fold` in the app
++// (Packages/TunnelCore; the tests of both go through the same names):
++// «rr5---sn….googlevideo.com» → googlevideo.com, «news.bbc.co.uk» → bbc.co.uk; an
++// address stays whole, except Apple's own network.
++func foldSiteLx(host string) string {
++	host = strings.ToLower(strings.TrimSuffix(host, "."))
++	numeric := strings.Trim(host, "0123456789.") == ""
++	if numeric && strings.HasPrefix(host, "17.") {
++		return "apple.com"
 +	}
-+	routeKey := metadata.Metadata.Inbound + "\x00" + metadata.OutboundType + "\x00" + metadata.Outbound
-+	site := siteLx(metadata)
-+	key := routeKey + "\x00" + site
-+	route := m.evictedLx[key]
-+	if route == nil && len(m.evictedLx) >= evictedSitesLimitLx {
-+		site = ""
-+		key = routeKey + "\x00"
-+		route = m.evictedLx[key]
++	if numeric || strings.Contains(host, ":") {
++		return host
 +	}
-+	if route == nil {
-+		route = &EvictedRouteLx{Inbound: metadata.Metadata.Inbound, Outbound: metadata.Outbound, OutboundType: metadata.OutboundType, Site: site}
-+		m.evictedLx[key] = route
++	last := strings.LastIndexByte(host, '.')
++	if last <= 0 {
++		return host
 +	}
-+	route.Upload += metadata.Upload.Load()
-+	route.Download += metadata.Download.Load()
++	second := strings.LastIndexByte(host[:last], '.')
++	if second < 0 {
++		return host
++	}
++	switch host[second+1 : last] {
++	case "co", "com", "net", "org", "gov", "edu", "ac", "msk", "spb":
++		second = strings.LastIndexByte(host[:second], '.')
++	}
++	return host[second+1:]
 +}
 +
-+// EvictedRoutesLx is the traffic of the connections no longer listed, by route,
-+// in a stable order.
++// noteEvictedLx is called with closedConnectionsAccess held.
++func (m *Manager) noteEvictedLx(metadata *TrackerMetadata) {
++	upload, download := metadata.Upload.Load(), metadata.Download.Load()
++	if upload == 0 && download == 0 {
++		return
++	}
++	if m.evictedLx == nil {
++		m.evictedLx = make(map[evictedKeyLx]*evictedCountLx)
++	}
++	key := evictedKeyOfLx(metadata)
++	count := m.evictedLx[key]
++	if count == nil {
++		count = new(evictedCountLx)
++		if key.site != "" {
++			if len(m.evictedLx) >= evictedSitesLimitLx {
++				count.credit = m.dropSmallestEvictedLx()
++			}
++			// Not a piece of a longer name that would stay with it.
++			key.site = strings.Clone(key.site)
++		}
++		m.evictedLx[key] = count
++	}
++	count.upload += upload
++	count.download += download
++}
++
++// dropSmallestEvictedLx makes room for one site: the smallest goes into its route's
++// entry without a site. Returns what it had come to.
++func (m *Manager) dropSmallestEvictedLx() int64 {
++	var (
++		smallestKey evictedKeyLx
++		smallest    *evictedCountLx
++	)
++	for key, count := range m.evictedLx {
++		if key.site != "" && (smallest == nil || count.rank() < smallest.rank()) {
++			smallestKey, smallest = key, count
++		}
++	}
++	if smallest == nil {
++		return 0
++	}
++	delete(m.evictedLx, smallestKey)
++	smallestKey.site = ""
++	rest := m.evictedLx[smallestKey]
++	if rest == nil {
++		rest = new(evictedCountLx)
++		m.evictedLx[smallestKey] = rest
++	}
++	rest.upload += smallest.upload
++	rest.download += smallest.download
++	return smallest.rank()
++}
++
++// EvictedRoutesLx is the traffic of the connections no longer listed, by route and
++// site, in a stable order.
 +func (m *Manager) EvictedRoutesLx() []EvictedRouteLx {
 +	m.closedConnectionsAccess.Lock()
-+	routes := make([]EvictedRouteLx, 0, len(m.evictedLx))
-+	for _, route := range m.evictedLx {
-+		routes = append(routes, *route)
++	defer m.closedConnectionsAccess.Unlock()
++	return sortedRoutesLx(m.evictedLx)
++}
++
++// SessionRoutesLx is everything the manager has counted, by route and site: the
++// connections no longer listed, the closed ones still listed, the open ones.
++// Personal Tunnel's extension takes it from a core instance it is about to replace.
++func (m *Manager) SessionRoutesLx() []EvictedRouteLx {
++	// Held throughout, as in Total: a connection that closes meanwhile is counted once.
++	m.closedConnectionsAccess.Lock()
++	defer m.closedConnectionsAccess.Unlock()
++	counts := make(map[evictedKeyLx]*evictedCountLx, len(m.evictedLx)+m.closedConnections.Len())
++	for key, count := range m.evictedLx {
++		whole := *count
++		counts[key] = &whole
 +	}
-+	m.closedConnectionsAccess.Unlock()
++	add := func(metadata *TrackerMetadata) {
++		upload, download := metadata.Upload.Load(), metadata.Download.Load()
++		if upload == 0 && download == 0 {
++			return
++		}
++		key := evictedKeyOfLx(metadata)
++		count := counts[key]
++		if count == nil {
++			count = new(evictedCountLx)
++			counts[key] = count
++		}
++		count.upload += upload
++		count.download += download
++	}
++	for element := m.closedConnections.Front(); element != nil; element = element.Next() {
++		add(&element.Value)
++	}
++	m.connections.Range(func(_ uuid.UUID, tracker Tracker) bool {
++		add(tracker.Metadata())
++		return true
++	})
++	return sortedRoutesLx(counts)
++}
++
++func sortedRoutesLx(counts map[evictedKeyLx]*evictedCountLx) []EvictedRouteLx {
++	routes := make([]EvictedRouteLx, 0, len(counts))
++	for key, count := range counts {
++		routes = append(routes, EvictedRouteLx{
++			Inbound: key.inbound, Outbound: key.outbound, OutboundType: key.outboundType, Site: key.site,
++			Upload: count.upload, Download: count.download,
++		})
++	}
 +	sort.Slice(routes, func(i, j int) bool {
 +		a, b := routes[i], routes[j]
 +		if a.Inbound != b.Inbound {
@@ -127,13 +252,14 @@ index 0000000..29dc4b3
 +}
 diff --git a/common/trafficcontrol/manager_evicted_lx_test.go b/common/trafficcontrol/manager_evicted_lx_test.go
 new file mode 100644
-index 0000000..3f9ba63
+index 0000000..038300c
 --- /dev/null
 +++ b/common/trafficcontrol/manager_evicted_lx_test.go
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,229 @@
 +package trafficcontrol
 +
 +import (
++	"fmt"
 +	"sync/atomic"
 +	"testing"
 +
@@ -193,9 +319,9 @@ index 0000000..3f9ba63
 +	for i := 0; i < closedConnectionsLimit+4; i++ {
 +		tracker := newTestTrackerLx("a", 1, 1)
 +		if i%2 == 0 {
-+			tracker.metadata.Metadata.Domain = "example.com"
++			tracker.metadata.Metadata.Domain = "www.example.com"
 +		} else {
-+			tracker.metadata.Metadata.Domain = "example.org"
++			tracker.metadata.Metadata.Domain = "Example.org"
 +		}
 +		m.join(tracker)
 +		m.leave(tracker)
@@ -206,17 +332,157 @@ index 0000000..3f9ba63
 +	}
 +	m = NewManager()
 +	for i := 0; i < evictedSitesLimitLx+closedConnectionsLimit+10; i++ {
-+		tracker := newTestTrackerLx("a", 1, 0)
-+		tracker.metadata.Metadata.Domain = "site" + string(rune('a'+i%26)) + string(rune('a'+(i/26)%26)) + string(rune('a'+(i/676)%26)) + ".test"
-+		m.join(tracker)
-+		m.leave(tracker)
++		evictLx(m, "a", fmt.Sprintf("site%d.test", i), 1, 0)
 +	}
 +	var up int64
 +	for _, route := range m.EvictedRoutesLx() {
 +		up += route.Upload
 +	}
-+	if count := len(m.EvictedRoutesLx()); count > evictedSitesLimitLx+1 || up != evictedSitesLimitLx+10 {
++	if count := len(m.EvictedRoutesLx()); count > evictedSitesLimitLx+1 || up != evictedSitesLimitLx+closedConnectionsLimit+10 {
 +		t.Fatalf("past the limit: %d entries, %d up", count, up)
++	}
++}
++
++// evictLx puts a closed connection straight into the table, as `leave` and `Clear` do.
++func evictLx(m *Manager, outbound string, host string, up, down int64) {
++	tracker := newTestTrackerLx(outbound, up, down)
++	tracker.metadata.Metadata.Domain = host
++	m.closedConnectionsAccess.Lock()
++	m.noteEvictedLx(tracker.metadata)
++	m.closedConnectionsAccess.Unlock()
++}
++
++func siteTotalsLx(routes []EvictedRouteLx) (map[string]int64, int64) {
++	sites := make(map[string]int64)
++	var total int64
++	for _, route := range routes {
++		sites[route.Site] += route.Upload + route.Download
++		total += route.Upload + route.Download
++	}
++	return sites, total
++}
++
++// 4.0.5: a full table gives the place of its smallest site to a new one. What fills it
++// first in a session is not what the session goes on, and a site that comes in many
++// small connections counts as much as one that comes in a single big one.
++func TestEvictedSitesSmallestGivesWayLX(t *testing.T) {
++	m := NewManager()
++	var expected int64
++	note := func(host string, bytes int64) {
++		evictLx(m, "a", host, 0, bytes)
++		expected += bytes
++	}
++	for i := 0; i < evictedSitesLimitLx+50; i++ {
++		note(fmt.Sprintf("early%d.test", i), 1000+int64(i%7))
++	}
++	note("video.test", 200_000_000)
++	for i := 0; i < 4000; i++ {
++		note(fmt.Sprintf("passing%d.test", i), 900)
++		note("chat.test", 700)
++		if i%3 == 0 {
++			note(fmt.Sprintf("host%d.cdn.test", i), 5000)
++		}
++	}
++	routes := m.EvictedRoutesLx()
++	sites, total := siteTotalsLx(routes)
++	if total != expected {
++		t.Fatalf("lost traffic: %d of %d", total, expected)
++	}
++	if len(routes) > evictedSitesLimitLx+1 {
++		t.Fatalf("%d entries", len(routes))
++	}
++	if sites["video.test"] != 200_000_000 {
++		t.Fatalf("the biggest site has %d", sites["video.test"])
++	}
++	if sites["chat.test"] < 4000*700*9/10 || sites["cdn.test"] < 1334*5000*9/10 {
++		t.Fatalf("steady sites: chat %d, cdn %d", sites["chat.test"], sites["cdn.test"])
++	}
++	// Each route keeps its own bytes without a site.
++	evictLx(m, "b", "other.test", 3, 4)
++	for _, route := range m.EvictedRoutesLx() {
++		if route.Outbound == "b" && (route.Site != "other.test" || route.Upload != 3 || route.Download != 4) {
++			t.Fatalf("%+v", route)
++		}
++	}
++}
++
++// The same names as in Packages/TunnelCore/Tests/TunnelCoreTests/SiteCarryTests.swift.
++func TestFoldSiteLX(t *testing.T) {
++	for host, site := range map[string]string{
++		"rr5---sn-abc.googlevideo.com": "googlevideo.com",
++		"example.com":                  "example.com",
++		"WWW.Example.COM.":             "example.com",
++		"news.bbc.co.uk":               "bbc.co.uk",
++		"bbc.co.uk":                    "bbc.co.uk",
++		"co.uk":                        "co.uk",
++		"a.b.shop.spb.ru":              "shop.spb.ru",
++		"api.vk.com":                   "vk.com",
++		"1.2.3.4.sslip.io":             "sslip.io",
++		"localhost":                    "localhost",
++		"17.253.39.134":                "apple.com",
++		"17track.net":                  "17track.net",
++		"142.250.1.1":                  "142.250.1.1",
++		"2a00:1450:4010::71":           "2a00:1450:4010::71",
++		"":                             "",
++	} {
++		if got := foldSiteLx(host); got != site {
++			t.Errorf("%q: %q, expected %q", host, got, site)
++		}
++	}
++}
++
++// The tunnel's DNS and the app's own tests take one entry, whatever they asked; a
++// connection that moved nothing takes none.
++func TestEvictedWithoutSiteLX(t *testing.T) {
++	m := NewManager()
++	for i := 0; i < 5; i++ {
++		for _, kind := range []string{"dns", "probe"} {
++			tracker := newTestTrackerLx("x", 1, 2)
++			tracker.metadata.Metadata.Domain = fmt.Sprintf("host%d.test", i)
++			if kind == "dns" {
++				tracker.metadata.OutboundType = "dns"
++			} else {
++				tracker.metadata.Metadata.Inbound = probesInboundLx
++			}
++			m.closedConnectionsAccess.Lock()
++			m.noteEvictedLx(tracker.metadata)
++			m.closedConnectionsAccess.Unlock()
++		}
++		evictLx(m, "x", fmt.Sprintf("empty%d.test", i), 0, 0)
++	}
++	routes := m.EvictedRoutesLx()
++	if len(routes) != 2 || routes[0].Site != "" || routes[1].Site != "" || routes[0].Upload != 5 || routes[1].Download != 10 {
++		t.Fatalf("%+v", routes)
++	}
++}
++
++// What the extension takes from a core it replaces: everything counted, whatever list
++// a connection is on.
++func TestSessionRoutesLX(t *testing.T) {
++	m := NewManager()
++	for i := 0; i < closedConnectionsLimit+30; i++ {
++		tracker := newTestTrackerLx("a", 1, 10)
++		tracker.metadata.Metadata.Domain = fmt.Sprintf("host%d.site%d.test", i, i%3)
++		m.join(tracker)
++		m.leave(tracker)
++	}
++	for i := 0; i < 5; i++ {
++		tracker := newTestTrackerLx("b", 100, 1000)
++		tracker.metadata.Metadata.Domain = "open.site0.test"
++		m.join(tracker)
++	}
++	routes := m.SessionRoutesLx()
++	up, down := m.Total()
++	sites, total := siteTotalsLx(routes)
++	if total != up+down {
++		t.Fatalf("%d of %d", total, up+down)
++	}
++	if len(routes) != 4 || sites["site1.test"] != 11*77 || sites["site0.test"] != 11*77+5*1100 {
++		t.Fatalf("%+v", routes)
++	}
++	// Asking changes nothing.
++	if again, _ := m.Total(); again != up || len(m.EvictedRoutesLx()) != 3 {
++		t.Fatal("the counts changed")
 +	}
 +}
 diff --git a/daemon/connections_evicted_lx.go b/daemon/connections_evicted_lx.go
@@ -265,4 +531,89 @@ index 0000000..04d7325
 +		})
 +	}
 +	return events
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index 8bb9b29..e60560e 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -934,6 +934,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
+ 		})
+ 	}
+ 
++	events = append(events, evictedRouteEventsLx(manager)...) // lx: Personal Tunnel
+ 	return events
+ }
+ 
+diff --git a/daemon/traffic_routes_lx.go b/daemon/traffic_routes_lx.go
+new file mode 100644
+index 0000000..d5ecf06
+--- /dev/null
++++ b/daemon/traffic_routes_lx.go
+@@ -0,0 +1,20 @@
++package daemon
++
++import "github.com/sagernet/sing-box/common/trafficcontrol"
++
++// TrafficRoutes is everything the running service has counted, by route and site,
++// read in the same process: Personal Tunnel's extension takes it from an instance it
++// is about to replace, whose connections are forgotten with it. A function, not a
++// method, for the same reason as TrafficTotals.
++func TrafficRoutes(s *StartedService) []trafficcontrol.EvictedRouteLx {
++	if s == nil {
++		return nil
++	}
++	s.serviceAccess.RLock()
++	instance := s.instance
++	s.serviceAccess.RUnlock()
++	if instance == nil || instance.trafficManager == nil {
++		return nil
++	}
++	return instance.trafficManager.SessionRoutesLx()
++}
+diff --git a/experimental/libbox/command_server_routes_lx.go b/experimental/libbox/command_server_routes_lx.go
+new file mode 100644
+index 0000000..08ddfc7
+--- /dev/null
++++ b/experimental/libbox/command_server_routes_lx.go
+@@ -0,0 +1,25 @@
++package libbox
++
++import (
++	"encoding/json"
++
++	"github.com/sagernet/sing-box/daemon"
++)
++
++// TrafficRoutes is what the running service has carried so far, by route and site
++// (Personal Tunnel): a JSON array of {inbound, type, outbound, site, up, down}, the
++// empty ones left out. Empty text while no service runs or nothing went through.
++func (s *CommandServer) TrafficRoutes() string {
++	if s.StartedService == nil {
++		return ""
++	}
++	routes := daemon.TrafficRoutes(s.StartedService)
++	if len(routes) == 0 {
++		return ""
++	}
++	content, err := json.Marshal(routes)
++	if err != nil {
++		return ""
++	}
++	return string(content)
++}
+diff --git a/experimental/libbox/command_server_routes_lx_test.go b/experimental/libbox/command_server_routes_lx_test.go
+new file mode 100644
+index 0000000..8f8d02c
+--- /dev/null
++++ b/experimental/libbox/command_server_routes_lx_test.go
+@@ -0,0 +1,10 @@
++package libbox
++
++import "testing"
++
++// Personal Tunnel: without a service there are no routes, and no crash.
++func TestTrafficRoutesWithoutServiceLX(t *testing.T) {
++	if routes := (&CommandServer{}).TrafficRoutes(); routes != "" {
++		t.Fatalf("got %q", routes)
++	}
 +}

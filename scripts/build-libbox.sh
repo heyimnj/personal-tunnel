@@ -24,7 +24,9 @@ VERSION="${SING_BOX_TAG#v}"
 # tlssha1=1 возвращает подписи SHA-1 в рукопожатии TLS 1.2, которые Go 1.24+ отключил по умолчанию,
 # иначе старые серверы и панели, что ещё подписывают ими, не подключаются (ослабление TLS — осознанное,
 # убрать, когда такие серверы перестанут встречаться); multipathtcp=0 — без Multipath TCP.
-LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=$VERSION -X runtime.godebugDefault=multipathtcp=0,tlssha1=1 -checklinkname=0 -s -w -buildid="
+# memprofilerate=0 — своё (4.0.5): профиль кучи расширение не пишет (core/patches/0002), а его таблица
+# занимала 1,4 МиБ из 50.
+LDFLAGS="-X github.com/sagernet/sing-box/constant.Version=$VERSION -X runtime.godebugDefault=multipathtcp=0,tlssha1=1,memprofilerate=0 -checklinkname=0 -s -w -buildid="
 
 bind() { # <output name> <go version> <directory> <packages...>
   local name="$1" go="$2" dir="$3"

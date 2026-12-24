@@ -745,7 +745,7 @@ final class App {
             let group = AppGroup.defaults
             // 3.13.1 beta 3 (the owner): the traffic over time and the last session's total go too.
             let keys = [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil,
-                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry]
+                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry, SharedKey.siteCarry]
             for key in keys { group.removeObject(forKey: key) }
             // 3.3: a link the app copied may still be on the clipboard (two minutes at most).
             Clipboard.clearOwn()

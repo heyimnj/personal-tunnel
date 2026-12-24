@@ -12,12 +12,15 @@ fetch_xray
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'CertificateSHA256' ./common/tls/)
 # The DNS group's `ordered` mode (0006): HTTPS first, plain DNS while it fails.
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'Ordered' ./dns/transport/group/)
-# The service's traffic read in process (0008), for the extension's session history.
-(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'TrafficTotalWithoutServiceLX' ./experimental/libbox/)
-# Closed connections no longer listed come back by route in a new stream's snapshot (0009).
-(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'EvictedRoutesLX' ./common/trafficcontrol/)
+# The service's traffic read in process (0008), and by route and site (0009), for the
+# extension's session history and what it keeps of a core it replaces.
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'WithoutServiceLX' ./experimental/libbox/)
+# Closed connections no longer listed are kept by route and site (0009).
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" ./common/trafficcontrol/)
 # A query in a WebSocket/HTTP path reaches the server as the query (0007).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'PathQueryLX' ./transport/v2raywebsocket/)
+# The rule sets' lists in a file mapping instead of Go's heap answer as before (0012).
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" ./common/srs/)
 cd "$BRIDGE_DIR"
 go vet -tags "$CHECK_TAGS" ./...
 # Конфигурации проверки серверов из tunnelcore-fixtures, если они уже записаны.

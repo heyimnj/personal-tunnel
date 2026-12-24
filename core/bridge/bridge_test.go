@@ -113,7 +113,7 @@ func TestSetGCPercent(t *testing.T) {
 
 func TestRuntimeStats(t *testing.T) {
 	text := RuntimeStats()
-	for _, part := range []string{"gc=", "heap=", "sys=", "limit=", "gccpu=", "goroutines="} {
+	for _, part := range []string{"gc=", "gcsec=", "heap=", "next=", "stack=", "idle=", "sys=", "limit=", "goroutines="} {
 		if !strings.Contains(text, part) {
 			t.Fatalf("%q has no %q", text, part)
 		}

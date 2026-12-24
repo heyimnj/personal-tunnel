@@ -21,16 +21,17 @@ struct CoreConnections: Equatable {
     /// app never saw (closed and forgotten by the core while it was in the background)
     /// are the session's total less their sum.
     var routes: [String: Int64] = [:]
-    static let direct = "\u{1}direct"
+    static let direct = RouteKey.direct
     /// 3.5.20: the app's own server tests through the tunnel's way out (kill
     /// switch) and the tunnel's DNS — counted in the session's total, so shown too
     /// (they were «Без разбивки»: 2.6 of 3.8 MB after a ping of every server).
-    static let probes = "\u{1}probes"
-    static let dns = "\u{1}dns"
+    static let probes = RouteKey.probes
+    static let dns = RouteKey.dns
     /// The open connections themselves, filled only while a screen lists them.
     var open: [CoreConnection] = []
     /// 3.8 (PTLab 2.33): per site over the session («Куда уходит трафик»): its bytes
-    /// and the routes they took — the domain the core knows, else the address. 4.0.5:
+    /// and the routes they took — the site of the domain the core knows, else of the
+    /// address (`SiteName`). 4.0.5:
     /// under "" what the core no longer had a site for, only its route; together they
     /// are the routes less the tunnel's DNS and the app's tests.
     var domains: [String: SiteTraffic] = [:]
@@ -172,11 +173,6 @@ final class CoreClient {
     private var sitesCarried: [SiteRoute: Int64] = [:]
     private var sitesBase: [SiteRoute: Int64] = [:]
     private var siteOf: [String: String] = [:]
-    /// Where bytes went (a site, "" when the core had no name for it) and which way.
-    private struct SiteRoute: Hashable {
-        var site: String
-        var route: String
-    }
     /// 3.8.1 (the owner: a bare address among the sites): the name seen for an address
     /// (a connection that came with both), to put a nameless connection under it.
     private var nameOf: [String: String] = [:]
@@ -240,23 +236,38 @@ final class CoreClient {
         AppGroup.defaults.data(forKey: SharedKey.trafficCarry).flatMap(TrafficCarry.init(encoded:))
     }
 
-    /// On `parse` (3.6.21): a new core instance in the same session moves the
-    /// routes counted so far aside, its connections count from zero; a new
-    /// session forgets them.
+    /// On `parse` (3.6.21): a new core instance in the same session counts its
+    /// connections from zero; a new session forgets the routes counted so far.
+    /// 4.0.5: what the earlier instances carried is the extension's breakdown, taken from
+    /// each as it closed. It was this app's own count, which missed what went by while it
+    /// was in the background, and all of it in an app opened after a reload.
     private func followCarry() {
-        guard let carry = Self.storedCarry() else { return }
-        if carry.started != routesCarry.started {
-            if routesCarry.started != 0 { forgetRoutes() }
-        } else if carry.generation != routesCarry.generation {
-            for (route, value) in sessionRoutes { routesCarried[route, default: 0] += value }
+        guard let carry = Self.storedCarry(), (carry.started, carry.generation) != routesCarry else { return }
+        let sameSession = carry.started == routesCarry.started
+        if !sameSession, routesCarry.started != 0 { forgetRoutes() }
+        let stored = carry.generation > 0 ? Self.storedSites(of: carry) : nil
+        if sameSession {
+            if stored == nil {
+                for (route, value) in sessionRoutes { routesCarried[route, default: 0] += value }
+                sitesCarried = allSites
+            }
             sessionRoutes = [:]
             counted = [:]
             routeOf = [:]
-            sitesCarried = allSites
             sessionSites = [:]
             siteOf = [:]
         }
+        if let stored {
+            routesCarried = stored.routes
+            sitesCarried = stored.sites
+        }
         routesCarry = (carry.started, carry.generation)
+    }
+
+    /// The breakdown the extension stored with these totals.
+    private static func storedSites(of carry: TrafficCarry) -> SiteCarry? {
+        let stored = AppGroup.defaults.data(forKey: SharedKey.siteCarry).flatMap(SiteCarry.init(encoded:))
+        return stored.flatMap { $0.started == carry.started && $0.generation == carry.generation ? $0 : nil }
     }
 
     /// On `parse`: the session's routes, the earlier instances' with the running one's.
@@ -269,16 +280,17 @@ final class CoreClient {
         sitesCarried.isEmpty ? sessionSites : sessionSites.merging(sitesCarried, uniquingKeysWith: +)
     }
 
-    /// The site a connection counts under: the domain the core sniffed or resolved,
-    /// else the address without its port.
+    /// The site a connection counts under: of the domain the core sniffed or resolved,
+    /// else of the address without its port. 4.0.5: folded here (`SiteName`), as the core
+    /// folds those it no longer lists — the names of both have to be the same.
     private func site(of item: LibboxConnection) -> String {
         let address = Self.address(of: item)
         if !item.domain.isEmpty {
-            let name = item.domain.lowercased()
-            if !address.isEmpty, address != name, nameOf.count < 4000 { nameOf[address] = name }
+            let name = SiteName.fold(item.domain)
+            if !address.isEmpty, address != item.domain, nameOf.count < 4000 { nameOf[address] = name }
             return name
         }
-        return nameOf[address] ?? address
+        return nameOf[address] ?? SiteName.fold(address)
     }
 
     /// The destination without its port.
@@ -593,9 +605,7 @@ final class CoreClient {
     /// The route a connection's bytes count under: the tunnel's DNS and (3.2.10) the
     /// app's own server tests through the kill switch's way out under their own names.
     private static func route(of item: LibboxConnection) -> String {
-        if item.outboundType == "dns" { return CoreConnections.dns }
-        if item.inbound == ProbeExit.inboundTag { return CoreConnections.probes }
-        return item.outboundType == "direct" ? CoreConnections.direct : item.outbound
+        RouteKey.of(inbound: item.inbound, outboundType: item.outboundType, outbound: item.outbound)
     }
 
     /// On `parse`: a connection that comes whole (new, closed, or again in a new
@@ -630,7 +640,7 @@ final class CoreClient {
                 let total = item.uplinkTotal + item.downlinkTotal
                 let delta = total - counted[id, default: 0]
                 // 3.8: sites — the device's own connections, not the tunnel's DNS or the app's tests.
-                let site = route == CoreConnections.dns || route == CoreConnections.probes ? nil : self.site(of: item)
+                let site = RouteKey.hasSites(route) ? self.site(of: item) : nil
                 if delta > 0 {
                     counted[id] = total
                     count(delta, by: route, to: site)

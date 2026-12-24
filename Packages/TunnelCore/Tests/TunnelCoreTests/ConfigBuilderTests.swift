@@ -413,6 +413,9 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(full.at("dns", "servers")?[0]?["type"], "group")
         XCTAssertEqual(full.at("dns", "servers")?[0]?["tag"], "dns-remote")
         XCTAssertEqual(full.at("dns", "servers")?[0]?["servers"], ["dns-remote-tcp", "dns-remote-https"])
+        // 4.0.5: the way that failed is passed over for half an hour.
+        XCTAssertEqual(full.at("dns", "servers")?[0]?["mode"], "ordered")
+        XCTAssertEqual(full.at("dns", "servers")?[0]?["error_ttl"], "30m")
         XCTAssertEqual(full.at("dns", "servers")?[0]?["mode"], "ordered")
         XCTAssertEqual(full.at("dns", "servers")?[1]?["type"], "https")
         XCTAssertEqual(full.at("dns", "servers")?[1]?["detour"], "proxy")

@@ -1,0 +1,549 @@
+diff --git a/common/srs/mapped_lx.go b/common/srs/mapped_lx.go
+new file mode 100644
+index 0000000..2213066
+--- /dev/null
++++ b/common/srs/mapped_lx.go
+@@ -0,0 +1,267 @@
++package srs
++
++// lx (Personal Tunnel): the lists of binary rule-sets outside Go's heap.
++//
++// A rule-set's big arrays (the trie of domains, the sorted address ranges) never
++// change once read. In the iOS extension they were 5.6 MiB of a live heap of about
++// 14, so with the collector's growth factor about 9 MiB of the 50 the process may
++// have, at all times; address ranges (48 bytes each, with a pointer in each address)
++// were also walked at every collection. Here they are written to a temporary file
++// that is deleted at once and mapped read-only: file pages do not count towards the
++// process's footprint and the collector does not see them. The types the rest of the
++// core works with stay as they are: only where their slices point changes.
++//
++// The result is kept for the process: a reload of the core with the same files (a
++// change of server) neither reads nor holds them a second time.
++
++import (
++	"context"
++	"os"
++	"reflect"
++	"runtime"
++	"sync"
++	"time"
++	"unsafe"
++
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing/common/domain"
++	"github.com/sagernet/sing/service/filemanager"
++
++	"go4.org/netipx"
++)
++
++// Smaller lists stay in the heap: a mapping takes whole pages (16 KiB on iOS).
++const mappedMinimumLx = 48 * 1024
++
++// A mapping outlives its last owner by this much, for a lookup still inside it.
++var mappedLingerLx = time.Minute
++
++type mappedFileLx struct {
++	size    int64
++	modTime time.Time
++	ruleSet option.PlainRuleSetCompat
++}
++
++var (
++	mappedAccessLx sync.Mutex
++	mappedFilesLx  = make(map[string]mappedFileLx)
++)
++
++// ReadFileLx reads a binary rule-set file. When its lists could be moved out of the
++// heap, the same file is read once per process.
++func ReadFileLx(ctx context.Context, path string) (option.PlainRuleSetCompat, error) {
++	file, err := filemanager.Open(ctx, path)
++	if err != nil {
++		return option.PlainRuleSetCompat{}, err
++	}
++	defer file.Close()
++	info, err := file.Stat()
++	if err != nil {
++		return option.PlainRuleSetCompat{}, err
++	}
++	mappedAccessLx.Lock()
++	defer mappedAccessLx.Unlock()
++	if known, loaded := mappedFilesLx[path]; loaded && known.size == info.Size() && known.modTime.Equal(info.ModTime()) {
++		return known.ruleSet, nil
++	}
++	delete(mappedFilesLx, path)
++	ruleSet, err := Read(file, false)
++	if err != nil {
++		return ruleSet, err
++	}
++	moved, complete := moveRulesLx(ruleSet.Options.Rules, func() (*os.File, error) {
++		return filemanager.CreateTemp(ctx, "rule-set-*")
++	})
++	if moved && complete {
++		mappedFilesLx[path] = mappedFileLx{info.Size(), info.ModTime(), ruleSet}
++	}
++	return ruleSet, nil
++}
++
++// moveRulesLx moves the big lists of the rules; complete is false when one of them
++// had to stay in the heap (no room for the file, no mapping).
++func moveRulesLx(rules []option.HeadlessRule, createTemp func() (*os.File, error)) (moved bool, complete bool) {
++	complete = true
++	note := func(size int, err error) {
++		if err != nil {
++			complete = false
++		} else if size > 0 {
++			moved = true
++		}
++	}
++	for index := range rules {
++		rule := &rules[index]
++		if rule.Type == C.RuleTypeLogical {
++			subMoved, subComplete := moveRulesLx(rule.LogicalOptions.Rules, createTemp)
++			moved = moved || subMoved
++			complete = complete && subComplete
++			continue
++		}
++		note(moveMatcherLx(rule.DefaultOptions.DomainMatcher, createTemp))
++		note(moveIPSetLx(rule.DefaultOptions.SourceIPSet, createTemp))
++		note(moveIPSetLx(rule.DefaultOptions.IPSet, createTemp))
++	}
++	return
++}
++
++// The fields of domain.Matcher and of the set inside it.
++type (
++	matcherLayoutLx struct {
++		set *succinctSetLayoutLx
++	}
++	succinctSetLayoutLx struct {
++		leaves, labelBitmap []uint64
++		labels              []byte
++		ranks, selects      []int32
++	}
++)
++
++// Another version of the sing module may arrange them differently: then the lists
++// simply stay in the heap (and the test says so).
++var matcherLayoutKnownLx = sync.OnceValue(func() bool {
++	actual := reflect.TypeFor[domain.Matcher]()
++	if actual.NumField() != 1 || actual.Field(0).Name != "set" || actual.Field(0).Type.Kind() != reflect.Pointer {
++		return false
++	}
++	return sameFieldsLx(actual.Field(0).Type.Elem(), reflect.TypeFor[succinctSetLayoutLx]())
++})
++
++var ipSetLayoutKnownLx = sync.OnceValue(func() bool {
++	actual := reflect.TypeFor[netipx.IPSet]()
++	if actual.NumField() != 1 || actual.Field(0).Name != "rr" || actual.Field(0).Type.Kind() != reflect.Slice {
++		return false
++	}
++	return sameFieldsLx(actual.Field(0).Type.Elem(), reflect.TypeFor[myIPRange]())
++})
++
++func sameFieldsLx(actual reflect.Type, expected reflect.Type) bool {
++	if actual.Kind() != reflect.Struct || actual.NumField() != expected.NumField() || actual.Size() != expected.Size() {
++		return false
++	}
++	for index := range actual.NumField() {
++		have, want := actual.Field(index), expected.Field(index)
++		if have.Name != want.Name || have.Type != want.Type || have.Offset != want.Offset {
++			return false
++		}
++	}
++	return true
++}
++
++func moveMatcherLx(matcher *domain.Matcher, createTemp func() (*os.File, error)) (int, error) {
++	if matcher == nil || !matcherLayoutKnownLx() {
++		return 0, nil
++	}
++	set := (*matcherLayoutLx)(unsafe.Pointer(matcher)).set
++	if set == nil {
++		return 0, nil
++	}
++	mapping, err := newMappingLx(createTemp, bytesOfLx(set.leaves), bytesOfLx(set.labelBitmap), set.labels, bytesOfLx(set.ranks), bytesOfLx(set.selects))
++	if mapping == nil {
++		return 0, err
++	}
++	set.leaves = sliceOfLx[uint64](mapping.parts[0])
++	set.labelBitmap = sliceOfLx[uint64](mapping.parts[1])
++	set.labels = mapping.parts[2]
++	set.ranks = sliceOfLx[int32](mapping.parts[3])
++	set.selects = sliceOfLx[int32](mapping.parts[4])
++	runtime.AddCleanup(set, releaseMappingLx, mapping.data)
++	return len(mapping.data), nil
++}
++
++// The ranges are copied as they are, with the pointer each netip.Addr has: for
++// addresses without a zone (a rule-set has no others) it is one of two values the
++// netip package itself holds for good, so nothing here keeps an object alive.
++func moveIPSetLx(set *netipx.IPSet, createTemp func() (*os.File, error)) (int, error) {
++	if set == nil || !ipSetLayoutKnownLx() {
++		return 0, nil
++	}
++	ranges := (*myIPSet)(unsafe.Pointer(set))
++	for _, item := range ranges.rr {
++		if item.from.Zone() != "" || item.to.Zone() != "" {
++			return 0, nil
++		}
++	}
++	mapping, err := newMappingLx(createTemp, bytesOfLx(ranges.rr))
++	if mapping == nil {
++		return 0, err
++	}
++	ranges.rr = sliceOfLx[myIPRange](mapping.parts[0])
++	runtime.AddCleanup(ranges, releaseMappingLx, mapping.data)
++	return len(mapping.data), nil
++}
++
++type mappingLx struct {
++	data  []byte
++	parts [][]byte
++}
++
++// newMappingLx writes the parts to a file of their own and maps it; nil without an
++// error when they are too small to be worth it.
++func newMappingLx(createTemp func() (*os.File, error), parts ...[]byte) (*mappingLx, error) {
++	const alignment = 8
++	var size int
++	for _, part := range parts {
++		size += (len(part) + alignment - 1) / alignment * alignment
++	}
++	if size < mappedMinimumLx {
++		return nil, nil
++	}
++	file, err := createTemp()
++	if err != nil {
++		return nil, err
++	}
++	defer file.Close()
++	// Its blocks live until the mapping goes, and nothing is left behind by a crash.
++	err = os.Remove(file.Name())
++	if err != nil {
++		return nil, err
++	}
++	// Written, not stored through the mapping: a full disk is an error here, not a
++	// fault in a lookup later.
++	var padding [alignment]byte
++	for _, part := range parts {
++		_, err = file.Write(part)
++		if err != nil {
++			return nil, err
++		}
++		if rest := len(part) % alignment; rest != 0 {
++			_, err = file.Write(padding[rest:])
++			if err != nil {
++				return nil, err
++			}
++		}
++	}
++	data, err := mapFileLx(file, size)
++	if err != nil {
++		return nil, err
++	}
++	mapping := &mappingLx{data: data}
++	var offset int
++	for _, part := range parts {
++		mapping.parts = append(mapping.parts, data[offset:offset+len(part):offset+len(part)])
++		offset += (len(part) + alignment - 1) / alignment * alignment
++	}
++	return mapping, nil
++}
++
++func releaseMappingLx(data []byte) {
++	time.AfterFunc(mappedLingerLx, func() {
++		_ = unmapFileLx(data)
++	})
++}
++
++func bytesOfLx[T any](items []T) []byte {
++	if len(items) == 0 {
++		return nil
++	}
++	return unsafe.Slice((*byte)(unsafe.Pointer(&items[0])), len(items)*int(unsafe.Sizeof(items[0])))
++}
++
++func sliceOfLx[T any](data []byte) []T {
++	var item T
++	if len(data) == 0 {
++		return nil
++	}
++	return unsafe.Slice((*T)(unsafe.Pointer(&data[0])), len(data)/int(unsafe.Sizeof(item)))
++}
+diff --git a/common/srs/mapped_lx_test.go b/common/srs/mapped_lx_test.go
+new file mode 100644
+index 0000000..c5c16f3
+--- /dev/null
++++ b/common/srs/mapped_lx_test.go
+@@ -0,0 +1,209 @@
++//go:build unix
++
++package srs
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"math/rand"
++	"net/netip"
++	"os"
++	"path/filepath"
++	"runtime"
++	"testing"
++	"time"
++	"unsafe"
++
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing-box/option"
++	"github.com/sagernet/sing/service/filemanager"
++
++	"github.com/stretchr/testify/require"
++)
++
++// Set before any mapping exists: the runtime's cleanups read it.
++func init() {
++	mappedLingerLx = 10 * time.Millisecond
++}
++
++// The iOS extension's lists are of this kind: tens of thousands of suffixes, some
++// whole names, thousands of address ranges of both families.
++func largeRuleSetLx(t testing.TB, seed int64) ([]byte, []string, []string, []netip.Prefix) {
++	random := rand.New(rand.NewSource(seed))
++	var domains, suffixes []string
++	for index := range 20000 {
++		name := fmt.Sprintf("%x.host%d.example%d.%s", random.Uint32(), index%97, random.Intn(5000), []string{"com", "ru", "net", "xn--p1ai"}[index%4])
++		if index%5 == 0 {
++			domains = append(domains, name)
++		} else {
++			suffixes = append(suffixes, name)
++		}
++	}
++	var prefixes []netip.Prefix
++	var cidr []string
++	for index := range 6000 {
++		var prefix netip.Prefix
++		if index%6 == 0 {
++			address := [16]byte{0x20, 0x01, byte(random.Intn(256)), byte(random.Intn(256)), byte(random.Intn(256)), byte(random.Intn(256))}
++			prefix = netip.PrefixFrom(netip.AddrFrom16(address), 48).Masked()
++		} else {
++			address := [4]byte{byte(random.Intn(220) + 1), byte(random.Intn(256)), byte(random.Intn(256)), 0}
++			prefix = netip.PrefixFrom(netip.AddrFrom4(address), 24).Masked()
++		}
++		prefixes = append(prefixes, prefix)
++		cidr = append(cidr, prefix.String())
++	}
++	var buffer bytes.Buffer
++	require.NoError(t, Write(&buffer, option.PlainRuleSet{Rules: []option.HeadlessRule{
++		{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultHeadlessRule{Domain: domains, DomainSuffix: suffixes}},
++		{Type: C.RuleTypeLogical, LogicalOptions: option.LogicalHeadlessRule{Mode: C.LogicalTypeAnd, Rules: []option.HeadlessRule{
++			{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultHeadlessRule{IPCIDR: cidr}},
++			{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultHeadlessRule{Network: []string{"tcp"}}},
++		}}},
++	}}, C.RuleSetVersionCurrent))
++	return buffer.Bytes(), domains, suffixes, prefixes
++}
++
++func contextLx(tempPath string) context.Context {
++	return filemanager.WithDefault(context.Background(), "", tempPath, os.Getuid(), os.Getgid())
++}
++
++func requireSameAnswersLx(t testing.TB, expected option.PlainRuleSetCompat, actual option.PlainRuleSetCompat, domains []string, suffixes []string, prefixes []netip.Prefix) {
++	oldMatcher, newMatcher := expected.Options.Rules[0].DefaultOptions.DomainMatcher, actual.Options.Rules[0].DefaultOptions.DomainMatcher
++	random := rand.New(rand.NewSource(7))
++	hits := 0
++	for index := range 8000 {
++		names := []string{
++			domains[random.Intn(len(domains))],
++			"www." + domains[random.Intn(len(domains))],
++			suffixes[random.Intn(len(suffixes))],
++			"a.b." + suffixes[random.Intn(len(suffixes))],
++			fmt.Sprintf("other%d.example%d.com", index, random.Intn(9000)),
++		}
++		for _, name := range names {
++			answer := oldMatcher.Match(name)
++			if answer {
++				hits++
++			}
++			require.Equal(t, answer, newMatcher.Match(name), name)
++		}
++	}
++	require.Greater(t, hits, 8000*2)
++	oldSet, newSet := expected.Options.Rules[1].LogicalOptions.Rules[0].DefaultOptions.IPSet, actual.Options.Rules[1].LogicalOptions.Rules[0].DefaultOptions.IPSet
++	require.Equal(t, oldSet.Ranges(), newSet.Ranges())
++	for _, prefix := range prefixes {
++		require.True(t, newSet.Contains(prefix.Addr()), prefix)
++	}
++	for range 20000 {
++		address := netip.AddrFrom4([4]byte{byte(random.Intn(256)), byte(random.Intn(256)), byte(random.Intn(256)), byte(random.Intn(256))})
++		require.Equal(t, oldSet.Contains(address), newSet.Contains(address), address)
++	}
++}
++
++// Another arrangement of the fields in a new sing or netipx leaves the lists in the
++// heap without a word: this is where it is noticed.
++func TestMappedLayoutsKnown(t *testing.T) {
++	require.True(t, matcherLayoutKnownLx())
++	require.True(t, ipSetLayoutKnownLx())
++}
++
++func TestReadFileMapsLists(t *testing.T) {
++	content, domains, suffixes, prefixes := largeRuleSetLx(t, 1)
++	directory := t.TempDir()
++	path := filepath.Join(directory, "large.srs")
++	require.NoError(t, os.WriteFile(path, content, 0o644))
++	temp := filepath.Join(directory, "temp")
++	require.NoError(t, os.Mkdir(temp, 0o755))
++	ctx := contextLx(temp)
++
++	expected, err := Read(bytes.NewReader(content), false)
++	require.NoError(t, err)
++	actual, err := ReadFileLx(ctx, path)
++	require.NoError(t, err)
++	requireSameAnswersLx(t, expected, actual, domains, suffixes, prefixes)
++
++	// Nothing is left in the temporary directory, and the lists are not in the heap.
++	entries, err := os.ReadDir(temp)
++	require.NoError(t, err)
++	require.Empty(t, entries)
++	require.Contains(t, mappedFilesLx, path)
++
++	// The same file again: the same lists, not read a second time.
++	again, err := ReadFileLx(ctx, path)
++	require.NoError(t, err)
++	require.Same(t, actual.Options.Rules[0].DefaultOptions.DomainMatcher, again.Options.Rules[0].DefaultOptions.DomainMatcher)
++
++	// A file that changed is read again.
++	other, otherDomains, otherSuffixes, otherPrefixes := largeRuleSetLx(t, 2)
++	require.NoError(t, os.WriteFile(path, other, 0o644))
++	require.NoError(t, os.Chtimes(path, time.Now(), time.Now().Add(time.Hour)))
++	changed, err := ReadFileLx(ctx, path)
++	require.NoError(t, err)
++	require.NotSame(t, actual.Options.Rules[0].DefaultOptions.DomainMatcher, changed.Options.Rules[0].DefaultOptions.DomainMatcher)
++	expected, err = Read(bytes.NewReader(other), false)
++	require.NoError(t, err)
++	requireSameAnswersLx(t, expected, changed, otherDomains, otherSuffixes, otherPrefixes)
++}
++
++// No room for the file: the lists stay where they were read, nothing is remembered.
++func TestReadFileWithoutTemp(t *testing.T) {
++	content, domains, suffixes, prefixes := largeRuleSetLx(t, 3)
++	directory := t.TempDir()
++	path := filepath.Join(directory, "large.srs")
++	require.NoError(t, os.WriteFile(path, content, 0o644))
++	expected, err := Read(bytes.NewReader(content), false)
++	require.NoError(t, err)
++	actual, err := ReadFileLx(contextLx(filepath.Join(directory, "missing")), path)
++	require.NoError(t, err)
++	requireSameAnswersLx(t, expected, actual, domains, suffixes, prefixes)
++	require.NotContains(t, mappedFilesLx, path)
++
++	_, err = ReadFileLx(contextLx(directory), filepath.Join(directory, "absent.srs"))
++	require.Error(t, err)
++	require.NoError(t, os.WriteFile(path, content[:len(content)/2], 0o644))
++	_, err = ReadFileLx(contextLx(directory), path)
++	require.Error(t, err)
++}
++
++// Small lists are not worth a mapping, and a reload does not need to remember them.
++func TestReadFileKeepsSmallLists(t *testing.T) {
++	var buffer bytes.Buffer
++	require.NoError(t, Write(&buffer, option.PlainRuleSet{Rules: []option.HeadlessRule{
++		{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultHeadlessRule{DomainSuffix: []string{"example.com"}, IPCIDR: []string{"10.0.0.0/8"}}},
++	}}, C.RuleSetVersionCurrent))
++	directory := t.TempDir()
++	path := filepath.Join(directory, "small.srs")
++	require.NoError(t, os.WriteFile(path, buffer.Bytes(), 0o644))
++	ruleSet, err := ReadFileLx(contextLx(directory), path)
++	require.NoError(t, err)
++	require.True(t, ruleSet.Options.Rules[0].DefaultOptions.DomainMatcher.Match("www.example.com"))
++	require.False(t, ruleSet.Options.Rules[0].DefaultOptions.DomainMatcher.Match("example.org"))
++	require.True(t, ruleSet.Options.Rules[0].DefaultOptions.IPSet.Contains(netip.MustParseAddr("10.1.2.3")))
++	require.NotContains(t, mappedFilesLx, path)
++}
++
++// The mapping goes when nobody holds the lists, and not before.
++func TestMappingReleased(t *testing.T) {
++	content, domains, suffixes, prefixes := largeRuleSetLx(t, 4)
++	directory := t.TempDir()
++	createTemp := func() (*os.File, error) { return os.CreateTemp(directory, "rule-set-*") }
++	expected, err := Read(bytes.NewReader(content), false)
++	require.NoError(t, err)
++	for range 4 {
++		ruleSet, err := Read(bytes.NewReader(content), false)
++		require.NoError(t, err)
++		moved, complete := moveRulesLx(ruleSet.Options.Rules, createTemp)
++		require.True(t, moved)
++		require.True(t, complete)
++		runtime.GC()
++		time.Sleep(30 * time.Millisecond)
++		requireSameAnswersLx(t, expected, ruleSet, domains, suffixes, prefixes)
++		matcher := (*matcherLayoutLx)(unsafe.Pointer(ruleSet.Options.Rules[0].DefaultOptions.DomainMatcher))
++		require.Equal(t, cap(matcher.set.leaves), len(matcher.set.leaves))
++	}
++	for range 5 {
++		runtime.GC()
++		time.Sleep(30 * time.Millisecond)
++	}
++}
+diff --git a/common/srs/mapped_other_lx.go b/common/srs/mapped_other_lx.go
+new file mode 100644
+index 0000000..70b7ea7
+--- /dev/null
++++ b/common/srs/mapped_other_lx.go
+@@ -0,0 +1,13 @@
++//go:build !unix
++
++package srs
++
++import "os"
++
++func mapFileLx(*os.File, int) ([]byte, error) {
++	return nil, os.ErrInvalid
++}
++
++func unmapFileLx([]byte) error {
++	return os.ErrInvalid
++}
+diff --git a/common/srs/mapped_unix_lx.go b/common/srs/mapped_unix_lx.go
+new file mode 100644
+index 0000000..b7f1dc1
+--- /dev/null
++++ b/common/srs/mapped_unix_lx.go
+@@ -0,0 +1,17 @@
++//go:build unix
++
++package srs
++
++import (
++	"os"
++
++	"golang.org/x/sys/unix"
++)
++
++func mapFileLx(file *os.File, size int) ([]byte, error) {
++	return unix.Mmap(int(file.Fd()), 0, size, unix.PROT_READ, unix.MAP_SHARED)
++}
++
++func unmapFileLx(data []byte) error {
++	return unix.Munmap(data)
++}
+diff --git a/route/rule/rule_set_local.go b/route/rule/rule_set_local.go
+index 9d5d21e..07adb93 100644
+--- a/route/rule/rule_set_local.go
++++ b/route/rule/rule_set_local.go
+@@ -109,12 +109,8 @@ func (s *LocalRuleSet) reloadFile(path string) error {
+ 		}
+ 
+ 	case C.RuleSetFormatBinary:
+-		setFile, err := filemanager.Open(s.ctx, path)
+-		if err != nil {
+-			return err
+-		}
+-		defer setFile.Close()
+-		ruleSet, err = srs.Read(setFile, false)
++		var err error
++		ruleSet, err = srs.ReadFileLx(s.ctx, path) // lx: the lists outside the heap, read once per process
+ 		if err != nil {
+ 			return err
+ 		}

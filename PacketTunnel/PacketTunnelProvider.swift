@@ -58,7 +58,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// 3.12.1: where the last `[cpu]` line left off — time, processor seconds, traffic.
     private var usageMark: (date: Date, cpu: Double, down: Int64, up: Int64)?
     /// 3.13.1 (battery): the last ten minutes of samples (every two minutes), for `idleBurn`.
-    private var recentUsage: [(date: Date, cpu: Double, bytes: Int64)] = []
+    private var recentUsage: [(date: Date, cpu: Double, collecting: Double, bytes: Int64)] = []
     private var burnRestartedAt: Date?
 
     // MARK: Lifecycle
@@ -79,6 +79,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // 3.6.21: a new session counts from zero.
             self.carry = TrafficCarry(started: Int64(Date().timeIntervalSince1970))
             defaults.set(self.carry.encoded, forKey: SharedKey.trafficCarry)
+            defaults.removeObject(forKey: SharedKey.siteCarry)
             do {
                 try self.start(options: options)
                 defaults.removeObject(forKey: SharedKey.lastTunnelError)
@@ -104,6 +105,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             // update (stop reason 9) ends the process while the core is closing, and
             // the app then reported a tunnel the system had ended without a stop.
             AppGroup.defaults.removeObject(forKey: SharedKey.tunnelStartedAt)
+            // 4.0.5: the session's sites are nobody's after it.
+            AppGroup.defaults.removeObject(forKey: SharedKey.siteCarry)
             self.stopping = true
             self.saveSessionSummary()
             self.log("остановка, причина \(reason.rawValue)")
@@ -272,8 +275,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         #if TUNNEL_XRAY
         // 3.0.6: with a limit of its own the core leaves Go's heap growth at 100%;
         // a night of backups through the tunnel could double the heap before a
-        // collection. 50% is what the core itself uses in an extension.
-        _ = PtbridgeSetGCPercent(50)
+        // collection. 4.0.5: 75 %, not the 50 the core itself uses in an extension: with
+        // the rule sets out of the heap (core/patches/0012) what is left is so small that
+        // at 50 % Go collected twice as often; at 75 as often as before, and the
+        // runtime's peak is still 9 MiB lower (measured on a stand, not on the phone).
+        _ = PtbridgeSetGCPercent(75)
         #endif
         PacketTunnelProvider.coreIsSetUp = true
     }
@@ -545,7 +551,12 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             usageMark = (now, cpu, down, up)
             return
         }
-        recentUsage.append((now, cpu, down + up))
+        #if TUNNEL_XRAY
+        let collecting = PtbridgeGCSeconds()
+        #else
+        let collecting = 0.0
+        #endif
+        recentUsage.append((now, cpu, collecting, down + up))
         recentUsage.removeAll { now.timeIntervalSince($0.date) > 11 * 60 }
         idleBurn(now: now)
         let minutes = now.timeIntervalSince(mark.date) / 60
@@ -558,33 +569,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     /// 3.13.1 (the owner's log: about 1100 s of processor an hour all night with almost
-    /// no traffic, the memory at its ceiling — Go collecting without a pause): when
-    /// the last ten minutes took more than a fifth of the processor (120 s) while
-    /// under 2 MB went through, the core is started again in place (the VPN stays up,
-    /// nothing is going through anyway), at most once an hour; the log says so.
+    /// no traffic, the memory at its ceiling — Go collecting without a pause), 4.0.2 (the
+    /// same with traffic going through): when the last ten minutes went on nothing, the
+    /// core is started again in place, at most once in half an hour (an hour when nothing
+    /// was going through anyway); the log says so. 4.0.5: what counts as nothing is
+    /// `CoreLoad`, and a big transfer is not it (a restart cut the owner's iCloud backup).
     private func idleBurn(now: Date) {
         guard let first = recentUsage.first, let last = recentUsage.last else { return }
-        let span = last.date.timeIntervalSince(first.date)
-        guard span >= 8 * 60 else { return }
-        let cpu = last.cpu - first.cpu
-        let bytes = last.bytes - first.bytes
-        // 4.0.2 (the owner's log): Go collecting without end burned 2 processors with traffic
-        // going through too (1 GB in the day), and the check above needed almost none. A busy
-        // hour of ordinary use takes under a minute of processor: more than half of it for ten
-        // minutes is never traffic.
-        let idle = cpu > 120 * span / 600 && bytes < 2_000_000
-        let runaway = cpu > 300 * span / 600
-        guard idle || runaway else { return }
-        if let restarted = burnRestartedAt, now.timeIntervalSince(restarted) < (runaway ? 1800 : 3600) { return }
+        let load = CoreLoad(span: last.date.timeIntervalSince(first.date), cpu: last.cpu - first.cpu,
+                            collecting: last.collecting - first.collecting, bytes: last.bytes - first.bytes)
+        guard let fault = load.fault else { return }
+        if let restarted = burnRestartedAt, now.timeIntervalSince(restarted) < (fault == .idle ? 3600 : 1800) { return }
         burnRestartedAt = now
-        var line = idle
-            ? CoreText.f("[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново",
-                         String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
-            : CoreText.f("[cpu] %@ с процессора за %@ мин: ядро запускается заново",
-                         String(format: "%.0f", cpu), String(format: "%.0f", span / 60))
         #if TUNNEL_XRAY
-        line += " (" + PtbridgeRuntimeStats() + ")"
+        let details = PtbridgeRuntimeStats()
+        #else
+        let details = "—"
         #endif
+        let line = load.line(fault, details: details)
         event(line)
         log(line, level: .warn)
         do {
@@ -668,8 +670,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func carryTraffic() {
         guard let total = commandServer?.trafficTotal(), total.uplink > 0 || total.downlink > 0 else { return }
         noteTraffic()
+        let defaults = AppGroup.defaults
         carry = carry.adding(up: total.uplink, down: total.downlink)
-        AppGroup.defaults.set(carry.encoded, forKey: SharedKey.trafficCarry)
+        // 4.0.5: by route and site as well, read from the core that is about to go — the
+        // app knew only what it had seen itself, and a reload in the background left the
+        // rest to «Без разбивки». Before the totals: the app takes both when it sees the
+        // new generation.
+        let sites = defaults.data(forKey: SharedKey.siteCarry).flatMap(SiteCarry.init(encoded:)) ?? SiteCarry(started: carry.started)
+        defaults.set(sites.adding(core: commandServer?.trafficRoutes() ?? "", carry: carry).encoded, forKey: SharedKey.siteCarry)
+        defaults.set(carry.encoded, forKey: SharedKey.trafficCarry)
     }
 
     /// Close to the limit: the core returns what it can to the system at once,

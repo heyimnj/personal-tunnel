@@ -2727,26 +2727,12 @@ final class SitesTrafficViewController: UITableViewController {
         }
     }
 
-    /// «rr5---sn….googlevideo.com» → googlevideo.com, «news.bbc.co.uk» → bbc.co.uk;
-    /// an address stays whole.
-    static func site(_ host: String) -> String {
-        // 3.8.1 (the owner: a bare 17.253.39.134): all of 17.0.0.0/8 is Apple's (push and iCloud often go by address).
-        if host.hasPrefix("17."), host.allSatisfy({ $0.isNumber || $0 == "." }) { return "apple.com" }
-        if host.contains(":") || host.allSatisfy({ $0.isNumber || $0 == "." }) { return host }
-        let labels = host.split(separator: ".")
-        guard labels.count > 2 else { return host }
-        let second = labels[labels.count - 2]
-        let keep = second.count <= 3 && ["co", "com", "net", "org", "gov", "edu", "ac", "msk", "spb"].contains(String(second)) ? 3 : 2
-        return labels.suffix(keep).joined(separator: ".")
-    }
-
     /// Per site, the busiest first.
     private func show(_ connections: CoreConnections) {
         lastConnections = connections
         header.filters.show(tags: [Self.viaVPN, Self.viaDirect], selected: filter.map { [$0] } ?? [])
         var bySite: [String: SiteTraffic] = [:]
-        for (host, traffic) in connections.domains {
-            let site = Self.site(host)
+        for (site, traffic) in connections.domains {
             // 4.0.5: a site's bytes go to the filter of the way they went, each its own.
             for (route, bytes) in traffic.routes {
                 let direct = route == CoreConnections.direct

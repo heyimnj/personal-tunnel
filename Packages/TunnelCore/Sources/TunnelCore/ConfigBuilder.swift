@@ -209,6 +209,8 @@ public enum ConfigBuilder {
 
     /// 3.2.9: how long the tunnel keeps an idle UDP mapping.
     public static let udpTimeout = "1m"
+    /// How long the tunnel's DNS passes over a way that gave no answer (4.0.5).
+    static let remoteDNSRest = "30m"
 
     /// `xrayInstance`: the Xray-core instance (in the same process) the
     /// Xray-backed servers' `xray-local` outbounds hand connections to.
@@ -454,9 +456,13 @@ public enum ConfigBuilder {
                 // to fail before the other was asked.
                 // 3.5.22 (the owner): «ordered» (core/patches/0006) — plain DNS over TCP
                 // through the server first, DNS over HTTPS only when TCP gave no
-                // answer; the failed way is passed over for two minutes. «parallel»
-                // asked every name both ways at once.
-                ["type": "group", "tag": "dns-remote", "servers": ["dns-remote-tcp", "dns-remote-https"], "mode": "ordered"],
+                // answer. «parallel» asked every name both ways at once. 4.0.5 (the
+                // owner): the failed way is passed over for half an hour, not the core's
+                // two minutes — where a server breaks one of them, a name waited for it
+                // to fail again every two minutes. A change of network clears it, an
+                // answer clears it too, and with both failed the one that failed least
+                // is asked, so nothing stays without DNS for it.
+                ["type": "group", "tag": "dns-remote", "servers": ["dns-remote-tcp", "dns-remote-https"], "mode": "ordered", "error_ttl": .string(remoteDNSRest)],
                 ["type": "https", "tag": "dns-remote-https", "server": .string(options.dnsServer), "detour": .string(selectorTag)],
                 ["type": "tcp", "tag": "dns-remote-tcp", "server": .string(options.dnsServer), "detour": .string(selectorTag)],
             ] + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])),

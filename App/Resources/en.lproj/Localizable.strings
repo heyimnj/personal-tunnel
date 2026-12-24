@@ -1014,6 +1014,9 @@
 "Обновление подписок по расписанию в фоне: %@" = "Scheduled subscription update in the background: %@";
 "[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново" = "[cpu] %@ s of CPU in %@ min with almost no traffic: restarting the core";
 "[cpu] %@ с процессора за %@ мин: ядро запускается заново" = "[cpu] %@ s of CPU in %@ min: restarting the core";
+"[cpu] %@ с процессора за %@ мин почти без трафика: ядро запускается заново (%@)" = "[cpu] %@ s of CPU in %@ min with almost no traffic: restarting the core (%@)";
+"[cpu] %@ с процессора за %@ мин, из них сборка мусора %@ с: ядро запускается заново (%@)" = "[cpu] %@ s of CPU in %@ min, %@ s of it collecting garbage: restarting the core (%@)";
+"[cpu] %@ с процессора за %@ мин при трафике %@ МБ: ядро запускается заново (%@)" = "[cpu] %@ s of CPU in %@ min with %@ MB of traffic: restarting the core (%@)";
 "перезапуск ядра: %@" = "core restart: %@";
 
 "Общие" = "General";

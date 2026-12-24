@@ -79,6 +79,8 @@ final class TunnelTextTests: XCTestCase {
             "[mem] занято %@ МиБ, пик %@ МиБ, доступно %@ МиБ": "[mem] used %@ MiB, peak %@ MiB, available %@ MiB",
             "[mem] занято %@ МиБ, пик %@ МиБ": "[mem] used %@ MiB, peak %@ MiB",
             "[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ": "[cpu] %@ min: CPU %@ s, traffic ↓%@ MB ↑%@ MB",
+            "[cpu] %@ с процессора за %@ мин, из них сборка мусора %@ с: ядро запускается заново (%@)": "[cpu] %@ s of CPU in %@ min, %@ s of it collecting garbage: restarting the core (%@)",
+            "[cpu] %@ с процессора за %@ мин: ядро запускается заново": "[cpu] %@ s of CPU in %@ min: restarting the core",
             "SSH-агент недоступен": "SSH agent not available",
             "SSH недоступен": "SSH not available",
             "<адрес>": "<address>",
@@ -98,6 +100,9 @@ final class TunnelTextTests: XCTestCase {
         XCTAssertEqual(TunnelText.localize("[mem] занято 34.9 МиБ, пик 35.9 МиБ"), "[mem] used 34.9 MiB, peak 35.9 MiB")
         XCTAssertEqual(TunnelText.localize("2026-12-02T10:00:00Z [cpu] за 60 мин: процессор 12.3 с, трафик ↓150.2 МБ ↑3.1 МБ"),
                        "2026-12-02T10:00:00Z [cpu] 60 min: CPU 12.3 s, traffic ↓150.2 MB ↑3.1 MB")
+        XCTAssertEqual(TunnelText.localize("2026-12-17T16:51:00Z [cpu] 817 с процессора за 10 мин, из них сборка мусора 760 с: ядро запускается заново (gc=96000 heap=33.1)"),
+                       "2026-12-17T16:51:00Z [cpu] 817 s of CPU in 10 min, 760 s of it collecting garbage: restarting the core (gc=96000 heap=33.1)")
+        XCTAssertEqual(TunnelText.localize("[cpu] 817 с процессора за 10 мин: ядро запускается заново"), "[cpu] 817 s of CPU in 10 min: restarting the core")
         XCTAssertEqual(TunnelText.localize("start service: SSH-агент недоступен; SSH недоступен"), "start service: SSH agent not available; SSH not available")
         XCTAssertEqual(TunnelText.localize("dial tcp <адрес>:443: i/o timeout"), "dial tcp <address>:443: i/o timeout")
         // The core's own English lines pass untouched.
