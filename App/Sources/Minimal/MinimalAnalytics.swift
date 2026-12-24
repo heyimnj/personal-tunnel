@@ -2194,11 +2194,15 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             case CoreConnections.direct: return L("Напрямую")
             case CoreConnections.probes: return L("Проверки серверов")
             case CoreConnections.dns: return "DNS"
-            default: return key
+            // 4.0.5 (the owner: «Эстония · 1», «Эстония · 2»): a balancer's servers go
+            // under its own name, added up.
+            default: return App.shared.routeServer(key).tag
             }
         }
-        var routes = connections.routes.map { (key: title($0.key), value: $0.value) }
-            .sorted { $0.value > $1.value }
+        var named: [String: Int64] = [:]
+        for (route, value) in connections.routes { named[title(route), default: 0] += value }
+        var routes = named.map { (key: $0.key, value: $0.value) }
+            .sorted { ($0.value, $1.key) > ($1.value, $0.key) }
         if routes.count > Self.routesShown {
             let rest = routes[(Self.routesShown - 1)...].reduce(0) { $0 + $1.value }
             routes = Array(routes.prefix(Self.routesShown - 1)) + [(key: L("Остальные"), value: rest)]
@@ -2649,8 +2653,12 @@ final class SitesTrafficViewController: UITableViewController {
         let traffic: SiteTraffic
         /// 3.8.2: not a site — DNS, the app's tests, what could not be split; grey, with its own caption.
         var note: String?
+        /// 4.0.5: «Другие сайты» — the core no longer had their names, or the list is full; grey.
+        var others = false
     }
-    static let unseen = "\u{1}unseen"
+    private static let unseen = "\u{1}unseen"
+    /// Rows of their own; the sites after them are added up in «Другие сайты».
+    private static let sitesShown = 60
     private var sites: [Site] = []
     private var total: Int64 = 0
     private let header = SitesHeader()
@@ -2661,8 +2669,11 @@ final class SitesTrafficViewController: UITableViewController {
     private static let viaDirect = L("Напрямую")
     private var lastConnections = CoreConnections()
     private let empty = UILabel(L("Пока нет данных о сайтах"), font: Theme.font(.body), color: .secondaryLabel, lines: 0)
-    /// The site colours, the largest first; «Напрямую» is always grey.
-    static let palette: [UIColor] = [.systemBlue, .systemTeal, .systemIndigo, .systemOrange, .systemPurple, .systemPink, .systemGreen, .systemYellow]
+    /// The site colours, the largest first; «Напрямую» is always grey. 4.0.5: each colour
+    /// once — from the ninth row on they came round again, while the bar above shows those
+    /// rows as one grey end; the rows are grey too now.
+    private static let palette: [UIColor] = [.systemBlue, .systemTeal, .systemIndigo, .systemOrange, .systemPurple, .systemPink, .systemGreen, .systemYellow]
+    fileprivate static let restColor = UIColor.systemGray2
 
     static func wrapped() -> UIViewController {
         let navigation = UINavigationController(rootViewController: SitesTrafficViewController())
@@ -2707,12 +2718,12 @@ final class SitesTrafficViewController: UITableViewController {
         show(lastConnections)
     }
 
-    static func color(_ index: Int, route: String) -> UIColor {
-        switch route {
+    private static func color(_ index: Int, _ site: Site) -> UIColor {
+        switch site.traffic.ways.first {
         case CoreConnections.direct, unseen: return .systemGray
         case CoreConnections.dns: return .systemGray3
         case CoreConnections.probes: return .systemGray4
-        default: return palette[index % palette.count]
+        default: return site.others || index >= palette.count ? restColor : palette[index]
         }
     }
 
@@ -2735,34 +2746,42 @@ final class SitesTrafficViewController: UITableViewController {
         header.filters.show(tags: [Self.viaVPN, Self.viaDirect], selected: filter.map { [$0] } ?? [])
         var bySite: [String: SiteTraffic] = [:]
         for (host, traffic) in connections.domains {
-            let direct = traffic.route == CoreConnections.direct
-            if filter == Self.viaVPN, direct { continue }
-            if filter == Self.viaDirect, !direct { continue }
             let site = Self.site(host)
-            var entry = bySite[site, default: SiteTraffic(bytes: 0, route: traffic.route)]
-            entry.bytes += traffic.bytes
-            bySite[site] = entry
+            // 4.0.5: a site's bytes go to the filter of the way they went, each its own.
+            for (route, bytes) in traffic.routes {
+                let direct = route == CoreConnections.direct
+                if filter == Self.viaVPN, direct { continue }
+                if filter == Self.viaDirect, !direct { continue }
+                bySite[site, default: SiteTraffic()].add(bytes, by: direct ? route : App.shared.routeServer(route).tag)
+            }
         }
-        var next = bySite.sorted { $0.value.bytes > $1.value.bytes }.prefix(60).map { Site(name: $0.key, traffic: $0.value) }
+        let sitesSum = bySite.values.reduce(0) { $0 + $1.bytes }
+        // 4.0.5: what is known by its route only (the core keeps a limited number of
+        // names), and the sites past the list's end — one line, not «Без разбивки».
+        var others = bySite.removeValue(forKey: "") ?? SiteTraffic()
+        let ranked = bySite.sorted { ($0.value.bytes, $1.key) > ($1.value.bytes, $0.key) }
+        for item in ranked.dropFirst(Self.sitesShown) { others.add(item.value) }
+        var next = ranked.prefix(Self.sitesShown).map { Site(name: $0.key, traffic: $0.value) }
+        if others.bytes > 0 { next.append(Site(name: L("Другие сайты"), traffic: others, others: true)) }
         // 3.8.2 (the owner: «Без разбивки» 10.6 MB in the routes, nowhere here): the
         // session's whole total, as the routes card counts it — the tunnel's DNS, the
         // app's server tests, and what no site could take (the core's connections
-        // from while the app was closed, those before its name was known).
-        let sitesSum = bySite.values.reduce(0) { $0 + $1.bytes }
+        // from while the app was closed).
         let dns = connections.routes[CoreConnections.dns] ?? 0
         let probes = connections.routes[CoreConnections.probes] ?? 0
         let session = App.shared.core.status.value.map { $0.uplinkTotal + $0.downlinkTotal } ?? 0
         let rest = session - sitesSum - dns - probes
         var extra: [Site] = []
         // DNS, the app's tests and what could not be split belong to neither way.
-        if filter == nil, dns > 0 { extra.append(Site(name: "DNS", traffic: SiteTraffic(bytes: dns, route: CoreConnections.dns), note: L("запросы адресов сайтов"))) }
-        if filter == nil, probes > 0 { extra.append(Site(name: L("Проверки серверов"), traffic: SiteTraffic(bytes: probes, route: CoreConnections.probes), note: L("пинг и проверки приложения"))) }
-        if filter == nil, rest > 0, rest * 50 > session { extra.append(Site(name: L("Без разбивки"), traffic: SiteTraffic(bytes: rest, route: Self.unseen), note: L("пока приложение было закрыто"))) }
-        next = (next + extra).sorted { $0.traffic.bytes > $1.traffic.bytes }
+        if filter == nil, dns > 0 { extra.append(Site(name: "DNS", traffic: SiteTraffic(dns, by: CoreConnections.dns), note: L("запросы адресов сайтов"))) }
+        if filter == nil, probes > 0 { extra.append(Site(name: L("Проверки серверов"), traffic: SiteTraffic(probes, by: CoreConnections.probes), note: L("пинг и проверки приложения"))) }
+        if filter == nil, rest > 0, rest * 50 > session { extra.append(Site(name: L("Без разбивки"), traffic: SiteTraffic(rest, by: Self.unseen), note: L("пока приложение было закрыто"))) }
+        next = (next + extra).sorted { ($0.traffic.bytes, $1.name) > ($1.traffic.bytes, $0.name) }
         total = next.reduce(0) { $0 + $1.traffic.bytes }
         empty.isHidden = !next.isEmpty
-        header.show(total: total, parts: next.prefix(8).enumerated().map { item in (Double(item.element.traffic.bytes), Self.color(item.offset, route: item.element.traffic.route)) },
-                    rest: Double(next.dropFirst(8).reduce(0) { $0 + $1.traffic.bytes }))
+        let coloured = Self.palette.count
+        header.show(total: total, parts: next.prefix(coloured).enumerated().map { item in (Double(item.element.traffic.bytes), Self.color(item.offset, item.element)) },
+                    rest: Double(next.dropFirst(coloured).reduce(0) { $0 + $1.traffic.bytes }))
         if tableView.tableHeaderView == nil, !next.isEmpty {
             header.frame.size = header.systemLayoutSizeFitting(CGSize(width: tableView.bounds.width, height: 0),
                                                               withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
@@ -2782,9 +2801,13 @@ final class SitesTrafficViewController: UITableViewController {
 
     private func configure(_ cell: SiteTrafficCell, _ row: Int) {
         let site = sites[row]
-        cell.show(name: site.name, route: site.note ?? Self.routeTitle(site.traffic.route), direct: site.note != nil || site.traffic.route == CoreConnections.direct,
+        // 4.0.5: every way the site's traffic went, the busiest first: «Эстония, напрямую».
+        let ways = site.note.map { [(title: $0, direct: true)] } ?? site.traffic.ways.map { route in
+            route == CoreConnections.direct ? (title: L("Напрямую"), direct: true) : (title: App.shared.routeServer(route).title, direct: false)
+        }
+        cell.show(name: site.name, ways: ways,
                   bytes: site.traffic.bytes, share: total > 0 ? Double(site.traffic.bytes) / Double(total) : 0,
-                  largest: Double(sites.first?.traffic.bytes ?? 1), color: Self.color(row, route: site.traffic.route))
+                  largest: Double(sites.first?.traffic.bytes ?? 1), color: Self.color(row, site))
     }
 
     override func tableView(_: UITableView, numberOfRowsInSection _: Int) -> Int { sites.count }
@@ -2793,16 +2816,6 @@ final class SitesTrafficViewController: UITableViewController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "site", for: indexPath)
         if let cell = cell as? SiteTrafficCell { configure(cell, indexPath.row) }
         return cell
-    }
-
-    /// The route by its name: «Напрямую», DNS, or the server as the list shows it.
-    static func routeTitle(_ route: String) -> String {
-        switch route {
-        case CoreConnections.direct: return L("Напрямую")
-        case CoreConnections.dns: return "DNS"
-        case CoreConnections.probes: return L("Проверки серверов")
-        default: return App.shared.serverTitle(route)
-        }
     }
 }
 
@@ -2830,7 +2843,7 @@ private final class SitesHeader: UIView {
 
     func show(total bytes: Int64, parts: [(Double, UIColor)], rest: Double) {
         total.showText(Format.bytes(bytes))
-        bar.parts = parts + (rest > 0 ? [(rest, UIColor.systemGray4)] : [])
+        bar.parts = parts + (rest > 0 ? [(rest, SitesTrafficViewController.restColor)] : [])
     }
 }
 
@@ -2904,11 +2917,20 @@ private final class SiteTrafficCell: UITableViewCell {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    func show(name site: String, route via: String, direct: Bool, bytes value: Int64, share part: Double, largest: Double, color: UIColor) {
+    func show(name site: String, ways: [(title: String, direct: Bool)], bytes value: Int64, share part: Double, largest: Double, color: UIColor) {
         dot.backgroundColor = color
         name.showText(site)
-        route.showText(via)
-        route.textColor = direct ? .secondaryLabel : Theme.accentInk
+        // Servers in the accent, «напрямую» and the notes grey, each in its own.
+        let line = NSMutableAttributedString()
+        for (index, way) in ways.enumerated() {
+            if index > 0 { line.append(NSAttributedString(string: ", ", attributes: [.foregroundColor: UIColor.secondaryLabel])) }
+            line.append(NSAttributedString(string: index > 0 && way.direct ? way.title.lowercased() : way.title,
+                                           attributes: [.foregroundColor: way.direct ? UIColor.secondaryLabel : Theme.accentInk]))
+        }
+        if route.text != line.string {
+            line.addAttribute(.font, value: Theme.font(.footnote), range: NSRange(location: 0, length: line.length))
+            route.attributedText = line
+        }
         bytes.showText(Format.bytes(value))
         share.showText(part >= 0.01 ? "\(Int((part * 100).rounded())) %" : "< 1 %")
         bar.progressTintColor = color

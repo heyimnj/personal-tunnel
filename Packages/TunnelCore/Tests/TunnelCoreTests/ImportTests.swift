@@ -254,6 +254,21 @@ final class ImportTests: XCTestCase {
         XCTAssertTrue(nodes[3].isUDPBased)
     }
 
+    /// The core counts a balancer's traffic by its members; it is the balancer's.
+    func testARoutesTagFindsItsServer() throws {
+        let nodes = NodeAssembler.assemble(try ContentImporter.parse(Self.xraySubscription).nodes)
+        let other = NodeAssembler.assemble([try ShareLink.parse("trojan://pw@b.example.com:443#Запасной"), try ShareLink.parse("trojan://pw@c.example.com:443#Hy2")])
+        var library = Library(subscriptions: [Subscription(id: 1, name: "A", nodes: other), Subscription(id: 2, name: "B", nodes: nodes)], activeSubscriptionID: 2)
+        XCTAssertEqual(library.server(ofRoute: "Самый быстрый | Авто · 2")?.node.id, "Самый быстрый | Авто")
+        XCTAssertEqual(library.server(ofRoute: "Самый быстрый | Авто")?.node.id, "Самый быстрый | Авто")
+        // A name two subscriptions share: the connected one's; one it lacks: another's.
+        XCTAssertEqual(library.server(ofRoute: "Hy2")?.subscription.id, 2)
+        XCTAssertEqual(library.server(ofRoute: "Запасной")?.subscription.id, 1)
+        library.activeSubscriptionID = 1
+        XCTAssertEqual(library.server(ofRoute: "Hy2")?.subscription.id, 1)
+        XCTAssertNil(library.server(ofRoute: "Самый быстрый | Авто · 3"))
+    }
+
     func testBase64LinkListWithBadLines() throws {
         let links = """
         vless://uuid@a.example.com:443?security=tls&type=ws&path=%2F#A

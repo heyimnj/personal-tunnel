@@ -24,13 +24,18 @@ final class CoreClient {
     private var totals: (up: Int64, down: Int64) = (0, 0)
     private var totalsBase: (up: Int64, down: Int64) = (0, 0)
     private var routes: [String: Int64] = [:]
-    /// PTLab 2.33: the session's bytes per site, for «Куда уходит трафик».
+    /// PTLab 2.33: the session's bytes per site, for «Куда уходит трафик». PTLab 3.30: by
+    /// route, as the app counts them.
     private var domains: [String: SiteTraffic] = [:]
-    private var domainsBase: [String: Int64] = [:]
-    /// Pretend shares of the traffic, by site.
-    private static let domainShares: [(String, Double)] = [
-        ("googlevideo.com", 0.42), ("cdninstagram.com", 0.16), ("telegram.org", 0.11), ("apple.com", 0.07),
-        ("yandex.ru", 0.06), ("tiktokcdn.com", 0.05), ("github.com", 0.03), ("wikipedia.org", 0.02),
+    private var domainsBase: [String: SiteTraffic] = [:]
+    /// Pretend shares of the traffic, by site, and how much of each goes past the VPN (the
+    /// built-in bypass sends Russian sites there; Apple's go both ways). "": what the
+    /// core has no site for («Другие сайты»). Past eight of them the rows are grey.
+    private static let domainShares: [(site: String, share: Double, direct: Double)] = [
+        ("googlevideo.com", 0.36, 0), ("cdninstagram.com", 0.15, 0), ("telegram.org", 0.1, 0), ("apple.com", 0.08, 0.7),
+        ("yandex.ru", 0.06, 1), ("tiktokcdn.com", 0.05, 0), ("github.com", 0.03, 0), ("wikipedia.org", 0.02, 0),
+        ("spotify.com", 0.02, 0), ("reddit.com", 0.015, 0), ("whatsapp.net", 0.01, 0.4), ("steamstatic.com", 0.01, 0),
+        ("", 0.07, 0.2),
     ]
     private var routesBase: [String: Int64] = [:]
     private var down: Double = 40_000
@@ -66,10 +71,7 @@ final class CoreClient {
         ticks = 0
         if LabSettings.longSession, let last = timeline.samples.last {
             totals = (last.up, last.down)
-            let all = last.up + last.down
-            routes[App.shared.library.activeNode?.id ?? "proxy"] = all * 9 / 10
-            routes[CoreConnections.direct] = all / 14
-            routes[CoreConnections.dns] = all / 40
+            spread(last.up + last.down)
         }
         open = []
         appendCore(4, "inbound/tun[tun-in]: started at utun4")
@@ -99,7 +101,7 @@ final class CoreClient {
     func resetStatistics() {
         totalsBase = totals
         routesBase = routes
-        domainsBase = domains.mapValues(\.bytes)
+        domainsBase = domains
         if var current = status.value {
             current.uplinkTotal = 0
             current.downlinkTotal = 0
@@ -140,15 +142,7 @@ final class CoreClient {
         totals.down += d
         totals.up += u
         let server = App.shared.library.activeNode?.id ?? "proxy"
-        routes[server, default: 0] += (d + u) * 9 / 10
-        routes[CoreConnections.direct, default: 0] += (d + u) / 14
-        routes[CoreConnections.dns, default: 0] += (d + u) / 40
-        for (site, share) in Self.domainShares {
-            // Russian sites go past the VPN, as the built-in bypass sends them.
-            let route = site.hasSuffix(".ru") ? CoreConnections.direct : server
-            domains[site, default: SiteTraffic(bytes: 0, route: route)].bytes += Int64(Double(d + u) * share * Double.random(in: 0.5 ... 1.5))
-            domains[site]?.route = route
-        }
+        spread(d + u)
         var value = CoreStatus(uplink: u, downlink: d, uplinkTotal: totals.up - totalsBase.up, downlinkTotal: totals.down - totalsBase.down,
                                memory: Int64.random(in: 27_000_000 ... 34_000_000), goroutines: Int32.random(in: 44 ... 58))
         value.uplink = max(0, value.uplink)
@@ -173,6 +167,27 @@ final class CoreClient {
         if Int.random(in: 0 ..< 12) == 0 {
             appendCore(Int.random(in: 0 ..< 6) == 0 ? 3 : 4, Self.lines.randomElement() ?? "router: match")
         }
+    }
+
+    /// `bytes` over the sites and the routes they take, and the tunnel's DNS. A balancer's
+    /// go by its members («Эстония · 1», «Эстония · 2»), as the core counts them.
+    private func spread(_ bytes: Int64) {
+        let node = App.shared.library.activeNode
+        let members = node.map { node in node.isGroup ? node.members.compactMap { $0["tag"]?.stringValue } : [] } ?? []
+        let servers = members.isEmpty ? [node?.id ?? "proxy"] : Array(members.prefix(2))
+        let parts = Self.domainShares.map { (site: $0.site, share: $0.share * Double.random(in: 0.5 ... 1.5), direct: $0.direct) }
+        let whole = parts.reduce(0) { $0 + $1.share }
+        func add(_ part: Double, _ site: String, _ route: String) {
+            let value = Int64(Double(bytes) * 0.97 * part / whole)
+            guard value > 0 else { return }
+            routes[route, default: 0] += value
+            domains[site, default: SiteTraffic()].add(value, by: route)
+        }
+        for part in parts {
+            add(part.share * part.direct, part.site, CoreConnections.direct)
+            for server in servers { add(part.share * (1 - part.direct) / Double(servers.count), part.site, server) }
+        }
+        routes[CoreConnections.dns, default: 0] += bytes / 40
     }
 
     private static let sites = ["www.apple.com", "api.github.com", "music.youtube.com", "t.me", "www.wikipedia.org",
@@ -214,8 +229,10 @@ final class CoreClient {
             if shown > 0 { value.routes[route] = shown }
         }
         for (site, traffic) in domains {
-            let shown = traffic.bytes - domainsBase[site, default: 0]
-            if shown > 0 { value.domains[site] = SiteTraffic(bytes: shown, route: traffic.route) }
+            for (route, bytes) in traffic.routes {
+                let shown = bytes - (domainsBase[site]?.routes[route] ?? 0)
+                if shown > 0 { value.domains[site, default: SiteTraffic()].add(shown, by: route) }
+            }
         }
         if listsConnections { value.open = open }
         connections.set(value)

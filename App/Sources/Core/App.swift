@@ -88,6 +88,7 @@ final class App {
         LabData.seedIfEmpty(store)
         #endif
         if let paths { CoreClient.setUp(paths: paths) }
+        store.library.observe(self, fireNow: false) { [weak self] _ in self?.routeServers = [:] }
         if store.unread { core.note(L("Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки."), level: 3) }
         tunnel.state.observe(self) { [weak self] state in
             guard let self else { return }
@@ -621,13 +622,30 @@ final class App {
 
     // MARK: Updated servers of the running tunnel (3.2.2)
 
-    /// What the tunnel would run with the stored servers and settings.
-    /// A server of the connected subscription as the list shows it (flag and name).
-    func serverTitle(_ tag: String) -> String {
-        guard let subscription = library.activeSubscription, let node = subscription.node(tag) else { return tag }
-        return store.label(of: node, in: subscription).text
+    /// The server the core counts traffic under as `tag`. 4.0.5 (the owner: «Эстония · 1»,
+    /// «Эстония · 2»): a provider's balancer is one server in the lists, and the core knows
+    /// it by its members — their traffic is the balancer's.
+    struct RouteServer {
+        /// Its own tag, as the provider named it.
+        let tag: String
+        /// As the list shows it.
+        let title: String
     }
 
+    func routeServer(_ tag: String) -> RouteServer {
+        if let known = routeServers[tag] { return known }
+        var server = RouteServer(tag: tag, title: tag)
+        if let (subscription, node) = library.server(ofRoute: tag) {
+            server = RouteServer(tag: node.id, title: store.label(of: node, in: subscription).text)
+        }
+        routeServers[tag] = server
+        return server
+    }
+
+    /// Asked for every row once a second while analytics is open; forgotten when the library changes.
+    private var routeServers: [String: RouteServer] = [:]
+
+    /// What the tunnel would run with the stored servers and settings.
     private func activeFingerprint() -> String? {
         guard let subscription = library.activeSubscription else { return nil }
         return ConfigBuilder.runningFingerprint(subscription, selected: library.selectedNodeID(in: subscription), options: Prefs.tunnelOptions)

@@ -221,6 +221,13 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     public var isStandalone: Bool { nodes.count == 1 }
 
     public func node(_ id: String) -> ServerNode? { nodes.first { $0.id == id } }
+
+    /// The server whose traffic went out under `tag`: the server itself, or the provider's
+    /// balancer the tag is a member of. The core counts a balancer's traffic by its members
+    /// («Эстония · 1», «Эстония · 2», see `NodeAssembler`); the lists show it as one server.
+    public func node(ofRoute tag: String) -> ServerNode? {
+        node(tag) ?? nodes.first { node in node.members.contains { $0["tag"]?.stringValue == tag } }
+    }
 }
 
 /// Everything the user has added, with the current choice.
@@ -274,6 +281,16 @@ public struct Library: Codable, Hashable, Sendable {
     public var activeNode: ServerNode? {
         guard let subscription = activeSubscription, let id = selectedNodeID(in: subscription) else { return nil }
         return subscription.node(id)
+    }
+
+    /// `Subscription.node(ofRoute:)` over the whole library, the connected subscription
+    /// first: a session can go on through a server of another one, and names repeat.
+    public func server(ofRoute tag: String) -> (subscription: Subscription, node: ServerNode)? {
+        let active = activeSubscription
+        for subscription in (active.map { [$0] } ?? []) + subscriptions.filter({ $0.id != active?.id }) {
+            if let node = subscription.node(ofRoute: tag) { return (subscription, node) }
+        }
+        return nil
     }
 
     public mutating func allocateID() -> Int64 {

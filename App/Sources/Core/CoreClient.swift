@@ -30,15 +30,34 @@ struct CoreConnections: Equatable {
     /// The open connections themselves, filled only while a screen lists them.
     var open: [CoreConnection] = []
     /// 3.8 (PTLab 2.33): per site over the session («Куда уходит трафик»): its bytes
-    /// and the route they took — the domain the core knows, else the address.
+    /// and the routes they took — the domain the core knows, else the address. 4.0.5:
+    /// under "" what the core no longer had a site for, only its route; together they
+    /// are the routes less the tunnel's DNS and the app's tests.
     var domains: [String: SiteTraffic] = [:]
 }
 
-/// PTLab 2.35: one site's traffic over the session and its route (a server's tag,
-/// `CoreConnections.direct`).
+/// PTLab 2.35: one site's traffic over the session, by route (a server's tag,
+/// `CoreConnections.direct`). 4.0.5 (the owner): every route on its own — a site reached
+/// both ways was signed with the last one, and that way's filter took all its bytes.
 struct SiteTraffic: Equatable {
-    var bytes: Int64
-    var route: String
+    private(set) var routes: [String: Int64] = [:]
+    private(set) var bytes: Int64 = 0
+
+    init() {}
+
+    init(_ bytes: Int64, by route: String) { add(bytes, by: route) }
+
+    mutating func add(_ more: Int64, by route: String) {
+        routes[route, default: 0] += more
+        bytes += more
+    }
+
+    mutating func add(_ other: SiteTraffic) {
+        for (route, value) in other.routes { add(value, by: route) }
+    }
+
+    /// The routes, the busiest first.
+    var ways: [String] { routes.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key) }
 }
 
 /// One open connection, as the list of TCP or UDP connections shows it.
@@ -146,12 +165,18 @@ final class CoreClient {
     /// core starts its connections again; what they moved stays in the session.
     private var routesCarried: [String: Int64] = [:]
     private var routesCarry: (started: Int64, generation: Int64) = (0, 0)
-    /// Owned by `parse` (3.8): the same per site — the running core's, its earlier
-    /// instances', the base at «Сбросить статистику» — and each open connection's site.
-    private var sessionSites: [String: SiteTraffic] = [:]
-    private var sitesCarried: [String: SiteTraffic] = [:]
-    private var sitesBase: [String: Int64] = [:]
+    /// Owned by `parse` (3.8): the same per site and route (4.0.5) — the running core's,
+    /// its earlier instances', the base at «Сбросить статистику» — and each open
+    /// connection's site.
+    private var sessionSites: [SiteRoute: Int64] = [:]
+    private var sitesCarried: [SiteRoute: Int64] = [:]
+    private var sitesBase: [SiteRoute: Int64] = [:]
     private var siteOf: [String: String] = [:]
+    /// Where bytes went (a site, "" when the core had no name for it) and which way.
+    private struct SiteRoute: Hashable {
+        var site: String
+        var route: String
+    }
     /// 3.8.1 (the owner: a bare address among the sites): the name seen for an address
     /// (a connection that came with both), to put a nameless connection under it.
     private var nameOf: [String: String] = [:]
@@ -227,7 +252,7 @@ final class CoreClient {
             sessionRoutes = [:]
             counted = [:]
             routeOf = [:]
-            sitesCarried = Self.merged(sitesCarried, sessionSites)
+            sitesCarried = allSites
             sessionSites = [:]
             siteOf = [:]
         }
@@ -240,11 +265,8 @@ final class CoreClient {
     }
 
     /// On `parse`: the session's sites, the earlier instances' with the running one's.
-    private var allSites: [String: SiteTraffic] { Self.merged(sitesCarried, sessionSites) }
-
-    /// Bytes added up; the route is the later one's.
-    private static func merged(_ earlier: [String: SiteTraffic], _ later: [String: SiteTraffic]) -> [String: SiteTraffic] {
-        earlier.merging(later) { SiteTraffic(bytes: $0.bytes + $1.bytes, route: $1.route) }
+    private var allSites: [SiteRoute: Int64] {
+        sitesCarried.isEmpty ? sessionSites : sessionSites.merging(sitesCarried, uniquingKeysWith: +)
     }
 
     /// The site a connection counts under: the domain the core sniffed or resolved,
@@ -294,7 +316,7 @@ final class CoreClient {
         connections.value = CoreConnections()
         parse.async {
             self.routesBase = self.allRoutes
-            self.sitesBase = self.allSites.mapValues(\.bytes)
+            self.sitesBase = self.allSites
         }
     }
 
@@ -504,8 +526,7 @@ final class CoreClient {
                         let site = self.site(of: item)
                         if delta > 0 {
                             counted[id] = total
-                            sessionRoutes[route, default: 0] += delta
-                            if !site.isEmpty { addSite(site, delta, route) }
+                            count(delta, by: route, to: site)
                         }
                         routeOf[id] = route
                         siteOf[id] = site
@@ -537,14 +558,11 @@ final class CoreClient {
             let shown = value - routesBase[route, default: 0]
             if shown > 0 { result.routes[route] = shown }
         }
-        for (site, traffic) in allSites {
-            let shown = traffic.bytes - sitesBase[site, default: 0]
+        for (key, value) in allSites {
+            let shown = value - sitesBase[key, default: 0]
             guard shown > 0 else { continue }
             // An address counted before its name was seen goes under the name now.
-            let name = nameOf[site] ?? site
-            var entry = result.domains[name, default: SiteTraffic(bytes: 0, route: traffic.route)]
-            entry.bytes += shown
-            result.domains[name] = entry
+            result.domains[nameOf[key.site] ?? key.site, default: SiteTraffic()].add(shown, by: key.route)
         }
         return result
     }
@@ -615,8 +633,7 @@ final class CoreClient {
                 let site = route == CoreConnections.dns || route == CoreConnections.probes ? nil : self.site(of: item)
                 if delta > 0 {
                     counted[id] = total
-                    sessionRoutes[route, default: 0] += delta
-                    if let site, !site.isEmpty { addSite(site, delta, route) }
+                    count(delta, by: route, to: site)
                 }
                 if item.closedAt == 0 {
                     routeOf[id] = route
@@ -638,17 +655,17 @@ final class CoreClient {
                     continue
                 }
                 counted[id, default: 0] += delta
-                sessionRoutes[route, default: 0] += delta
-                if let site = siteOf[id], !site.isEmpty { addSite(site, delta, route) }
+                count(delta, by: route, to: siteOf[id])
             }
         }
     }
 
-    private func addSite(_ site: String, _ bytes: Int64, _ route: String) {
-        var entry = sessionSites[site, default: SiteTraffic(bytes: 0, route: route)]
-        entry.bytes += bytes
-        entry.route = route
-        sessionSites[site] = entry
+    /// On `parse`: bytes that went out by a route; `site` nil: the tunnel's DNS, the app's
+    /// tests; "": the core had no name for it (4.0.5: «Другие сайты», it was «Без разбивки»).
+    private func count(_ bytes: Int64, by route: String, to site: String?) {
+        sessionRoutes[route, default: 0] += bytes
+        guard let site else { return }
+        sessionSites[SiteRoute(site: site, route: route), default: 0] += bytes
     }
 
     private final class Handler: NSObject, LibboxCommandClientHandlerProtocol {
