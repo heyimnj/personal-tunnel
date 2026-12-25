@@ -4030,6 +4030,7 @@ PTBeta не подключается вообще: «The operation couldn't be c
   `PTLab-X.Y-NNN.ipa` и `PTLab-X.Y-NNN.ipa.sha256` в корне, коммит поверх предыдущего (plumbing: hash-object,
   mktree с прежними файлами, commit-tree -p). Затем сообщить имя файла и SHA256 сессии Duet
   (`session_01XyS6U3D9ecNKovRb97vV4L`, send_message) — она отдаёт файл владельцу в своём чате.
+  25.12: и она, и сменившая её `session_01XyS6U4VCL456cEN2tyjrEe` закрыты — слать некому, пока владелец не назовёт новую.
 
 ## PTLab 3.24 (137) — по скриншотам и записи владельца на 3.23
 - Правила: плашка правила (`FormSwipeRow`) — вуаль внутренних страниц с кромкой, не белая.
