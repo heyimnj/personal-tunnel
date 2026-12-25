@@ -3292,7 +3292,7 @@ final class ServerListView: UIScrollView {
     /// Nothing is prepared before this moment: something has just moved, or changed.
     private var calm: CFTimeInterval = 0
     private var looking = false
-    /// Done since then. There are a few dozen of them at most: it never goes on and on.
+    /// Done since then. There are some dozens of them at most: it never goes on and on.
     private var pieces = 0
     /// Shown, where it cannot be seen, for the screen to draw it: hidden the next time round.
     private weak var drawing: UIView?
@@ -3428,9 +3428,12 @@ final class ServerListView: UIScrollView {
             let near = Array(last + 1 ... last + 8) + (first - 4 ..< first).reversed()
             servers += near.filter(section.nodes.indices.contains).map { Expected(section: section, index: $0) }
         }
-        // The first servers of each subscription, about a screen's worth in all.
-        let share = max(4, 16 / max(1, subscriptions.count))
-        servers += subscriptions.flatMap { section in section.nodes.indices.prefix(share).map { Expected(section: section, index: $0) } }.prefix(16)
+        // The first servers of each subscription: opened, or moving up as the ones over it close,
+        // it shows a screen of them. The open ones' go first; of many subscriptions, fewer each.
+        let screen = Int(ceil(bounds.height / Self.rowPitch))
+        let share = min(screen, max(4, 36 / max(1, subscriptions.count)))
+        let order = subscriptions.filter { isOpen($0.id) } + subscriptions.filter { !isOpen($0.id) }
+        servers += order.flatMap { section in section.nodes.indices.prefix(share).map { Expected(section: section, index: $0) } }.prefix(40)
         return servers
     }
 
