@@ -121,11 +121,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     var arranges = true
     /// PTLab 3.23: the page wears the inner look (Home's background, the outer capsules) —
     /// the settings' inner pages and the edit pages; not the settings' root (Home's own
-    /// background lies under it already) nor the info sheets (kept as the owner liked them).
+    /// background lies under it already) nor the import's question.
     /// PTLab 3.30 (the owner: a server's info with see-through cards, as the settings'): it too.
+    /// PTLab 3.34 (the owner: a subscription's info as a server's): and it.
     var dressed: Bool {
         guard arranges else { return false }
-        return !(self is MinimalSettingsViewController || self is SubscriptionInfoViewController || self is ImportConfirmViewController)
+        return !(self is MinimalSettingsViewController || self is ImportConfirmViewController)
     }
     var look: Trial.Forms { arranges ? Trial.forms : .off }
 

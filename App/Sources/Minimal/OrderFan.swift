@@ -17,35 +17,27 @@ enum OrderFan {
 
     /// `change` lays the row out for the order, or back. `home`: the sign that stands where the
     /// tools come from (nil: the grip's own place). `aside`: what moves to make them room, and
-    /// back. `texts`: what may be cut short at another place then. `inline`: the pin by the
-    /// name, which gives way to the tools' own.
-    static func turn(_ host: UIView, tools: OrderTools, opening: Bool, home: UIView?, aside: [UIView], texts: [UIView],
-                     inline: UIImageView? = nil, change: () -> Void) {
+    /// back. `names`: texts it may cut short. `chips`: badges it may leave without room.
+    /// `inline`: the pin by the name, which gives way to the tools' own.
+    ///
+    /// PTLab 3.34 (the owner's videos: the names lay over one another, the protocols blinked,
+    /// the pin by the name flew in from the card's corner): pictures of the old texts and of the
+    /// pin faded over the new ones. There are none now, everything that is seen is the row's own.
+    /// A name that loses its room is cut short at once, ahead of the arrow; on the way back its
+    /// end comes out behind the arrow as it leaves. Only the badges without room fade. The pin
+    /// by the name folds up where it stands — or, if the arrow is coming there, ahead of it.
+    static func turn(_ host: UIView, tools: OrderTools, opening: Bool, home: UIView?, aside: [UIView], names: [UILabel],
+                     chips: BadgeRow? = nil, inline: UIView? = nil, change: () -> Void) {
         guard let content = tools.superview else { change(); return }
         func place(_ view: UIView) -> CGFloat { view.superview?.convert(view.center, to: content).x ?? 0 }
         let before = aside.map(place)
         let left = home.map(place)
-        let read = texts.map { (seen: seen($0), frame: $0.convert($0.bounds, to: content)) }
-        var ghost: UIImageView?
-        if opening, let inline, !inline.isHidden {
-            let copy = UIImageView(image: inline.image)
-            copy.tintColor = inline.tintColor
-            copy.frame = inline.convert(inline.bounds, to: content)
-            ghost = copy
-        }
-        // The texts cut short at another letter now (or a badge more or less): as they were.
-        var gone: [(text: UIView, copy: UIView)] = []
+        let ends = names.map(end)
+        let room = chips?.room ?? []
+        let stood = inline.map { (x: place($0), seen: $0.alpha > 0) }
         UIView.performWithoutAnimation {
             change()
             host.layoutIfNeeded()
-            if let ghost { content.addSubview(ghost) }
-            for (text, old) in zip(texts, read) where !text.isHidden && abs(seen(text) - old.seen) > 0.5 {
-                guard let copy = copy(of: text) else { continue }
-                copy.frame = old.frame
-                content.insertSubview(copy, at: 0)
-                copy.layoutIfNeeded()
-                gone.append((text, copy))
-            }
         }
         // Where the arrow stands when there is no order to set: before it, or after.
         let nest = (opening ? left : home.map(place)) ?? place(tools.grip)
@@ -60,10 +52,33 @@ enum OrderFan {
             slide.isAdditive = true
             view.layer.add(slide, forKey: nil)
         }
-        for (text, copy) in gone {
-            // One gives way to the other, both whole in between: the letters they share never pale.
-            ease(text.layer, "opacity", from: 0, to: 1, for: 0.12, .easeOut, at: start)
-            vanish(copy, after: wave + 0.08, for: 0.12)
+        for (name, old) in zip(names, ends) {
+            name.layer.mask = nil
+            if !opening, !name.isHidden, end(name) > old + 0.5 { uncover(name, from: old, at: start + 0.04) }
+        }
+        if let chips {
+            for (index, (had, has)) in zip(room, chips.room).enumerated() where had != has {
+                for layer in chips.layers(at: index) {
+                    if has { ease(layer, "opacity", from: 0, to: 1, for: 0.2, .easeOut, at: start + 0.14) } else { ease(layer, "opacity", from: 1, to: 0, for: 0.14, .easeIn, at: start) }
+                }
+            }
+        }
+        if let inline, let stood, stood.seen != (inline.alpha > 0) {
+            // As near to the arrow as the pin may stand while there is an order to set.
+            let near = ((opening ? home.map(place) : left) ?? place(tools.pin)) - 22
+            let layer = inline.layer
+            if stood.seen {
+                let here = layer.position.x - place(inline)
+                slide(layer, from: here + stood.x, to: here + min(stood.x, near), response: 0.46, ratio: 0.76, at: start)
+                ease(layer, "transform.scale", from: 1, to: 0.3, for: 0.16, .easeIn, at: start)
+                ease(layer, "opacity", from: 1, to: 0, for: 0.15, .easeIn, at: start)
+            } else {
+                layer.removeAnimation(forKey: key("position.x"))
+                // In the arrow's way: once it is past.
+                let back = start + (place(inline) > near ? 0.2 : 0.1)
+                spring(layer, "transform.scale", from: 0.3, response: 0.4, ratio: 0.66, at: back)
+                ease(layer, "opacity", from: 0, to: 1, for: 0.14, .easeOut, at: back)
+            }
         }
         let pin = tools.pin.layer, grip = tools.grip.layer
         let toNest = nest - place(tools.pin), gripToNest = nest - place(tools.grip)
@@ -89,41 +104,37 @@ enum OrderFan {
             ease(grip, "transform.scale.x", from: 1, to: 0.4, for: 0.16, .easeIn, at: start)
             ease(grip, "transform.scale.y", from: 1, to: 0.05, for: 0.16, .easeIn, at: start)
             ease(grip, "opacity", from: 1, to: 0, for: 0.13, .easeIn, at: start)
-            if let inline, !inline.isHidden {
-                let back = start + 0.1
-                spring(inline.layer, "transform.scale", from: 0.3, response: 0.4, ratio: 0.66, at: back)
-                ease(inline.layer, "opacity", from: 0, to: 1, for: 0.14, .easeOut, at: back)
-            }
         }
-        if let ghost { vanish(ghost, after: wave, for: 0.16, scale: 0.3) }
     }
 
-    /// How much of a text can be seen: as wide as it is, cut to its room; of badges, how many.
-    private static func seen(_ view: UIView) -> CGFloat {
-        if let label = view as? UILabel { return min(label.bounds.width, ceil(label.intrinsicContentSize.width)) }
-        return CGFloat(view.subviews.filter { !$0.isHidden }.count)
+    /// Where a name ends: with its last letter, or cut short by its room.
+    private static func end(_ name: UILabel) -> CGFloat { min(name.bounds.width, ceil(name.intrinsicContentSize.width)) }
+
+    /// The rest of a name comes out, from where it was cut short, behind the arrow and at its pace.
+    private static func uncover(_ name: UILabel, from old: CGFloat, at start: CFTimeInterval) {
+        // Whole up to its right end, which is soft; the letters may reach out of the label a little.
+        let soft: CGFloat = 14, out: CGFloat = 6
+        let area = CGRect(x: -out, y: -out, width: out + name.bounds.width + soft, height: name.bounds.height + 2 * out)
+        let cover = CAGradientLayer()
+        cover.colors = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        cover.locations = [0, NSNumber(value: Double(1 - soft / area.width)), 1]
+        cover.startPoint = CGPoint(x: 0, y: 0.5)
+        cover.endPoint = CGPoint(x: 1, y: 0.5)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak name, weak cover] in
+            if let name, name.layer.mask === cover { name.layer.mask = nil }
+        }
+        cover.frame = area
+        name.layer.mask = cover
+        cover.add(spring("position.x", from: cover.position.x + old + 4 - area.maxX, to: cover.position.x, response: 0.42, ratio: 0.88, at: start), forKey: "uncover")
+        CATransaction.commit()
     }
 
-    private static func copy(of view: UIView) -> UIView? {
-        if let label = view as? UILabel {
-            let copy = UILabel(label.text ?? "", font: label.font, color: label.textColor)
-            copy.lineBreakMode = label.lineBreakMode
-            return copy
-        }
-        if let badges = view as? BadgeRow {
-            let copy = BadgeRow()
-            copy.set(badges.badges)
-            return copy
-        }
-        return nil
-    }
-
-    private static func vanish(_ view: UIView, after delay: CFTimeInterval, for time: CFTimeInterval, scale: CGFloat = 1) {
-        // Of its own pace: the bar's change around it has another (`selectionChanged`).
-        UIView.animate(withDuration: time, delay: delay, options: [.curveEaseIn, .overrideInheritedDuration, .overrideInheritedCurve]) {
-            view.alpha = 0
-            view.transform = CGAffineTransform(scaleX: scale, y: scale)
-        } completion: { _ in view.removeFromSuperview() }
+    /// The layer goes on to a place that is not its own (it is gone by then).
+    private static func slide(_ layer: CALayer, from: CGFloat, to: CGFloat, response: CGFloat, ratio: CGFloat, at start: CFTimeInterval) {
+        let way = spring("position.x", from: shown(layer, "position.x") ?? from, to: to, response: response, ratio: ratio, at: start)
+        layer.add(way, forKey: key("position.x"))
     }
 
     private static func spring(_ path: String, from: CGFloat, to: CGFloat, response: CGFloat, ratio: CGFloat, at start: CFTimeInterval) -> CASpringAnimation {

@@ -80,12 +80,23 @@ final class BadgeRow: UIView {
             if wraps, x > 0, x + width > bounds.width { x = 0; y += 21 }
             let frame = CGRect(x: x, y: y, width: width, height: 17)
             if label.frame != frame { label.frame = frame; pill.frame = frame }
-            let hidden = !wraps && x + width > bounds.width
-            label.isHidden = hidden
-            pill.isHidden = hidden
+            label.isHidden = false
+            pill.isHidden = false
+            // Without room it is clear, not hidden: it can be seen going (`OrderFan`).
+            let alpha: CGFloat = x + width > bounds.width ? 0 : 1
+            if !wraps, label.alpha != alpha {
+                UIView.performWithoutAnimation {
+                    label.alpha = alpha
+                    pill.alpha = alpha
+                }
+            }
             x += width + 4
         }
     }
+
+    /// PTLab 3.34: which of the badges have room.
+    var room: [Bool] { shown.indices.map { labels[$0].alpha > 0 } }
+    func layers(at index: Int) -> [CALayer] { [pills[index].layer, labels[index].layer] }
 
     override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 17) }
 }
@@ -204,20 +215,24 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // Before the list is filled: a connection seen before is in the accent from the start.
         showLive()
         App.shared.store.library.observe(self) { [weak self] _ in
+            // First: another server chosen with the VPN on is shown in the accent from the start.
+            self?.showLive()
             self?.reload()
             self?.showBar()
-            self?.choiceChanged()
         }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.refresh(keys) }
         App.shared.latency.progress.observe(self) { [weak self] in self?.show($0) }
         App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.list.reconfigureHeaders() }
         App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in
             self?.list.reconfigureRows()
-            self?.changing = false
             self?.showLive()
         }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
-        App.shared.orderChanged.observe(self) { [weak self] in self?.reload() }
+        App.shared.orderChanged.observe(self) { [weak self] in
+            self?.reload()
+            // A restart on another server that came to nothing tells of itself here only.
+            self?.showLive()
+        }
     }
 
     // MARK: Header
@@ -816,15 +831,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     // MARK: What the VPN goes through
 
     /// PTLab 3.32 (the owner: the chosen server and its subscription flow from their own colour
-    /// into the accent as the VPN connects): the connection the accent was last seen coming in
-    /// for. One made while the panel was away is seen as the panel opens next; after that it is
-    /// in the accent from the start.
-    private static var seen: (live: ServerListView.Live, since: Date?)?
+    /// into the accent as the VPN connects): the connection (when it was made) the accent was last
+    /// seen coming in for. One made while the panel was away is seen as the panel opens next;
+    /// after that it is in the accent from the start.
+    private static var seen: Date?
     /// The panel is up: what changes is seen changing.
     private var up = false
-    /// Another server was chosen with the VPN on, and the tunnel has not begun to change yet.
-    private var changing = false
-    private var changes = 0
 
     private var chosen: ServerListView.Live? {
         let library = App.shared.library
@@ -834,12 +846,18 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// What is in the accent now.
     private var live: ServerListView.Live? {
-        let state = App.shared.tunnel.state.value
-        guard state.isOn, let chosen else { return nil }
-        if state == .connected, !changing { return chosen }
-        // On the way to another server («Смена сервера…»): what stays the same stays as it is.
-        guard list.live?.subscription == chosen.subscription else { return nil }
-        return list.live?.node == chosen.node ? chosen : ServerListView.Live(subscription: chosen.subscription, node: nil)
+        let tunnel = App.shared.tunnel
+        guard let chosen else { return nil }
+        // PTLab 3.34 (the owner: a server chosen with the VPN on took the subscription's colour
+        // first, then the accent): the accent, once in, stays while the VPN goes over to another
+        // server, by itself or stopping and starting again. Not in yet — the server was changed
+        // on the way to the first connection — it comes in as the VPN connects.
+        switch tunnel.state.value {
+        case .connected: return chosen
+        case .reasserting: return list.live != nil || Self.seen.map { $0 == tunnel.connectedSince.value } == true ? chosen : nil
+        case .connecting: return list.live != nil ? chosen : nil
+        case .disconnecting, .disconnected: return list.live != nil && App.shared.reconnecting ? chosen : nil
+        }
     }
 
     private func showLive() {
@@ -847,27 +865,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let since = App.shared.tunnel.connectedSince.value
         guard up else {
             // The panel is on its way in: what is new waits until it is up.
-            let known = Self.seen.map { $0.live == next && $0.since == since } ?? !App.shared.cameUp
-            if known || next?.node == nil { list.setLive(next, animated: false) }
+            let known = Self.seen.map { $0 == since } ?? !App.shared.cameUp
+            if known || next == nil { list.setLive(next, animated: false) }
             return
         }
         list.setLive(next, animated: true)
-        if let next, next.node != nil { Self.seen = (next, since) }
-    }
-
-    /// Another server chosen while the VPN is on: in the accent once the VPN goes through it.
-    private func choiceChanged() {
-        guard App.shared.tunnel.state.value == .connected, let shown = list.live, let chosen, shown != chosen else { return }
-        changing = true
-        changes += 1
-        let change = changes
-        showLive()
-        // The system says so in a moment; should it not, the VPN is there by now.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, self.changing, self.changes == change else { return }
-            self.changing = false
-            self.showLive()
-        }
+        if next != nil, let since { Self.seen = since }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1145,7 +1148,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     private func showSubscriptionInfo(_ id: Int64) {
-        present(UINavigationController(rootViewController: SubscriptionInfoViewController(id)), animated: true)
+        let navigation = UINavigationController(rootViewController: SubscriptionInfoViewController(id))
+        navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
+        present(navigation, animated: true)
     }
 
     /// PTLab 3.28 (the owner: moving servers looked like 60 Hz and tore): the pins read
@@ -1319,8 +1324,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         view.addSubview(list)
         list.configureHeader = { [weak self] header, id in
             guard let subscription = App.shared.library.subscription(id) else { return }
-            header.title.text = subscription.name
-            header.title.font = Theme.font(17, .semibold)
+            // PTLab 3.34: its size first, and once: the mock-ups' one came after everything else, and the
+            // way into «Порядок серверов» was worked out with the names larger than they are.
+            // 2.92 (the owner: the mock-up looked finer): 16.
+            let font = Theme.font(Trial.servers == .off ? 17 : 16, .semibold)
+            if header.title.font != font { header.title.font = font }
+            if header.title.text != subscription.name { header.title.text = subscription.name }
             // With a filter on: shown of all.
             let section = self?.list.sections.first { $0.id == id }
             if let section, !section.selected.isEmpty {
@@ -1330,12 +1339,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             }
             header.pinShown = Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
-            header.setOrdering(self?.ordering == true ? header.pinShown : nil)
             if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
             switch Trial.servers {
             case .strip:
-                // 2.92 (the owner: the mock-up looked finer): its sizes.
-                header.title.font = Theme.font(16, .semibold)
                 var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
                 // 4.0.5 (the owner: servers «vanished» from Quattro, the count still 668): a
                 // filter chip left on hid them, and this line gave no sign of it (the plain
@@ -1348,11 +1354,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 let tint = self?.list.live?.subscription == id ? Theme.accentInk : Trial.tint(id)
                 header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             case .tinted:
-                header.title.font = Theme.font(16, .semibold)
                 header.showSummary(Self.headLine(subscription) ?? L("Без лимита"), tint: Trial.tint(id), share: nil, line: nil)
             case .off:
                 break
             }
+            // Last: the way there starts from everything as it is.
+            header.setOrdering(self?.ordering == true ? header.pinShown : nil)
         }
         list.configureRow = { [weak self] row, id, tag in
             guard let subscription = App.shared.library.subscription(id), let node = subscription.node(tag) else { return }
@@ -1437,7 +1444,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.globe.isHidden = emoji != nil
         row.badges.set(model.badges)
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
-        row.setOrdering(ordering ? isPinnedInOrder(subscription.id, node.id) : nil)
         let library = App.shared.library
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
         // PTLab 2.79 (the owner): the chosen server on the accent.
@@ -1455,31 +1461,32 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
             let lit = list.live == ServerListView.Live(subscription: subscription.id, node: node.id)
             row.card.layer.borderColor = (lit ? Theme.accentInk : tint).resolvedColor(with: list.traitCollection).cgColor
-            row.name.textColor = filled ? .white : .label
-            row.check.tintColor = filled ? .white : Theme.accentInk
+            let ink: UIColor = filled ? .white : .label
+            if row.name.textColor != ink { row.name.textColor = ink }
+            if picked { row.check.tintColor = filled ? .white : Theme.accentInk }
         } else {
             if Trial.cardRows, !row.plain { row.tileColor = chosen ? ServerRowView.accentDeep : SurfaceView.container }
             row.restColor = chosen ? ServerRowView.accentRest : nil
             if !Trial.cardRows { row.card.backgroundColor = row.plain ? .clear : SurfaceView.card }
         }
+        let ping: (text: String?, color: UIColor)
         if App.shared.latency.isTesting(subscription.id, node.id) {
-            row.ping.text = nil
+            ping = (nil, row.ping.textColor)
             row.spinner.startAnimating()
         } else {
             row.spinner.stopAnimating()
             switch App.shared.latency.entry(subscription.id, node.id)?.result {
-            case let .delay(value)?:
-                row.ping.text = "\(value) ms"
-                row.ping.textColor = .label
-            case let .failed(reason)?:
-                row.ping.text = reason.title
-                row.ping.textColor = .secondaryLabel
-            case nil:
-                row.ping.text = "—"
-                row.ping.textColor = .tertiaryLabel
+            case let .delay(value)?: ping = ("\(value) ms", .label)
+            case let .failed(reason)?: ping = (reason.title, .secondaryLabel)
+            case nil: ping = ("—", .tertiaryLabel)
             }
         }
-        if Trial.servers == .tinted, !row.check.isHidden, !row.plain { row.ping.textColor = .white }
+        // Set only when it is another one: the label is laid out and drawn again each time.
+        if row.ping.text != ping.text { row.ping.text = ping.text }
+        let ink = Trial.servers == .tinted && !row.check.isHidden && !row.plain ? .white : ping.color
+        if row.ping.textColor != ink { row.ping.textColor = ink }
+        // Last: the way there starts from everything as it is.
+        row.setOrdering(ordering ? isPinnedInOrder(subscription.id, node.id) : nil)
     }
 
     private func sortedNodes(_ subscription: Subscription) -> [ServerNode] {

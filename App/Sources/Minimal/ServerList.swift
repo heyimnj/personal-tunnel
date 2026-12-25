@@ -372,6 +372,14 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     let sliding = PassThroughView()
     /// Keeps the content inside the card (a plain rectangle).
     private let clip = PassThroughView()
+
+    /// PTLab 3.34: the width of what a stack may hide. Hidden, the stack takes it down to nothing;
+    /// were both required, each hiding would cost Auto Layout a conflict to report and to undo.
+    static func room(_ width: NSLayoutConstraint) {
+        width.priority = UILayoutPriority(999)
+        width.isActive = true
+    }
+
     /// Height of the content; the view itself may be shorter while it is uncovered.
     var contentHeight: CGFloat = 63
     /// PTLab 3.10: how much shorter than the content the actions' plate is (an open
@@ -389,7 +397,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     var tileRadius: CGFloat = 14
     /// The card's colour, which the plate takes.
     var tileColor: UIColor = SurfaceView.card {
-        didSet { plate.tint = tileColor }
+        didSet { if tileColor != oldValue { plate.tint = tileColor } }
     }
     var onOpen: ((SwipeRow) -> Void)?
     /// 3.8 beta 4 (the owner, for the rules): with this, a long swipe (past half the
@@ -424,37 +432,38 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     var actions: [SwipeAction] = [] {
         didSet {
             railStale = true
-            if !plate.buttons.isEmpty || offset != 0 {
-                let built = plate.buttons
-                rebuildRail()
-                // New buttons (other actions) are drawn once before they are swiped.
-                if offset == 0, !plate.buttons.isEmpty, plate.buttons.map(ObjectIdentifier.init) != built.map(ObjectIdentifier.init) {
-                    prepared = false
-                    prepareSoon()
-                }
-            } else if !actions.isEmpty {
-                prepareSoon()
-            }
+            if !plate.buttons.isEmpty || offset != 0 { rebuildRail() }
+            if offset == 0 { wantPlate() }
         }
     }
 
     /// 3.1.6: the plate is built just after the row appears, between frames of
     /// nothing, so the first swipe only moves views that already exist.
-    private var preparing = false
+    ///
+    /// PTLab 3.34 (the owner's video: closing subscriptions, something jerked now and then): just
+    /// after was in the middle of the very motion that had brought the row. The list is asked to
+    /// find the time (`ServerListView.lookAhead`); without one it is a moment later, as before.
+    func wantPlate() {
+        guard !wantsPlate, !actions.isEmpty, railStale || !prepared else { return }
+        wantsPlate = true
+        if let onPlateWanted { onPlateWanted(); return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in self?.preparePlate() }
+    }
+
+    private(set) var wantsPlate = false
+    var onPlateWanted: (() -> Void)?
     /// The current buttons have been drawn once.
     private var prepared = false
-    private func prepareSoon() {
-        guard !preparing else { return }
-        preparing = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            guard let self else { return }
-            self.preparing = false
-            guard self.window != nil, !self.isHidden, !self.actions.isEmpty, self.offset == 0, !self.panning else { return }
-            if self.railStale { self.rebuildRail() }
-            guard !self.prepared else { return }
-            self.prepared = true
-            self.warmPlate()
-        }
+
+    func preparePlate() {
+        wantsPlate = false
+        guard window != nil, !isHidden, !actions.isEmpty, offset == 0, !panning else { return }
+        if railStale { rebuildRail() }
+        guard !prepared else { return }
+        prepared = true
+        // The new buttons' own layout first: it folds the plate away.
+        layoutIfNeeded()
+        warmPlate()
     }
 
     /// 3.1.7: the plate is really drawn once before the first swipe, at full width
@@ -502,11 +511,15 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
 
     private func rebuildRail() {
         railStale = false
+        let built = plate.buttons.map(ObjectIdentifier.init)
         plate.set(actions) { [weak self] action in
             Haptics.tap()
             self?.close(animated: true)
             action.handler()
         }
+        // The same buttons, doing the same for another server: nothing to lay out or to draw.
+        guard plate.buttons.map(ObjectIdentifier.init) != built else { return }
+        prepared = false
         setNeedsLayout()
     }
 
@@ -566,6 +579,8 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     }
 
     var isOpen: Bool { offset < -1 || (spring.isRunning && spring.target < -1) }
+    /// In the finger's hand, or on its way after it.
+    var isMoving: Bool { panning || spring.isRunning }
 
     func close(animated: Bool) { set(offset: 0, animated: animated, velocity: 0) }
 
@@ -846,6 +861,8 @@ final class ServerRowView: SwipeRow {
     let order = OrderTools()
     private let orderSpace = UIView()
     private(set) var key: (subscription: Int64, node: String) = (0, "")
+    /// PTLab 3.34: the state of the list it was filled at (`ServerListView.edition`).
+    var edition = -1
     /// A single server shown on its own: the subscription surface is its card.
     /// The plate takes the subscription's rounding then (3.1.2), and the surface lets
     /// the card's content move out past its sides.
@@ -879,7 +896,8 @@ final class ServerRowView: SwipeRow {
         check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
         // 3.1.12: a long name gives way (…) and the checkmark stays whole beside it.
-        check.setContentCompressionResistancePriority(.required, for: .horizontal)
+        // (Short of required, as `room`: hidden, it takes none.)
+        check.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         spinner.color = Theme.accentInk
         spinner.hidesWhenStopped = true
@@ -931,7 +949,7 @@ final class ServerRowView: SwipeRow {
         mark.setContentHuggingPriority(.required, for: .horizontal)
         orderSpace.isHidden = true
         orderSpace.isUserInteractionEnabled = false
-        orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10).isActive = true
+        Self.room(orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10))
         let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace, orderSpace])
         row.setCustomSpacing(0, after: pingSpace)
         row.setCustomSpacing(8, after: text)
@@ -964,7 +982,7 @@ final class ServerRowView: SwipeRow {
             self.order.show(pinned: pinned)
         }
         guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
-        OrderFan.turn(self, tools: order, opening: pinned != nil, home: nil, aside: [pingButton, check], texts: [name, badges], change: change)
+        OrderFan.turn(self, tools: order, opening: pinned != nil, home: nil, aside: [pingButton, check], names: [name], chips: badges, change: change)
     }
 
     /// PTLab 3.32: `change` gives the chosen server's outline another colour; it is seen going there.
@@ -984,7 +1002,8 @@ final class ServerRowView: SwipeRow {
     /// the name keeps its width (it shrank at the end of the way in).
     func setMark(_ selected: Bool?) {
         SelectionMark.apply(selected, to: mark)
-        pingWidth?.constant = selected != nil ? 60 : 96
+        let width: CGFloat = selected != nil ? 60 : 96
+        if let pingWidth, pingWidth.constant != width { pingWidth.constant = width }
     }
 
     /// PTLab 2.44 (the owner: the lifted picture lay over the row — two names, two sets of
@@ -1271,6 +1290,9 @@ final class SubscriptionHeaderView: SwipeRow {
     private let orderSpace = UIView()
     /// The pin by the name, as configured (it gives way to the order's own pin).
     var pinShown = false
+    /// PTLab 3.34: the room of that pin. The pin itself stands over it: it can be seen going
+    /// while the row has already given its room away (`OrderFan`).
+    private let pinSpace = UIView()
     /// The count's pill, a plain layer behind it (no masking).
     private let countPill = UIView()
     /// The open head's card while it is swiped (3.1.2): it moves with the head.
@@ -1294,7 +1316,8 @@ final class SubscriptionHeaderView: SwipeRow {
         layer.cornerCurve = .continuous
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         pin.tintColor = Theme.accentInk
-        pin.setContentHuggingPriority(.required, for: .horizontal)
+        pin.alpha = 0
+        pinSpace.isHidden = true
         chevron.tintColor = .secondaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         count.textAlignment = .center
@@ -1340,8 +1363,8 @@ final class SubscriptionHeaderView: SwipeRow {
             chevron.isHidden = true
         }
         orderSpace.isHidden = true
-        orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10).isActive = true
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pin, UIView(), spinner, count, chevron, orderSpace])
+        Self.room(orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10))
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pinSpace, UIView(), spinner, count, chevron, orderSpace])
         if let first = lead.first { row.setCustomSpacing(12, after: first) }
         row.setCustomSpacing(12, after: count)
         row.setCustomSpacing(6, after: mark)
@@ -1360,7 +1383,14 @@ final class SubscriptionHeaderView: SwipeRow {
         } else {
             row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
         }
-        NSLayoutConstraint.activate([count.heightAnchor.constraint(equalToConstant: 24), count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34)])
+        count.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        Self.room(count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34))
+        pin.translatesAutoresizingMaskIntoConstraints = false
+        sliding.addSubview(pin)
+        NSLayoutConstraint.activate([
+            pin.leadingAnchor.constraint(equalTo: titled.trailingAnchor, constant: 8), pin.centerYAnchor.constraint(equalTo: row.centerYAnchor),
+        ])
+        Self.room(pinSpace.widthAnchor.constraint(equalToConstant: ceil(pin.intrinsicContentSize.width)))
         sliding.addSubview(order)
         NSLayoutConstraint.activate([
             order.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -10),
@@ -1435,12 +1465,13 @@ final class SubscriptionHeaderView: SwipeRow {
         let change = {
             if self.orderSpace.isHidden != (pinned == nil) { self.orderSpace.isHidden = pinned == nil }
             let inline = self.pinShown && pinned == nil
-            if self.pin.isHidden == inline { self.pin.isHidden = !inline }
+            if self.pinSpace.isHidden == inline { self.pinSpace.isHidden = !inline }
+            self.pin.alpha = inline ? 1 : 0
             self.order.show(pinned: pinned)
         }
         guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
         OrderFan.turn(self, tools: order, opening: pinned != nil, home: chevron.isHidden ? nil : chevron, aside: [chevron, spinner],
-                      texts: [title, summary], inline: pin, change: change)
+                      names: [title, summary], inline: pin, change: change)
     }
 
     /// PTLab 3.32: `change` gives the traffic bar another colour (`showSummary`); it is seen going there.
@@ -1470,33 +1501,58 @@ final class SubscriptionHeaderView: SwipeRow {
 
 /// The tags an open subscription can be narrowed by (protocol, security,
 /// transport, Vision, Xray): «Все» and the subscription's own, several at once.
-final class FilterBar: UIScrollView {
+///
+/// PTLab 3.34 (the owner's video): the bar is the window the tags are seen through. It is
+/// uncovered and covered again by a subscription's moving edge; the tags keep their full height
+/// (`room`) and their place meanwhile, as the servers do. The bar itself was the scroll view: each
+/// frame of an opening and a closing gave it another height, and Auto Layout squeezed every tag anew.
+final class FilterBar: UIView {
     var onPick: ((String?) -> Void)?
+    // Never without height: Auto Layout would have no room for the tags' margins.
+    private let strip = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 40))
     private let stack = UIStackView(.horizontal, spacing: 6, alignment: .center, [])
     private var shown: (tags: [String], selected: Set<String>) = ([], [])
+    /// The height the tags are laid out for, however little of the bar there is to see.
+    var room: CGFloat = 40 {
+        didSet { if room != oldValue { setNeedsLayout() } }
+    }
+    var contentInset: UIEdgeInsets {
+        get { strip.contentInset }
+        set { strip.contentInset = newValue }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        showsHorizontalScrollIndicator = false
-        alwaysBounceHorizontal = true
         clipsToBounds = true
-        contentInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
-        addSubview(stack)
+        strip.showsHorizontalScrollIndicator = false
+        strip.alwaysBounceHorizontal = true
+        strip.contentInsetAdjustmentBehavior = .never
+        strip.contentInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+        addSubview(strip)
+        strip.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: contentLayoutGuide.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor, constant: -4),
-            stack.heightAnchor.constraint(equalTo: frameLayoutGuide.heightAnchor, constant: -8),
+            stack.leadingAnchor.constraint(equalTo: strip.contentLayoutGuide.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: strip.contentLayoutGuide.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: strip.contentLayoutGuide.topAnchor, constant: 4),
+            stack.bottomAnchor.constraint(equalTo: strip.contentLayoutGuide.bottomAnchor, constant: -4),
+            stack.heightAnchor.constraint(equalTo: strip.frameLayoutGuide.heightAnchor, constant: -8),
         ])
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let whole = CGRect(x: 0, y: 0, width: bounds.width, height: max(room, bounds.height))
+        if strip.frame != whole { strip.frame = whole }
+    }
+
+    func shows(tags: [String], selected: Set<String>) -> Bool { tags == shown.tags && selected == shown.selected }
+
     func show(tags: [String], selected: Set<String>) {
-        guard tags != shown.tags || selected != shown.selected else { return }
+        guard !shows(tags: tags, selected: selected) else { return }
         shown = (tags, selected)
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         stack.addArrangedSubview(chip(L("Все"), on: selected.isEmpty) { [weak self] in self?.onPick?(nil) })
@@ -1743,6 +1799,8 @@ final class SurfaceView: UIView {
     private var edgeInk: CGColor? { edgeColour?.resolvedColor(with: traitCollection).cgColor }
     /// The accent on its way in along the card's rim (`AccentFlow`).
     private var flow: AccentFlow?
+    /// How long it takes; nil: it is not on its way.
+    var flowTime: CFTimeInterval? { flow?.time }
 
     /// How the edge takes its new colour.
     enum Turn {
@@ -1856,6 +1914,7 @@ final class SurfaceView: UIView {
         noteClip.isHidden = true
         noteClip.addSubview(note)
         addSubview(noteClip)
+        filters.room = ServerListView.filterHeight
         // Over everything: a server's card carried or swiped is never under the head.
         addSubview(body)
         filters.isHidden = true
@@ -2183,7 +2242,7 @@ final class SurfaceView: UIView {
             let body = CGSize(width: bounds.width, height: max(0, bounds.height - top))
             var move = CGAffineTransform(translationX: -filters.frame.minX, y: top - filters.frame.minY)
             let outline = Self.cardPath(body, top: hollow, bottom: bodyRadius).copy(using: &move)
-            partMask.frame = CGRect(origin: filters.contentOffset, size: filters.bounds.size)
+            partMask.frame = filters.bounds
             partMask.path = outline
             if filters.layer.mask !== partMask { filters.layer.mask = partMask }
         } else if filters.layer.mask === partMask {
@@ -2310,6 +2369,8 @@ final class ServerListView: UIScrollView {
     static let tail: CGFloat = 5
     /// What is left under the last card at rest: what an opening card is cut at (PTLab 3.5).
     static let bottomRoom: CGFloat = rowPitch - rowHeight - 3 + tail
+    /// How far past the screen the rows are in place.
+    static let beyond: CGFloat = 120
     static let gap: CGFloat = 10
 
     /// Room above the first subscription (the search field lives there).
@@ -2343,7 +2404,7 @@ final class ServerListView: UIScrollView {
     var ordering = false {
         didSet {
             guard ordering != oldValue else { return }
-            if ordering { prepareOrdering() } else { dropLift(animated: false) }
+            if !ordering { dropLift(animated: false) }
         }
     }
     var onPin: ((Int64, String?) -> Void)?
@@ -2352,11 +2413,10 @@ final class ServerListView: UIScrollView {
     var isPinned: ((Int64, String?) -> Bool)?
 
     /// PTLab 3.32 (the owner: the chosen server and its subscription flow from their own colour into
-    /// the accent as the VPN connects): what the VPN goes through. `node`: nil while it changes
-    /// its server within the subscription.
+    /// the accent as the VPN connects): what the VPN goes through.
     struct Live: Equatable {
         var subscription: Int64
-        var node: String?
+        var node: String
     }
 
     private(set) var live: Live?
@@ -2368,7 +2428,14 @@ final class ServerListView: UIScrollView {
         guard next != last else { return }
         live = next
         let seen = animated && window != nil && UIApplication.shared.applicationState == .active
-        var flows = false
+        // PTLab 3.34 (the owner: another server chosen with the VPN on was outlined in the
+        // subscription's colour first, and in the accent only once the VPN went through it): it is
+        // outlined in the accent at once. The accent runs into another subscription as before,
+        // but from the choice on.
+        let moved = last != nil && next != nil
+        // After a moment: a subscription just connected may be on its way up the list.
+        let wait: CFTimeInterval = moved ? 0.05 : 0.25
+        var flow: CFTimeInterval?
         if last?.subscription != next?.subscription {
             for section in sections where section.id == last?.subscription || section.id == next?.subscription {
                 guard let surface = surfaces[section.id] else { continue }
@@ -2379,26 +2446,28 @@ final class ServerListView: UIScrollView {
                     continue
                 }
                 if on, let down = flowRoom(section, surface) {
-                    // After a moment: a subscription just connected may be on its way up the list.
-                    surface.setLive(true, .flow(after: 0.25, down: down))
-                    flows = true
+                    surface.setLive(true, .flow(after: wait, down: down))
+                    flow = surface.flowTime
                 } else {
                     surface.setLive(on, .fade)
                 }
-                // The traffic bar follows as the accent comes down the edge beside it.
-                surface.header.easeBar(after: on && flows ? 0.65 : 0, over: on && flows ? 0.7 : 0.45) { configureHeader?(surface.header, section.id) }
+                // The traffic bar follows as the accent comes up the edge beside it.
+                let bar = on ? flow : nil
+                surface.header.easeBar(after: bar.map { wait + $0 * 0.5 } ?? 0, over: bar.map { $0 * 0.5 } ?? 0.45) { configureHeader?(surface.header, section.id) }
             }
         }
         for row in rows.values {
             let was = last?.subscription == row.key.subscription && last?.node == row.key.node
             let now = next?.subscription == row.key.subscription && next?.node == row.key.node
             guard was != now else { continue }
-            guard seen else {
+            guard seen, !moved else {
                 configureRow?(row, row.key.subscription, row.key.node)
                 continue
             }
-            row.easeOutline(after: now && flows ? 0.6 : 0, over: now ? 0.8 : 0.45) { configureRow?(row, row.key.subscription, row.key.node) }
+            row.easeOutline(after: now && flow != nil ? 0.6 : 0, over: now ? 0.8 : 0.45) { configureRow?(row, row.key.subscription, row.key.node) }
         }
+        for row in pool where [last, next].contains(Live(subscription: row.key.subscription, node: row.key.node)) { row.edition = -1 }
+        lookAhead()
     }
 
     /// How far down its card the accent can be seen running; nil: it is not to run — the card's
@@ -2431,6 +2500,9 @@ final class ServerListView: UIScrollView {
     /// Rows not in use, hidden where they last were (PTLab 3.32): the longest unused first,
     /// each still filled with the server it showed last, for when that one is wanted again.
     private var pool: [ServerRowView] = []
+    /// PTLab 3.34: goes up with everything a row may show otherwise from then on (a ping, the choice, the
+    /// accent, the order): one filled since then, for the very server it is wanted for, is right as it is.
+    private var edition = 0
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
     private weak var openSwipe: SwipeRow?
@@ -2462,6 +2534,12 @@ final class ServerListView: UIScrollView {
 
     override func touchesShouldCancel(in view: UIView) -> Bool { true }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        // The chosen server's outline is a plain colour, worked out as its row was filled.
+        if let previous, previous.hasDifferentColorAppearance(comparedTo: traitCollection) { reconfigureRows() }
+    }
+
     // MARK: Data
 
     func isOpen(_ id: Int64) -> Bool { (springs[id]?.target ?? 0) > 0.5 }
@@ -2488,6 +2566,8 @@ final class ServerListView: UIScrollView {
             return
         }
         awaited = nil
+        edition += 1
+        defer { lookAhead() }
         // 3.3 beta 4: the same content again (the list is told twice about one
         // choice: the library and the order) keeps its rows and any glide under
         // way. Recycling them mid-glide sent cards under other servers' names
@@ -2527,6 +2607,7 @@ final class ServerListView: UIScrollView {
                 let surface = SurfaceView()
                 surface.header.tap.onTap = { [weak self] in self?.tappedHeader(section.id) }
                 surface.filters.onPick = { [weak self] tag in self?.onFilter?(section.id, tag) }
+                surface.header.onPlateWanted = { [weak self] in self?.beginLooking() }
                 surface.header.onOpen = { [weak self] row in self?.swipeStarted(row) }
                 // The head's card gives way to its buttons: the surface when the
                 // subscription is closed, the head's own card when it is open.
@@ -2542,8 +2623,9 @@ final class ServerListView: UIScrollView {
             for (key, row) in rows { recycle(row); rows[key] = nil }
             for surface in surfaces.values { surface.layer.removeAllAnimations() }
         }
-        // Rows are built ahead, so the first frames of a disclosure only place them.
-        while pool.count < 16 { pool.append(makeRow()) }
+        // Rows are built ahead, so the first frames of a disclosure only place them. Once the panel
+        // is up, they are built while nothing moves (`lookAhead`).
+        while !up, pool.count < 16 { pool.append(makeRow()) }
         reconfigureHeaders()
         if unchanged {
             reconfigureRows()
@@ -2723,6 +2805,7 @@ final class ServerListView: UIScrollView {
             guard nodes.contains(row.key.node), rows[key] == nil else { recycle(row); continue }
             rows[key] = row
             row.layer.zPosition = 0
+            if row.edition != edition { fill(row, section.id, row.key.node) }
             // Its place is its own at once (the list sets it), what is seen glides there.
             UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
                 row.transform = .identity
@@ -2742,14 +2825,25 @@ final class ServerListView: UIScrollView {
     /// Swipe actions again (none while selecting), for every row and head.
     func reloadActions() {
         closeSwipe()
-        for row in rows.values { row.actions = actionsForRow?(row.key.subscription, row.key.node) ?? [] }
+        renew { row in row.actions = actionsForRow?(row.key.subscription, row.key.node) ?? [] }
         reconfigureHeaders()
     }
 
     func reconfigureRows(_ match: (Int64, String) -> Bool = { _, _ in true }) {
-        for row in rows.values where match(row.key.subscription, row.key.node) {
-            configureRow?(row, row.key.subscription, row.key.node)
+        renew(match) { row in configureRow?(row, row.key.subscription, row.key.node) }
+    }
+
+    /// What some rows show has changed: those in use take it at once (they are never out of date),
+    /// those waiting before they are shown next. The others are as good as they were.
+    private func renew(_ match: (Int64, String) -> Bool = { _, _ in true }, _ change: (ServerRowView) -> Void) {
+        let last = edition
+        edition += 1
+        for row in rows.values {
+            if match(row.key.subscription, row.key.node) { change(row) }
+            row.edition = edition
         }
+        for row in pool where row.edition == last && !match(row.key.subscription, row.key.node) { row.edition = edition }
+        lookAhead()
     }
 
     func row(for subscription: Int64, node: String) -> ServerRowView? { rows[Self.key(subscription, node)] }
@@ -2827,6 +2921,7 @@ final class ServerListView: UIScrollView {
             link = nil
         }
         layoutList()
+        lookAhead()
     }
 
     // MARK: Clock
@@ -2863,6 +2958,7 @@ final class ServerListView: UIScrollView {
         if !moving {
             link.invalidate()
             self.link = nil
+            lookAhead()
         }
     }
 
@@ -2952,7 +3048,6 @@ final class ServerListView: UIScrollView {
                 if surface.note.frame != full { surface.note.frame = full }
                 let clip = CGRect(x: Self.noteInset, y: stripTop + 2, width: full.width, height: max(0, min(full.height, noteShown - 2)))
                 if surface.noteClip.frame != clip { surface.noteClip.frame = clip }
-                surface.noteClip.alpha = max(0, min(1, noteShown / noteHeight))
                 // PTLab 2.80 (the owner): the description comes and goes as the servers do.
                 // 2.82 (the owner's video: closing, it stayed after the servers had gone): over
                 // a server card's distance, not its own taller one — it goes as one more card.
@@ -2966,7 +3061,6 @@ final class ServerListView: UIScrollView {
                 surface.filters.show(tags: section.tags, selected: section.selected)
                 let filterFrame = CGRect(x: 0, y: stripTop, width: width, height: min(Self.filterHeight, filtersShown))
                 if surface.filters.frame != filterFrame { surface.filters.frame = filterFrame }
-                surface.filters.alpha = min(1, filtersShown / Self.filterHeight)
                 Self.settle(surface.filters, shown: filtersShown, over: Self.filterHeight + Self.tail + 3)
             }
             surface.show(progress: min(1, progress), standalone: section.standalone, closing: !isOpen(section.id))
@@ -2981,13 +3075,13 @@ final class ServerListView: UIScrollView {
                 let radius = surface.shownCornerRadius
                 let inCorner = surface.filters.frame.maxY > surface.bounds.height - radius - 0.5
                 if inCorner {
-                    // The card in the mask's space (the mask covers the bar's visible area).
+                    // The card in the bar's own space.
                     let card = CGRect(x: -surface.filters.frame.minX, y: -surface.filters.frame.minY,
                                       width: surface.bounds.width, height: surface.bounds.height)
                     let mask = (surface.filters.layer.mask as? CAShapeLayer) ?? CAShapeLayer()
                     CATransaction.begin()
                     CATransaction.setDisableActions(true)
-                    mask.frame = CGRect(origin: CGPoint(x: surface.filters.contentOffset.x, y: surface.filters.contentOffset.y), size: surface.filters.bounds.size)
+                    mask.frame = surface.filters.bounds
                     mask.path = CGPath(roundedRect: card, cornerWidth: radius, cornerHeight: radius, transform: nil)
                     CATransaction.commit()
                     if surface.filters.layer.mask !== mask { surface.filters.layer.mask = mask }
@@ -3064,7 +3158,7 @@ final class ServerListView: UIScrollView {
 
     /// Creates, reuses and positions the server rows that are on screen.
     private func placeRows() {
-        let visible = CGRect(x: 0, y: contentOffset.y - 120, width: bounds.width, height: bounds.height + 240)
+        let visible = CGRect(x: 0, y: contentOffset.y - Self.beyond, width: bounds.width, height: bounds.height + 2 * Self.beyond)
         var used = Set<String>()
         for section in sections {
             guard let surface = surfaces[section.id] else { continue }
@@ -3129,13 +3223,16 @@ final class ServerListView: UIScrollView {
         }
         // The one that showed this very server last, if it waits: its texts are drawn already.
         let row: ServerRowView
-        if let index = pool.lastIndex(where: { $0.key.subscription == subscription && $0.key.node == node }) {
+        if let index = waiting(subscription, node) {
             row = pool.remove(at: index)
         } else {
             row = pool.isEmpty ? makeRow() : pool.removeFirst()
         }
+        // PTLab 3.34 (the owner's video: closing subscriptions, a frame came late each time a server
+        // came into view): nothing has changed since it was filled for this server — it is shown as it is.
+        let known = row.key.subscription == subscription && row.key.node == node && row.edition == edition && row.plain == plain
         row.bind(subscription, node)
-        row.plain = plain
+        if !known { row.plain = plain }
         // A lone server has no card of its own: the surface gives way instead.
         if plain {
             row.onSlide = { [weak surface] offset in surface?.setPull(-offset) }
@@ -3143,109 +3240,203 @@ final class ServerListView: UIScrollView {
             row.onSlide = nil
         }
         row.close(animated: false)
-        configureRow?(row, subscription, node)
-        row.actions = actionsForRow?(subscription, node) ?? []
+        if known { row.wantPlate() } else { fill(row, subscription, node) }
         if row.superview !== surface.body { surface.body.addSubview(row) }
         row.alpha = 1
         row.isHidden = false
         rows[key] = row
+        lookAhead()
         return row
     }
 
-    private var prewarmed = false
+    private func fill(_ row: ServerRowView, _ subscription: Int64, _ node: String) {
+        configureRow?(row, subscription, node)
+        row.actions = actionsForRow?(subscription, node) ?? []
+        row.edition = edition
+    }
 
-    /// PTLab 3.3 (the owner's video: a big subscription, tapped the first time after the
-    /// panel opened, stood still for about a third of a second before it moved — longer
-    /// right after launch): the first open built everything at once — the filter chips,
-    /// the description, the first server cards, and drew their names (emoji and flags the
-    /// first time are slow to draw). Once the panel is up, that is done ahead, a piece per
-    /// run-loop turn so nothing on screen waits: the chips and the description laid out,
-    /// a few cards made, filled with the subscription's first servers, drawn once
-    /// offscreen and kept for the open.
+    /// The place in the pool of the row that showed this server last.
+    private func waiting(_ subscription: Int64, _ node: String) -> Int? {
+        pool.lastIndex { $0.key.subscription == subscription && $0.key.node == node }
+    }
+
+    // MARK: Ahead
+
+    /// PTLab 3.34 (the owner's video: closing subscriptions one after another, something jerked
+    /// now and then): a frame came one refresh late where a server came into view (it was filled there
+    /// and then), a quarter of a second after that (its swipe's buttons were built) and while the tags folded
+    /// (laid out on every frame). What can be done ahead is done here, once nothing has moved for a moment, a
+    /// piece per turn of the run loop: the buttons of the rows in view, the tags and the descriptions
+    /// of the closed subscriptions, the servers likely to come into view next.
+    ///
+    /// The first of it was PTLab 3.3's (the owner's video: a big subscription, tapped the first time after
+    /// the panel opened, stood still for about a third of a second before it moved — longer
+    /// right after launch): the first open built everything at once, and emoji and flags are slow to
+    /// draw the first time.
+    private func lookAhead() {
+        calm = CACurrentMediaTime() + 0.2
+        pieces = 0
+        beginLooking()
+    }
+
+    /// The panel is on the screen: from here on, and now at once.
     func prewarm() {
-        guard !prewarmed, bounds.width > 0 else { return }
-        prewarmed = true
-        var steps: [() -> Void] = []
+        guard bounds.width > 0 else { return }
+        up = true
+        calm = 0
+        pieces = 0
+        beginLooking()
+    }
+
+    private var up = false
+    /// Nothing is prepared before this moment: something has just moved, or changed.
+    private var calm: CFTimeInterval = 0
+    private var looking = false
+    /// Done since then. There are a few dozen of them at most: it never goes on and on.
+    private var pieces = 0
+    /// Shown, where it cannot be seen, for the screen to draw it: hidden the next time round.
+    private weak var drawing: UIView?
+
+    private var isMoving: Bool {
+        link != nil || lift != nil || risen != nil || isTracking || isDragging || isDecelerating || openSwipe?.isMoving == true
+    }
+
+    private func beginLooking() {
+        guard up, !looking else { return }
+        looking = true
+        look(after: calm - CACurrentMediaTime())
+    }
+
+    private func look(after time: CFTimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.012, time)) { [weak self] in
+            guard let self else { return }
+            self.putAway()
+            let wait = self.calm - CACurrentMediaTime()
+            if self.window == nil {
+                self.looking = false
+            } else if wait > 0 || self.isMoving {
+                self.look(after: max(0.05, wait))
+            } else if self.pieces < 150, self.prepareNext() {
+                self.pieces += 1
+                self.look(after: 0)
+            } else {
+                self.looking = false
+            }
+        }
+    }
+
+    /// One piece; false: everything is ready.
+    private func prepareNext() -> Bool {
         let width = bounds.width - 2 * Self.margin
+        if let row = rows.values.first(where: { $0.wantsPlate }) {
+            row.preparePlate()
+            return true
+        }
+        if let surface = surfaces.values.first(where: { $0.header.wantsPlate }) {
+            surface.header.preparePlate()
+            return true
+        }
         // PTLab 3.9 (the owner's video: an open subscription's description jumped once as the
         // panel came up): an open one is laid out already — it is left alone; the note is
         // sized as the layout sizes it.
         for section in sections where !section.standalone && !isOpen(section.id) {
-            let id = section.id
-            if !section.tags.isEmpty {
-                steps.append { [weak self] in
-                    guard let self, let surface = self.surfaces[id], !self.isOpen(id) else { return }
-                    surface.filters.show(tags: section.tags, selected: section.selected)
-                    surface.filters.frame.size.width = width
-                    surface.filters.layoutIfNeeded()
-                }
+            guard let surface = surfaces[section.id] else { continue }
+            if !section.tags.isEmpty, !surface.filters.shows(tags: section.tags, selected: section.selected) {
+                surface.filters.show(tags: section.tags, selected: section.selected)
+                surface.filters.frame.size = CGSize(width: width, height: 0)
+                surface.filters.layoutIfNeeded()
+                draw(surface.filters)
+                return true
             }
-            if section.hasNote, let note = section.note {
-                steps.append { [weak self] in
-                    guard let self, let surface = self.surfaces[id], !self.isOpen(id) else { return }
-                    let height = max(1, self.noteHeight(section) - 8)
-                    surface.note.text = note
-                    surface.note.frame.size = CGSize(width: width - 2 * Self.noteInset, height: height)
-                    Self.draw(surface.note)
-                }
+            if section.hasNote, surface.note.text != section.note {
+                surface.note.text = section.note
+                surface.note.frame = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: max(1, noteHeight(section) - 8))
+                surface.noteClip.frame.size.height = 0
+                draw(surface.noteClip)
+                return true
             }
+        }
+        let servers = expected()
+        guard let next = servers.first(where: { !isReady($0) }), let surface = surfaces[next.section.id] else { return false }
+        let id = next.section.id
+        // The row that showed it last; else the longest unused of those not expected themselves.
+        let row: ServerRowView
+        if let index = waiting(id, next.node) ?? pool.firstIndex(where: { row in
+            !servers.contains { $0.section.id == row.key.subscription && $0.node == row.key.node }
+        }) {
+            row = pool.remove(at: index)
+        } else {
+            row = makeRow()
+        }
+        row.bind(id, next.node)
+        if row.plain { row.plain = false }
+        row.close(animated: false)
+        fill(row, id, next.node)
+        // In its very place: under the closed subscription's edge, or off the screen.
+        row.contentHeight = Self.rowHeight
+        row.cardInset = Self.rowInset
+        row.frame = CGRect(x: 0, y: rowsTop(next.section) + 3 + CGFloat(next.index) * Self.rowPitch, width: width, height: Self.rowHeight)
+        if row.superview !== surface.body { surface.body.addSubview(row) }
+        row.layoutIfNeeded()
+        pool.append(row)
+        draw(row)
+        row.preparePlate()
+        return true
+    }
+
+    private func draw(_ view: UIView) {
+        view.isHidden = false
+        view.alpha = 1
+        drawing = view
+    }
+
+    private func putAway() {
+        guard let view = drawing else { return }
+        drawing = nil
+        // Wanted meanwhile, it stays.
+        if let row = view as? ServerRowView {
+            guard pool.contains(where: { $0 === row }) else { return }
+            row.isHidden = true
+            row.alpha = 0
+        } else if view.frame.height < 0.5 {
+            view.isHidden = true
+        }
+    }
+
+    /// A server that a subscription opening or closing, or a scroll, may bring into view.
+    private struct Expected {
+        let section: Section
+        let index: Int
+        var node: String { section.nodes[index] }
+    }
+
+    private func isReady(_ server: Expected) -> Bool {
+        if rows[Self.key(server.section.id, server.node)] != nil { return true }
+        guard let index = waiting(server.section.id, server.node) else { return false }
+        return pool[index].edition == edition
+    }
+
+    private func expected() -> [Expected] {
+        let subscriptions = sections.filter { !$0.standalone }
+        var servers: [Expected] = []
+        // Past what is laid out already (`placeRows`): more below, where a closing brings them in from.
+        for section in subscriptions where isOpen(section.id) {
+            guard let surface = surfaces[section.id] else { continue }
+            let top = surface.frame.minY + rowsTop(section)
+            let first = Int(floor((contentOffset.y - Self.beyond - top) / Self.rowPitch))
+            let last = Int(ceil((contentOffset.y + bounds.height + Self.beyond - top) / Self.rowPitch))
+            let near = Array(last + 1 ... last + 8) + (first - 4 ..< first).reversed()
+            servers += near.filter(section.nodes.indices.contains).map { Expected(section: section, index: $0) }
         }
         // The first servers of each subscription, about a screen's worth in all.
-        let perSection = max(4, 16 / max(1, sections.filter { !$0.standalone }.count))
-        var count = 0
-        for section in sections where !section.standalone {
-            for node in section.nodes.prefix(perSection) where count < 16 {
-                count += 1
-                let id = section.id
-                steps.append { [weak self] in
-                    // One of the blank rows made for the list, filled ahead for this very server.
-                    guard let self, self.rows[Self.key(id, node)] == nil, let index = self.pool.firstIndex(where: { $0.key.node.isEmpty }) else { return }
-                    let row = self.pool.remove(at: index)
-                    row.bind(id, node)
-                    self.configureRow?(row, id, node)
-                    Self.prepare(row, width: width)
-                    row.close(animated: false)
-                    self.pool.append(row)
-                }
-            }
-        }
-        spread(steps)
-    }
-
-    /// Work done ahead, a piece per run-loop turn, so nothing on screen waits for it.
-    private func spread(_ steps: [() -> Void]) {
-        func run(_ index: Int) {
-            guard index < steps.count else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.012) {
-                steps[index]()
-                run(index + 1)
-            }
-        }
-        run(0)
-    }
-
-    /// A server's row laid out at its size and drawn once, before it is shown.
-    private static func prepare(_ row: ServerRowView, width: CGFloat) {
-        row.frame = CGRect(x: 0, y: 0, width: width, height: rowHeight)
-        row.contentHeight = rowHeight
-        row.cardInset = rowInset
-        draw(row)
-    }
-
-    /// Lays out and draws `view` once into a scrap picture (its texts' glyphs cached).
-    private static func draw(_ view: UIView) {
-        view.setNeedsLayout()
-        view.layoutIfNeeded()
-        let size = CGSize(width: max(1, view.bounds.width), height: max(1, view.bounds.height))
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = UIScreen.main.scale
-        _ = UIGraphicsImageRenderer(size: size, format: format).image { context in
-            view.layer.render(in: context.cgContext)
-        }
+        let share = max(4, 16 / max(1, subscriptions.count))
+        servers += subscriptions.flatMap { section in section.nodes.indices.prefix(share).map { Expected(section: section, index: $0) } }.prefix(16)
+        return servers
     }
 
     private func makeRow() -> ServerRowView {
         let row = ServerRowView()
+        row.onPlateWanted = { [weak self] in self?.beginLooking() }
         row.card.onTap = { [weak self, weak row] in
             guard let self, let row else { return }
             if self.closeSwipe() { return }
@@ -3546,24 +3737,12 @@ final class ServerListView: UIScrollView {
     /// The server in the finger's hand, or on its way down from it, is this subscription's.
     private func holdsRow(_ id: Int64) -> Bool { (risen as? ServerRowView)?.key.subscription == id }
 
-    /// PTLab 3.30: the rows waiting to be shown take the pin, the grip and the room for them
-    /// ahead of an opening, one per turn (they used to as they came into view).
-    private func prepareOrdering() {
-        let width = bounds.width - 2 * Self.margin
-        guard width > 0 else { return }
-        spread(pool.map { row -> (() -> Void) in
-            return { [weak self, weak row] in
-                guard let self, self.ordering, let row, self.pool.contains(where: { $0 === row }) else { return }
-                row.setOrdering(false)
-                Self.prepare(row, width: width)
-            }
-        })
-    }
-
     private func recycle(_ row: ServerRowView) {
         // 3.3 beta 4: a row taken mid-glide must not carry the glide to its next server.
         if row === risen { settleRisen() }
         row.layer.removeAllAnimations()
+        // Nor the cover its name was coming out from (`OrderFan`).
+        if row.name.layer.mask != nil { row.name.layer.mask = nil }
         // PTLab 3.32: it stays where it is, hidden: taken out of the list and put back in, a
         // dozen rows took a few milliseconds of the frame a subscription landed or opened in.
         // Clear as well: a hold menu that hid it (`HoldMenuView.hiddenRow`) shows it again later.
@@ -3574,7 +3753,10 @@ final class ServerListView: UIScrollView {
         row.transform = .identity
         row.layer.zPosition = 0
         row.front.transform = .identity
-        row.spinner.stopAnimating()
+        if row.spinner.isAnimating {
+            row.spinner.stopAnimating()
+            row.edition = -1
+        }
         if openSwipe === row { openSwipe = nil }
         pool.append(row)
     }

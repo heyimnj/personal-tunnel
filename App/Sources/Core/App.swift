@@ -324,7 +324,7 @@ final class App {
     }
 
     /// Set while the tunnel is stopped to come straight back with another server.
-    private var reconnecting = false
+    private(set) var reconnecting = false
 
     /// Stops the running tunnel and starts it again with the stored configuration:
     /// every connection, the core and Xray begin anew on the chosen server.
