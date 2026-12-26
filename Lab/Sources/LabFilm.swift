@@ -1,3 +1,4 @@
+import Darwin
 import TunnelCore
 import UIKit
 
@@ -163,6 +164,31 @@ enum LabFilm {
             panel.dismiss(animated: true)
             await pause(1)
         }
+        // Closed while the accent is on its way: it is in as the panel opens next.
+        app.tunnel.stop()
+        await pause(0.5)
+        app.connect()
+        await pause(1)
+        await ready()
+        app.tunnel.stop()
+        await pause(0.5)
+        app.connect()
+        await pause(lead + 0.2)
+        caption.show("closes in the outline", from: CACurrentMediaTime())
+        if let (panel, list) = open() {
+            for _ in 0 ..< 200 where !list.flows { await pause(0.01) }
+            await pause(0.4)
+            print("FILM: the outline is on its way: \(list.flows)")
+            panel.dismiss(animated: true)
+            await pause(1)
+        }
+        if let (panel, list) = open() {
+            caption.show("again after the outline", from: CACurrentMediaTime())
+            await pause(1.5)
+            print("FILM: the outline, seen already, runs once more: \(list.flows)")
+            panel.dismiss(animated: true)
+            await pause(1)
+        }
         let ways: [(String, (MinimalServersViewController, ServerListView) -> Void)] = [
             ("nothing", { _, _ in }),
             ("search", { panel, _ in
@@ -269,8 +295,27 @@ enum LabFilm {
         await part("panel closes again", 1.5) { if let panel = home.presentedViewController { LabProbe.closing(panel) { panel.dismiss(animated: true) } } }
         await part("and opens at once", 1.5) { open() }
         for line in profile.report() { print("PROFILE:", line) }
+        home.dismiss(animated: false)
+        await ready()
+        print("PROFILE: with a panel that waits:", memory())
+        ServersPanel.shared.labDrop()
+        await pause(6)
+        print("PROFILE: with none:", memory())
         print("FILM: done")
         exit(0)
+    }
+
+    /// What the app holds: all of it, as iOS counts it, and what of that is views and the like (not their pictures).
+    private static func memory() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let size = Int(count)
+        _ = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: size) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        var heap = malloc_statistics_t()
+        malloc_zone_statistics(nil, &heap)
+        return String(format: "%.1f MB, %.1f of them views and the like", Double(info.phys_footprint) / 1_048_576, Double(heap.size_in_use) / 1_048_576)
     }
 
     private static func pause(_ time: Double) async {

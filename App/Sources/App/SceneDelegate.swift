@@ -23,7 +23,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     /// set to follow it), what was drawn once with a colour is drawn again.
     func windowScene(_ scene: UIWindowScene, didUpdate _: UICoordinateSpace, interfaceOrientation _: UIInterfaceOrientation, traitCollection previous: UITraitCollection) {
         guard scene.traitCollection.userInterfaceStyle != previous.userInterfaceStyle, Prefs.theme == "system" else { return }
-        Prefs.appearanceChanged.fire()
+        Prefs.systemThemeChanged()
     }
 
     func sceneDidEnterBackground(_: UIScene) {

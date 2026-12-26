@@ -16,7 +16,7 @@ final class ServersPanel: NSObject {
     /// Goes up with all that a panel is made from once and for all (the theme, the accent, the font, the language, the
     /// layout, the size of the text): one made before that does not come back.
     private(set) var look = 0
-    /// iOS is short of memory: nothing waits any more.
+    /// iOS is short of memory: nothing waits until the app is opened next.
     private var spare = true
     private var looking = false
     private var tries = 0
@@ -31,6 +31,9 @@ final class ServersPanel: NSObject {
         center.addObserver(self, selector: #selector(shortOfMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         center.addObserver(self, selector: #selector(active), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
+
+    /// The theme the panel is to be shown in, where the app follows the system's.
+    var style: UIUserInterfaceStyle { home?.viewIfLoaded?.traitCollection.userInterfaceStyle ?? .unspecified }
 
     /// The panel, to be shown.
     func take() -> MinimalServersViewController {
@@ -63,6 +66,13 @@ final class ServersPanel: NSObject {
     }
 
     @objc private func renew() {
+        // To another theme a panel goes over by itself, as every view does. And iOS draws the app in both of them each
+        // time it goes to the background.
+        guard !Prefs.onlyTheme else {
+            ready?.startAgain()
+            wake()
+            return
+        }
         look += 1
         drop()
         wake()
@@ -78,12 +88,20 @@ final class ServersPanel: NSObject {
         ready = nil
     }
 
-    @objc private func active() { wake() }
+    @objc private func active() {
+        spare = true
+        wake()
+    }
 
     #if LAB
     /// For `LabFilm`: the panel that waits, and whether there is nothing left to do for it.
     var waiting: MinimalServersViewController? { ready }
     var isReady: Bool { ready != nil && !looking }
+    /// Nothing waits from now on.
+    func labDrop() {
+        spare = false
+        drop()
+    }
     #endif
 
     // MARK: Ahead

@@ -53,6 +53,15 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.theme"); appearanceChanged.fire() }
     }
 
+    /// PTLab 3.39: `appearanceChanged` tells of the system's own theme, which the app follows, and of nothing else.
+    private(set) static var onlyTheme = false
+
+    static func systemThemeChanged() {
+        onlyTheme = true
+        appearanceChanged.fire()
+        onlyTheme = false
+    }
+
     /// `clear`, `regular` (blur) or `tinted`.
     static let defaultGlassStyle = "regular"
     static let defaultOpacity = 1.0

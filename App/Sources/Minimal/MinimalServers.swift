@@ -208,7 +208,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             sheet.detents = [.large()]
             sheet.preferredCornerRadius = 36
         }
-        controller.overrideUserInterfaceStyle = Theme.userInterfaceStyle
+        // What the system's theme is now, until it is up: that is what it has been drawn in.
+        let style = Theme.userInterfaceStyle
+        controller.overrideUserInterfaceStyle = style == .unspecified ? ServersPanel.shared.style : style
         return controller
     }
 
@@ -313,6 +315,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     func park() -> Bool {
         guard viewIfLoaded?.window == nil, presentingViewController == nil, presentedViewController == nil else { return false }
         away = true
+        overrideUserInterfaceStyle = ServersPanel.shared.style
         closing = false
         touchStart = .zero
         searchOutAtTouch = false
@@ -957,6 +960,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         rate.on = false
+        // From now on it follows the system's theme by itself.
+        if overrideUserInterfaceStyle != Theme.userInterfaceStyle { overrideUserInterfaceStyle = Theme.userInterfaceStyle }
         list.prewarm()
         up = true
         showLive()

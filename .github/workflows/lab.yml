@@ -206,7 +206,7 @@ jobs:
           xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
             -personal.appearance modern -personal.language ru -film profile > build/profile.log 2>&1 &
           LAUNCH=$!
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 100); do
             if grep -q 'FILM: done' build/profile.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
             sleep 2
           done
