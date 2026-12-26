@@ -844,6 +844,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         super.viewDidDisappear(animated)
         rate.on = false
         up = false
+        if isBeingDismissed || presentingViewController == nil { list.leave() }
     }
 
     // MARK: What the VPN goes through

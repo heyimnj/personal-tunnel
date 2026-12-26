@@ -6,13 +6,16 @@ import UIKit
 /// of taps, and the app's own functions behind it by name. For the build machine's simulator only (`LabFilm`,
 /// `lab.yml` with «film: profile»); no phone is ever measured like this.
 final class LabProfile {
-    private static let depth = 64, most = 60_000
+    private static let depth = 128, most = 60_000
 
     /// Written while the main thread stands still: there is room for all of it before.
     private struct Room {
         let on = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
         let busy = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
         let part = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+        /// Which go of the main thread it is.
+        let turn = UnsafeMutablePointer<Int>.allocate(capacity: 1)
+        let turns = UnsafeMutablePointer<Int>.allocate(capacity: LabProfile.most)
         let taken = UnsafeMutablePointer<Int>.allocate(capacity: 1)
         let counts = UnsafeMutablePointer<Int>.allocate(capacity: LabProfile.most)
         let parts = UnsafeMutablePointer<Int>.allocate(capacity: LabProfile.most)
@@ -24,12 +27,13 @@ final class LabProfile {
             on.pointee = true
             busy.pointee = true
             part.pointee = 0
+            turn.pointee = 0
             taken.pointee = 0
         }
     }
 
     private let room = Room()
-    private var names: [String] = [], seconds: [Double] = [], turns: [[Double]] = []
+    private var names: [String] = [], seconds: [Double] = [], turns: [[(turn: Int, time: Double)]] = []
     private var began: CFTimeInterval?, partBegan: CFTimeInterval = 0
     private var observer: CFRunLoopObserver?
 
@@ -41,8 +45,9 @@ final class LabProfile {
             let now = CACurrentMediaTime()
             if moment == .afterWaiting {
                 self.began = now
+                self.room.turn.pointee += 1
             } else if let began = self.began, !self.turns.isEmpty {
-                self.turns[self.turns.count - 1].append(now - began)
+                self.turns[self.turns.count - 1].append((self.room.turn.pointee, now - began))
                 self.began = nil
             }
             self.room.busy.pointee = moment == .afterWaiting
@@ -61,6 +66,7 @@ final class LabProfile {
                 guard count > 0 else { continue }
                 room.counts[index] = count
                 room.parts[index] = room.part.pointee
+                room.turns[index] = room.turn.pointee
                 room.times[index] = min(now - last, 0.005)
                 room.taken.pointee = index + 1
             }
@@ -77,6 +83,23 @@ final class LabProfile {
         names.append(name)
         turns.append([])
         room.part.pointee = names.count - 1
+    }
+
+    /// Where most of the time went, from the run loop inwards, and what it comes apart into there.
+    private static func way(_ stacks: [(names: [String], time: Double)]) -> [String] {
+        let all = stacks.reduce(0) { $0 + $1.time }
+        var left = stacks, way: [String] = []
+        while true {
+            var next: [String: Double] = [:]
+            for stack in left where way.count < stack.names.count { next[stack.names[way.count], default: 0] += stack.time }
+            guard let most = next.max(by: { $0.value < $1.value }) else { return way }
+            guard most.value > all * 0.5 else {
+                let parts = next.sorted { $0.value > $1.value }.prefix(6).map { String(format: "%.0f ms %@", $0.value * 1000, $0.key) }
+                return way + ["{" + parts.joined(separator: "; ") + "}"]
+            }
+            left.removeAll { way.count >= $0.names.count || $0.names[way.count] != most.key }
+            way.append(most.key)
+        }
     }
 
     /// Everything counted, as lines.
@@ -101,6 +124,7 @@ final class LabProfile {
         var lines: [String] = []
         for (index, name) in names.enumerated() {
             var all = 0.0, waits = 0.0, behind: [String: Double] = [:], calls: [String: Double] = [:], system: [String: Double] = [:]
+            let longest = turns[index].max { $0.time < $1.time }
             for sample in 0 ..< room.taken.pointee where room.parts[sample] == index {
                 let time = room.times[sample] * 1000
                 let stack = (0 ..< room.counts[sample]).map { step -> Place in
@@ -123,7 +147,7 @@ final class LabProfile {
                     for place in stack where place.own == nil && once.insert(place.name).inserted { system[place.name, default: 0] += time }
                 }
             }
-            let took = turns[index].map { $0 * 1000 }
+            let took = turns[index].map { $0.time * 1000 }
             lines.append(String(format: "== %@: %.1f s, busy %.0f ms (and %.0f waiting for the screen); turns over 8 ms: %d, over 16: %d, the longest %.1f", name, seconds[index],
                                 all, waits, took.filter { $0 > 8.3 }.count, took.filter { $0 > 16.6 }.count, took.max() ?? 0))
             func top(_ title: String, _ counts: [String: Double], _ count: Int, below: Double = .infinity) {
@@ -134,6 +158,14 @@ final class LabProfile {
             top("own ", behind, 26)
             top("call", calls, 16)
             top("sys ", system, 14, below: all * 0.9)
+            guard let longest, longest.time > 0.016 else { continue }
+            let stacks = (0 ..< room.taken.pointee).filter { room.turns[$0] == longest.turn }.map { sample in
+                ((0 ..< room.counts[sample]).reversed().map { step -> String in
+                    let address = room.places[sample * Self.depth + step], here = place(step == 0 ? address : address - 1)
+                    return here.own ?? here.name
+                }, room.times[sample])
+            }
+            lines.append("   the longest: " + Self.way(stacks).suffix(22).joined(separator: " > "))
         }
         return lines
     }

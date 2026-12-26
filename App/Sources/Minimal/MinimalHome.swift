@@ -429,7 +429,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     @objc private func touchDown(_ press: UILongPressGestureRecognizer) {
         switch press.state {
         case .began:
-            if page == 0 { analytics.aboutToShow() }
+            if page == 0 { analytics.aboutToShow(onControl: connection.hasControl(at: press.location(in: connection))) }
             guard pageAnimator != nil else { return }
             stopPageAnimator()
             caughtPage = true
@@ -788,6 +788,9 @@ final class MinimalConnectionView: UIView {
         name.textColor = Theme.text
         setNeedsLayout()
     }
+
+    /// The connect button or the server is there.
+    func hasControl(at point: CGPoint) -> Bool { button.frame.contains(point) || capsule.frame.contains(point) }
 
     /// 1.5.0 `AnywhereControlLayout`: the group and the capsule, `12 %` of the height
     /// apart (20…100 pt), centred on the screen and kept inside the safe area.

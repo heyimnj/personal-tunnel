@@ -3660,6 +3660,20 @@ final class ServerListView: UIScrollView {
     /// The panel goes.
     func rest() { leaves = true }
 
+    /// It is gone, and does not come back.
+    ///
+    /// PTLab 3.38 (the owner: once the outline has run round, the interface lags a little, the connect button on Home
+    /// most of all): all the rows were given back at once as the panel was away, some two thousand views, and Home stood
+    /// still for as long as that took. They go one by one now (`Leftovers`).
+    func leave() {
+        rest()
+        for id in Array(leaving.keys) { endLeaving(id) }
+        // Taken from the end: the rows before what they stand in.
+        Leftovers.add(Array(surfaces.values) + pool + Array(rows.values))
+        pool = []
+        rows = [:]
+    }
+
     private var up = false
     private var leaves = false
     /// Nothing is prepared before this moment: something has just moved, or changed.
@@ -4223,6 +4237,27 @@ final class ServerListView: UIScrollView {
                 onHold?(section.id, row.key.node, point, (view: row.card as UIView, rect: row.card.bounds, lift: row.card.bounds)) { [weak row] in row?.setHeld(false) }
             }
             return
+        }
+    }
+}
+
+/// PTLab 3.38: views nobody needs any more, given back one at a time while the app goes on (`ServerListView.leave`).
+private enum Leftovers {
+    private static var views: [UIView] = []
+    private static var going = false
+
+    static func add(_ more: [UIView]) {
+        views += more
+        guard !going, !views.isEmpty else { return }
+        going = true
+        next(after: 0.3)
+    }
+
+    private static func next(after time: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + time) {
+            autoreleasepool { views.popLast()?.removeFromSuperview() }
+            going = !views.isEmpty
+            if going { next(after: 0.012) }
         }
     }
 }

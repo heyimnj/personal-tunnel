@@ -1645,6 +1645,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             // 3.6.24: the connection's kept delay shows once its start is known.
             self?.showDelay()
         }
+        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.holdOff(1.4) }
+        MinimalServersViewController.shown.observe(self, fireNow: false) { [weak self] open in
+            if !open { self?.holdOff(2) }
+        }
         showDelay()
         show(client.status.value)
         scroll.onScroll = { [weak self] in self?.alignBackdrops() }
@@ -1673,11 +1677,19 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         if firstPending { DispatchQueue.main.asyncAfter(deadline: .now() + (visible ? 0 : 1.5)) { [weak self] in self?.flush() } }
     }
 
+    /// PTLab 3.38 (the owner: the connect button lags a little): unseen, the page is not drawn before this moment.
+    /// The button has something to show, or the servers' panel has only just gone from over it.
+    private var quiet: CFTimeInterval = 0
+
+    private func holdOff(_ time: CFTimeInterval) { quiet = max(quiet, CACurrentMediaTime() + time) }
+
     /// A finger came down on Home (3.5.14): what came since the last turn is drawn
     /// now, before the page starts to move, so it slides in with today's figures.
-    func aboutToShow() {
-        guard !visible else { return }
-        flush()
+    /// PTLab 3.38: `onControl`, a press more likely than a swipe: the button answers first, unless there is
+    /// nothing on the page yet.
+    func aboutToShow(onControl: Bool) {
+        guard !visible, !onControl || firstPending else { return }
+        flush(asked: true)
     }
 
     /// Something came from the core since the page was last drawn.
@@ -1726,11 +1738,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var listMoving: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating || topAnimator != nil }
 
     /// Draws what came, if the page is on screen and nothing moves; otherwise the
-    /// next second's turn does. `force`: the session clock is due too.
-    private func flush(force: Bool = false) {
+    /// next second's turn does. `force`: the session clock is due too. `asked`: the page is wanted in a moment.
+    private func flush(force: Bool = false, asked: Bool = false) {
         guard !moving, !listMoving, behind || force else { return }
         // PTLab 3.38: nor while the servers are open over Home: nobody comes here from them.
-        guard visible || !MinimalServersViewController.shown.value else { return }
+        guard visible || asked || !MinimalServersViewController.shown.value && CACurrentMediaTime() >= quiet else { return }
         behind = false
         refresh()
         if App.shared.core.status.value != nil, App.shared.tunnel.connectedSince.value != nil { firstPending = false }

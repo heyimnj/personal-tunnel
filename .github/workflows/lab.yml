@@ -178,7 +178,12 @@ jobs:
           sleep 20
           xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mp4 > build/record.log 2>&1 &
           RECORD=$!
-          sleep 3
+          # Первые сцены 3.38 в запись не попали: программа пошла раньше записи.
+          for _ in $(seq 1 90); do
+            if grep -q 'Recording started' build/record.log; then break; fi
+            sleep 1
+          done
+          sleep 5
           xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
             -personal.appearance modern -personal.language ru -film yes > build/film.log 2>&1 &
           LAUNCH=$!
