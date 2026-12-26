@@ -268,8 +268,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     private func comeOn() {
         if stage.superview !== view {
-            stage.frame = view.bounds
-            view.insertSubview(stage, at: 0)
+            // iOS moves the sheet itself, and what comes into it meanwhile would be moved as well.
+            UIView.performWithoutAnimation {
+                stage.frame = view.bounds
+                view.insertSubview(stage, at: 0)
+            }
         }
         list.isAway = false
     }

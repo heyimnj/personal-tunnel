@@ -74,8 +74,10 @@ final class ServersPanel: NSObject {
         if wings.overrideUserInterfaceStyle != style { wings.overrideUserInterfaceStyle = style }
         guard stage.superview !== wings else { return true }
         for other in wings.subviews { other.removeFromSuperview() }
-        stage.frame = wings.bounds
-        wings.addSubview(stage)
+        UIView.performWithoutAnimation {
+            stage.frame = wings.bounds
+            wings.addSubview(stage)
+        }
         return true
     }
 
