@@ -1050,6 +1050,7 @@
 "скрыта" = "hidden";
 "[lab] Вход в раздел, %@: отступ сверху %@, смещение %@, безопасная зона %@, низ панели %@" = "[lab] Entering a page, %@: inset top %@, offset %@, safe area %@, bar bottom %@";
 "[lab] Панель состоит из: %@; скрыто слоёв стекла: %@" = "[lab] The bar is made of: %@; glass layers hidden: %@";
+"[lab] Список серверов: %@ кадров, опоздало %@, самый долгий занял %@ мс" = "[lab] Servers list: %@ frames, %@ late, the longest took %@ ms";
 "Назад" = "Back";
 
 /* PTLab 3.20: trial looks of the settings rows and the info sheets */

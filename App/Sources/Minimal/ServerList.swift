@@ -3008,9 +3008,19 @@ final class ServerListView: UIScrollView {
         link.add(to: .main, forMode: .common)
         self.link = link
         lastTick = 0
+        #if LAB
+        motion.begin()
+        #endif
     }
 
+    #if LAB
+    private let motion = LabMotionLog()
+    #endif
+
     @objc private func tick(_ link: CADisplayLink) {
+        #if LAB
+        motion.frame(link)
+        #endif
         let now = link.targetTimestamp
         // PTLab 3.32 (the owner's video: a closing's first frame was already 60 pt on): the
         // clock counted from the tap, so whatever the tap itself took was made up for in one
@@ -3032,6 +3042,9 @@ final class ServerListView: UIScrollView {
         if !moving {
             link.invalidate()
             self.link = nil
+            #if LAB
+            motion.end()
+            #endif
             startFlow()
             reorderSoon()
             lookAhead()
@@ -3338,7 +3351,7 @@ final class ServerListView: UIScrollView {
         if let index = waiting(subscription, node) {
             row = pool.remove(at: index)
         } else {
-            row = pool.isEmpty ? makeRow() : pool.removeFirst()
+            row = spareRow(for: subscription)
         }
         // PTLab 3.34 (the owner's video: closing subscriptions, a frame came late each time a server
         // came into view): nothing has changed since it was filled for this server — it is shown as it is.
@@ -3366,6 +3379,25 @@ final class ServerListView: UIScrollView {
         row.actions = actionsForRow?(subscription, node) ?? []
         row.edition = edition
     }
+
+    /// A row for a server that none of them shows.
+    ///
+    /// PTLab 3.35 (the owner's video: subscriptions opened and closed one after another still caught
+    /// now and then): the longest unused was taken, and in such a run that was one made ready for
+    /// another subscription. It was filled in the middle of the motion, and so was one for its own
+    /// server a moment later. Those made ready are left alone now, unless they are of the
+    /// very subscription the list is being scrolled through: it has gone past them.
+    private func spareRow(for subscription: Int64) -> ServerRowView {
+        let index = pool.firstIndex { !isKept($0) } ?? pool.firstIndex { $0.key.subscription == subscription }
+        return index.map { pool.remove(at: $0) } ?? makeRow()
+    }
+
+    private func isKept(_ row: ServerRowView) -> Bool {
+        row.edition == edition && kept.contains(Self.key(row.key.subscription, row.key.node))
+    }
+
+    /// The servers a row waits ready for (`prepareNext`).
+    private var kept = Set<String>()
 
     /// The place in the pool of the row that showed this server last.
     private func waiting(_ subscription: Int64, _ node: String) -> Int? {
@@ -3469,13 +3501,12 @@ final class ServerListView: UIScrollView {
             }
         }
         let servers = expected()
+        kept = Set(servers.map { Self.key($0.section.id, $0.node) })
         guard let next = servers.first(where: { !isReady($0) }), let surface = surfaces[next.section.id] else { return false }
         let id = next.section.id
         // The row that showed it last; else the longest unused of those not expected themselves.
         let row: ServerRowView
-        if let index = waiting(id, next.node) ?? pool.firstIndex(where: { row in
-            !servers.contains { $0.section.id == row.key.subscription && $0.node == row.key.node }
-        }) {
+        if let index = waiting(id, next.node) ?? pool.firstIndex(where: { !kept.contains(Self.key($0.key.subscription, $0.key.node)) }) {
             row = pool.remove(at: index)
         } else {
             row = makeRow()
@@ -3541,13 +3572,19 @@ final class ServerListView: UIScrollView {
             servers += near.filter(section.nodes.indices.contains).map { Expected(section: section, index: $0) }
         }
         // The first servers of each subscription: opened, or moving up as the ones over it close,
-        // it shows a screen of them. The open ones' go first; of many subscriptions, fewer each.
-        let screen = Int(ceil(bounds.height / Self.rowPitch))
-        let share = min(screen, max(4, 36 / max(1, subscriptions.count)))
+        // it shows a screen of them. PTLab 3.35: all that such a screen takes — five of each ran out
+        // in the middle of a run of openings and closings, which leaves no time to make more. Of
+        // many subscriptions, fewer each; what a short one has no use for goes to the others.
+        let screen = Int(ceil((bounds.height - adjustedContentInset.top - Self.headerHeight + Self.beyond) / Self.rowPitch))
+        var each = 4
+        while each < screen, subscriptions.reduce(0, { $0 + min($1.nodes.count, each + 1) }) <= Self.most { each += 1 }
         let order = subscriptions.filter { isOpen($0.id) } + subscriptions.filter { !isOpen($0.id) }
-        servers += order.flatMap { section in section.nodes.indices.prefix(share).map { Expected(section: section, index: $0) } }.prefix(40)
+        servers += (0 ..< each).flatMap { index in order.filter { index < $0.nodes.count }.map { Expected(section: $0, index: index) } }.prefix(Self.most)
         return servers
     }
+
+    /// So many first servers are kept ready, all subscriptions together.
+    private static let most = 60
 
     private func makeRow() -> ServerRowView {
         let row = ServerRowView()
