@@ -16,20 +16,20 @@ on:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
       film:
-        description: "yes — не собирать IPA, а снять обводку подписки в симуляторе (Lab/Sources/LabFilm.swift)"
+        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух"
         default: "no"
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ inputs.film == 'yes' && 'film' || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","profile"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: inputs.film != 'yes'
+    if: ${{ !contains(fromJSON('["yes","scenes","profile"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -114,7 +114,7 @@ jobs:
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
   film:
     name: Запись обводки в симуляторе
-    if: inputs.film == 'yes'
+    if: ${{ contains(fromJSON('["yes","scenes","profile"]'), inputs.film) }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     steps:
@@ -166,7 +166,7 @@ jobs:
           grep -E "BUILD (SUCCEEDED|FAILED)" build/xcodebuild.log || true
           exit $status
 
-      - name: Запись
+      - name: Симулятор готов
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
@@ -176,6 +176,12 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl install "$UDID" build/DerivedData/Build/Products/Release-iphonesimulator/PTLab.app
           sleep 20
+
+      - name: Запись
+        if: inputs.film != 'profile'
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.phone.outputs.udid }}"
           xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mp4 > build/record.log 2>&1 &
           RECORD=$!
           # Первые сцены 3.38 в запись не попали: программа пошла раньше записи.
@@ -200,6 +206,7 @@ jobs:
 
       # PTLab 3.38: чем занят главный поток на каждом шаге (Lab/Sources/LabProfile.swift); без записи экрана.
       - name: Замер главного потока
+        if: inputs.film != 'scenes'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
