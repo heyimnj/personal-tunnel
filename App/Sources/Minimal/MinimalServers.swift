@@ -229,9 +229,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
         App.shared.orderChanged.observe(self) { [weak self] in
-            self?.reload()
-            // A restart on another server that came to nothing tells of itself here only.
+            // First: the subscription just connected goes up once the accent has run round it. And
+            // a restart on another server that came to nothing tells of itself here only.
             self?.showLive()
+            self?.reload()
         }
     }
 
