@@ -50,6 +50,26 @@ enum Theme {
         }
     }
 
+    /// PTLab 3.35 (the owner: the connected subscription and server came out black, not in the
+    /// accent): the accent as a mark — an edge, an outline, a bar. It is the accent itself where a
+    /// text in it would be too faint to read; only one hardly to be told from what it lies on goes
+    /// towards the text colour, as far as it takes to be seen.
+    static func accentMark(on grounds: [UIColor]) -> UIColor {
+        let accent = accent
+        let text = text
+        return UIColor { traits in
+            let colour = accent.resolvedColor(with: traits)
+            let grounds = grounds.map { $0.resolvedColor(with: traits) }
+            func stands(_ colour: UIColor, _ least: CGFloat) -> Bool { grounds.allSatisfy { contrast(colour, $0) >= least } }
+            if stands(colour, 1.25) { return colour }
+            for share in stride(from: CGFloat(0.05), to: 1, by: 0.05) {
+                let deeper = SurfaceView.blend(colour, text, share, traits: traits)
+                if stands(deeper, 1.6) { return deeper }
+            }
+            return text.resolvedColor(with: traits)
+        }
+    }
+
     /// PTLab 2.79 (the owner: «when a text colour matches the background, make it
     /// readable anyway»): what the colour is drawn on — the page and, on Home, the
     /// owner's own background colours.
@@ -487,11 +507,12 @@ class TapControl: UIControl {
     /// analytics to Home): how far the finger went from where it landed. A swipe that a
     /// page gave up (the second swipe home) left its touch to the card under it, and the
     /// card took the lift for a tap. Past 12 pt it is a swipe, never a tap.
+    static let slack: CGFloat = 12
     private var touchStart = CGPoint.zero
     private var touchTravel: CGFloat = 0
 
     @objc private func fire() {
-        guard touchTravel < 12 else { return }
+        guard touchTravel < Self.slack else { return }
         onTap?()
     }
 

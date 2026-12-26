@@ -831,10 +831,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     // MARK: What the VPN goes through
 
     /// PTLab 3.32 (the owner: the chosen server and its subscription flow from their own colour
-    /// into the accent as the VPN connects): the connection (when it was made) the accent was last
-    /// seen coming in for. One made while the panel was away is seen as the panel opens next;
-    /// after that it is in the accent from the start.
+    /// into the accent as the VPN connects): the beginning (`App.carrier`) the accent was last seen
+    /// coming in for.
     private static var seen: Date?
+    /// PTLab 3.35 (the owner: opening the panel much later, the animation looked like a new
+    /// connection): one made while the panel was away is seen as the panel opens next, but no
+    /// later than this; after that the accent is in from the start. So it is after the app was
+    /// unloaded (`App.carrier`).
+    private static let fresh: TimeInterval = 10
     /// The panel is up: what changes is seen changing.
     private var up = false
 
@@ -844,33 +848,21 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         return ServerListView.Live(subscription: subscription.id, node: node)
     }
 
-    /// What is in the accent now.
-    private var live: ServerListView.Live? {
-        let tunnel = App.shared.tunnel
-        guard let chosen else { return nil }
-        // PTLab 3.34 (the owner: a server chosen with the VPN on took the subscription's colour
-        // first, then the accent): the accent, once in, stays while the VPN goes over to another
-        // server, by itself or stopping and starting again. Not in yet — the server was changed
-        // on the way to the first connection — it comes in as the VPN connects.
-        switch tunnel.state.value {
-        case .connected: return chosen
-        case .reasserting: return list.live != nil || Self.seen.map { $0 == tunnel.connectedSince.value } == true ? chosen : nil
-        case .connecting: return list.live != nil ? chosen : nil
-        case .disconnecting, .disconnected: return list.live != nil && App.shared.reconnecting ? chosen : nil
-        }
-    }
-
+    /// What the VPN goes through is in the accent: the chosen server and its subscription. (Where a
+    /// rule sends some of the traffic makes no difference.)
+    ///
+    /// PTLab 3.34 (the owner: a server chosen with the VPN on took the subscription's colour first,
+    /// then the accent): it stays in while the VPN goes over to another server, by itself or
+    /// stopping and starting again. PTLab 3.35 (the owner): another subscription's server — the
+    /// accent runs round that one; another of the same one — it does not.
     private func showLive() {
-        let next = live
-        let since = App.shared.tunnel.connectedSince.value
-        guard up else {
-            // The panel is on its way in: what is new waits until it is up.
-            let known = Self.seen.map { $0 == since } ?? !App.shared.cameUp
-            if known || next == nil { list.setLive(next, animated: false) }
-            return
-        }
-        list.setLive(next, animated: true)
-        if next != nil, let since { Self.seen = since }
+        let carrier = App.shared.carrier
+        let next = carrier == nil ? nil : chosen
+        let new = carrier.map { $0.since != Self.seen && Date().timeIntervalSince($0.since) < Self.fresh } ?? false
+        // The panel is on its way in: what is new waits until it is up.
+        guard up || !new else { return }
+        list.setLive(next, !up ? .atOnce : new ? .flow : .fade)
+        Self.seen = carrier?.since
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -1351,7 +1343,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 }
                 if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
                 // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge.
-                let tint = self?.list.live?.subscription == id ? Theme.accentInk : Trial.tint(id)
+                let tint = self?.list.isLit(id) == true ? SurfaceView.liveColour : Trial.tint(id)
                 header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             case .tinted:
                 header.showSummary(Self.headLine(subscription) ?? L("Без лимита"), tint: Trial.tint(id), share: nil, line: nil)
@@ -1401,6 +1393,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             Haptics.tap()
             App.shared.ping(node: node, in: subscription)
         }
+        list.onOrderDue = { [weak self] in self?.reload() }
         list.onPin = { [weak self] id, tag in self?.pinFromOrder(id, tag) }
         list.isPinned = { [weak self] id, tag in self?.isPinnedInOrder(id, tag) ?? false }
         list.onMoveSubscriptions = { [weak self] ids in self?.moveFromOrder(subscriptions: ids) }
@@ -1460,10 +1453,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             row.tileColor = filled ? SurfaceView.blend(tint, .black, 0.18, traits: row.traitCollection) : SurfaceView.container
             row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
             let lit = list.live == ServerListView.Live(subscription: subscription.id, node: node.id)
-            row.card.layer.borderColor = (lit ? Theme.accentInk : tint).resolvedColor(with: list.traitCollection).cgColor
+            row.card.layer.borderColor = (lit ? SurfaceView.liveColour : tint).resolvedColor(with: list.traitCollection).cgColor
             let ink: UIColor = filled ? .white : .label
             if row.name.textColor != ink { row.name.textColor = ink }
-            if picked { row.check.tintColor = filled ? .white : Theme.accentInk }
+            if picked { row.check.tintColor = filled ? .white : lit ? SurfaceView.liveColour : Theme.accentInk }
         } else {
             if Trial.cardRows, !row.plain { row.tileColor = chosen ? ServerRowView.accentDeep : SurfaceView.container }
             row.restColor = chosen ? ServerRowView.accentRest : nil

@@ -1,253 +1,292 @@
 import UIKit
 
 /// PTLab 3.32 (the owner: the chosen subscription and its server should flow from their own
-/// colour into the accent as the VPN connects — the subscription «from the upper right corner,
-/// along its contour, not as a plain line: short bits in front, almost balls, and longer and
-/// longer behind»).
+/// colour into the accent as the VPN connects — the subscription along its contour, «not as a
+/// plain line: short bits in front, almost balls, and longer and longer behind»).
 ///
-/// PTLab 3.34 (the owner's videos: the accent came into the edge from its upper corner instead
-/// of its lower end; the pieces ran over one another's ends, as if each had a speed of its own;
-/// at its lower end the accent was wider than the edge). One train of pieces now, as Google's
-/// loading lines are made: the space between two of them is a distance that does not change with
-/// their speed (SmoothProgressBar's «separator», Material's «indicator gap»), so none can reach
-/// another; the front runs ahead of the back and the back catches it up at the end (Material
-/// moves a line's head and tail on two curves). It leaves the card's upper right corner, goes
-/// down the right side and along the bottom, comes into the coloured edge from its lower end and
-/// closes up in it, the spaces closing one after another from the front.
+/// PTLab 3.35 (the owner: it was to flow out of the marker's lower left end and go round in one
+/// circle; the accent was to push the old colour out, not to lie over it in pieces, with the two
+/// colours taking turns in the marker; it did not feel like 120 Hz). What leaves the marker at its
+/// lower end, in the subscription's own colour at first, runs along the bottom, up the right side
+/// and back along the top in the accent, and comes into the marker at its upper end. There the
+/// accent stands in one piece from the first moment and moves down; the old colour is only ever
+/// below its front. The marker is whole all the time.
 ///
-/// One outline cuts all of it: a line along the rim that thins out to the edge's lower tip, and
-/// from there the edge itself — so the accent is nowhere wider than the edge, at either end.
+/// One stream carries all of the train: quicker in the middle of the way, slower at both ends. So
+/// the short pieces in front run ahead first and the long ones behind catch them up at the end
+/// (as Google's loading lines do), and none can ever reach another.
+///
+/// Between two refreshes of the screen a piece must move much less than the distance to the next
+/// one, or the eye pairs it with its neighbour and the train flickers, however evenly it is drawn:
+/// 3.34's moved up to 0.8 of that distance, this one a quarter of it.
 ///
 /// All of it is Core Animation's: no code of the app runs while it plays, nothing is left after.
 final class AccentFlow {
-    /// Over the card's edge, inside its rounded corners.
+    /// Over the card, inside its rounded corners. The card's marker is to be hidden meanwhile: it
+    /// is drawn here, both its colours cut by one outline, so the old one cannot show at the
+    /// new one's rim.
     let layer = CALayer()
-    /// How long it runs.
-    let time: CFTimeInterval
+    /// When the accent begins to come into the marker, and when all of it is in.
+    let arrival: CFTimeInterval, time: CFTimeInterval
 
-    private var pieces: [CAShapeLayer] = []
     private let way: Way
-    private let plan: [Frame]
-    private let own: UIColor
-    private let accent: UIColor
+    private let train: Train
+    private let pieces: [CAShapeLayer]
+    /// The accent in the marker.
+    private let filling = CAShapeLayer()
+    private let own: CGColor, accent: CGColor
 
-    private static let count = 8
-    /// As wide as the edge.
+    /// As wide as the marker.
     private static let width: CGFloat = 4
     /// Drawn a little wider: the outline cuts it.
     private static let stroke: CGFloat = 4.6
     /// So many places a second are worked out ahead; Core Animation fills in between.
     private static let rate: Double = 60
 
-    /// `down`: how much of a tall open card can be seen; the way turns back just below it.
-    /// `edge`: the outline of the card's coloured edge.
-    init(size: CGSize, radius: CGFloat, down: CGFloat, edge: CGPath?, from own: UIColor, to accent: UIColor) {
+    /// `seen`: the part of the card's height that can be seen; the way leaves out what lies past it.
+    init(size: CGSize, radius: CGFloat, seen: ClosedRange<CGFloat>, from own: CGColor, to accent: CGColor) {
         self.own = own
         self.accent = accent
-        let whole = down >= size.height
-        let room = CGRect(x: 0, y: 0, width: size.width, height: whole ? size.height : max(2 * radius, down))
-        way = Way(room.size, radius: radius, whole: whole, inset: Self.width / 2)
-        // A longer way takes longer, though not in proportion: 1.15 s round a closed card.
-        time = min(1.75, max(1, 1.15 * pow(Double(way.length) / 490, 0.32)))
-        plan = Self.plan(way, time: time)
-        layer.frame = room
-        layer.masksToBounds = !whole
-        let outline = CAShapeLayer()
-        outline.frame = layer.bounds
-        outline.path = Self.outline(way, edge: edge)
-        outline.fillColor = UIColor.black.cgColor
-        layer.mask = outline
-        for _ in 0 ..< Self.count {
-            let piece = CAShapeLayer()
-            piece.frame = layer.bounds
-            piece.path = way.path
-            piece.fillColor = nil
-            piece.lineWidth = Self.stroke
-            piece.lineCap = .round
-            piece.lineJoin = .round
-            layer.addSublayer(piece)
-            pieces.append(piece)
+        // An end of the card out of sight by less than its corner is taken for one that is seen.
+        let top = seen.lowerBound < radius ? 0 : seen.lowerBound.rounded()
+        let bottom = max(top, size.height - seen.upperBound < radius ? size.height : seen.upperBound.rounded())
+        let room = CGRect(x: 0, y: 0, width: size.width, height: bottom - top)
+        // Out of sight, the card goes on far enough for its corners to be there.
+        let above = top > 0 ? radius + 8 : 0, below = bottom < size.height ? radius + 8 : 0
+        let card = CGRect(x: 0, y: -above, width: size.width, height: room.height + above + below)
+        way = Way(card, in: room, radius: radius)
+        train = Train(way)
+        arrival = train.arrival
+        time = train.time
+        pieces = train.pieces.map { _ in CAShapeLayer() }
+        layer.frame = CGRect(origin: .zero, size: size)
+        let tip = radius + Self.width
+        // What of the marker is out of sight keeps its colour: the list may be scrolled meanwhile.
+        for (from, to) in [(0, top), (bottom, size.height)] where to > from {
+            let window = CALayer(), rest = CAShapeLayer()
+            window.frame = CGRect(x: 0, y: from, width: tip, height: to - from)
+            window.masksToBounds = true
+            rest.frame = CGRect(x: 0, y: -from, width: tip, height: size.height)
+            rest.path = SurfaceView.edgePath(height: size.height, radius: radius, outset: 0.5)
+            rest.fillColor = own
+            window.addSublayer(rest)
+            layer.addSublayer(window)
         }
+        let stage = CALayer(), outline = CAShapeLayer(), ground = CALayer()
+        stage.frame = room.offsetBy(dx: 0, dy: top)
+        stage.masksToBounds = above + below > 0
+        outline.frame = room
+        outline.path = Self.outline(card, radius: radius)
+        stage.mask = outline
+        // The marker as it was, for the accent to come over.
+        ground.frame = CGRect(x: 0, y: 0, width: tip, height: room.height)
+        ground.backgroundColor = own
+        stage.addSublayer(ground)
+        for line in [filling] + pieces {
+            line.frame = room
+            line.path = way.path
+            line.fillColor = nil
+            line.lineWidth = Self.stroke
+            line.lineCap = .round
+            line.lineJoin = .round
+            line.strokeColor = accent
+            stage.addSublayer(line)
+        }
+        layer.addSublayer(stage)
     }
 
     // MARK: The way
 
-    /// Clockwise from the top's right end: round the right side and the bottom, up the edge.
+    /// From the marker's lower tip along the bottom, up the right side and back along the top to its
+    /// upper tip; then down the marker.
     private struct Way {
         let path: CGPath
-        /// The card it goes round (its bottom out of sight for one seen in part), and its corners.
-        let size: CGSize, radius: CGFloat
-        /// All of it, to the edge's upper tip.
-        let length: CGFloat
-        /// Where the edge begins (seen in part: where it comes into sight, or a little before).
-        let low: CGFloat
+        /// To the marker's upper tip, and all of it.
+        let round: CGFloat, length: CGFloat
 
-        init(_ seen: CGSize, radius: CGFloat, whole: Bool, inset: CGFloat) {
-            // A card seen in part: the way turns back out of sight, its corners as well.
-            let size = CGSize(width: seen.width, height: whole ? seen.height : seen.height + radius + 8)
-            let r = max(1, radius - inset), arc = r * .pi / 2
-            let across = max(0, size.width - 2 * radius), side = max(0, size.height - 2 * radius)
-            let right = size.width - radius, foot = size.height - radius
+        /// `room`: what is seen of the card. An end of it out of sight is left out, the way going
+        /// on from one side to the other.
+        init(_ card: CGRect, in room: CGRect, radius: CGFloat) {
+            let inset = AccentFlow.width / 2, r = max(1, radius - inset), arc = r * .pi / 2
+            let left = card.minX + radius, right = max(left + AccentFlow.width, card.maxX - radius)
+            let up = card.minY + radius, down = max(up, card.maxY - radius)
+            let head = card.minY >= room.minY - 0.5, foot = card.maxY <= room.maxY + 0.5
+            let top = head ? up : min(down, max(up, room.minY)), bottom = foot ? down : max(top, min(down, room.maxY))
+            let tip = left + AccentFlow.width
             let path = CGMutablePath()
-            path.move(to: CGPoint(x: right, y: inset))
-            path.addArc(center: CGPoint(x: right, y: radius), radius: r, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
-            path.addArc(center: CGPoint(x: right, y: foot), radius: r, startAngle: 0, endAngle: .pi / 2, clockwise: false)
-            path.addArc(center: CGPoint(x: radius, y: foot), radius: r, startAngle: .pi / 2, endAngle: .pi, clockwise: false)
-            path.addArc(center: CGPoint(x: radius, y: radius), radius: r, startAngle: .pi, endAngle: .pi * 1.5, clockwise: false)
-            // On to the very tip of the edge, as wide as the edge is past the corner.
-            path.addLine(to: CGPoint(x: radius + AccentFlow.width, y: inset))
+            var length: CGFloat = 0
+            if foot {
+                path.move(to: CGPoint(x: tip, y: card.maxY - inset))
+                path.addLine(to: CGPoint(x: right, y: card.maxY - inset))
+                path.addArc(center: CGPoint(x: right, y: down), radius: r, startAngle: .pi / 2, endAngle: 0, clockwise: true)
+                length += right - tip + arc
+            } else {
+                path.move(to: CGPoint(x: right + r, y: bottom))
+            }
+            path.addLine(to: CGPoint(x: right + r, y: top))
+            length += bottom - top
+            if head {
+                path.addArc(center: CGPoint(x: right, y: up), radius: r, startAngle: 0, endAngle: -.pi / 2, clockwise: true)
+                path.addLine(to: CGPoint(x: tip, y: card.minY + inset))
+                length += arc + right - tip
+            }
+            round = length
+            if head {
+                path.addLine(to: CGPoint(x: left, y: card.minY + inset))
+                path.addArc(center: CGPoint(x: left, y: up), radius: r, startAngle: -.pi / 2, endAngle: -.pi, clockwise: true)
+                length += AccentFlow.width + arc
+            } else {
+                path.move(to: CGPoint(x: left - r, y: top))
+            }
+            path.addLine(to: CGPoint(x: left - r, y: bottom))
+            length += bottom - top
+            if foot {
+                path.addArc(center: CGPoint(x: left, y: down), radius: r, startAngle: .pi, endAngle: .pi / 2, clockwise: true)
+                path.addLine(to: CGPoint(x: tip, y: card.maxY - inset))
+                length += arc + AccentFlow.width
+            }
             self.path = path
-            self.size = size
-            self.radius = radius
-            let corner = arc + side + arc + across
-            length = corner + arc + side + arc + AccentFlow.width
-            low = whole ? corner - AccentFlow.width : corner + arc
+            self.length = length
         }
     }
 
-    /// What shows of the pieces: a line along the rim, as wide as the edge, thinning out to
-    /// nothing at the edge's lower tip — and the edge.
-    private static func outline(_ way: Way, edge: CGPath?) -> CGPath {
-        let w = way.size.width, h = way.size.height, r = way.radius, line = width
-        let right = w - r, foot = h - r, inner = max(0, r - line)
-        let tip = CGPoint(x: r + line, y: h)
-        let thin = min(44, max(0, right - tip.x))
+    /// What shows: a line along the rim, as wide as the marker, thinning out to nothing at the
+    /// marker's two tips — and the marker. So the accent is nowhere wider than the marker.
+    private static func outline(_ card: CGRect, radius r: CGFloat) -> CGPath {
+        let right = card.maxX - r, up = card.minY + r, down = card.maxY - r
+        let tip = card.minX + r + width, thin = min(44, max(0, right - tip)), inner = max(0, r - width)
         let path = CGMutablePath()
-        path.move(to: tip)
-        path.addLine(to: CGPoint(x: right, y: h))
-        path.addArc(center: CGPoint(x: right, y: foot), radius: r, startAngle: .pi / 2, endAngle: 0, clockwise: true)
-        path.addArc(center: CGPoint(x: right, y: r), radius: r, startAngle: 0, endAngle: -.pi / 2, clockwise: true)
-        // The first of a piece comes out from nothing here (`run`), its round end behind it.
-        path.addLine(to: CGPoint(x: right - line, y: 0))
-        path.addLine(to: CGPoint(x: right - line, y: line))
-        path.addLine(to: CGPoint(x: right, y: line))
-        path.addArc(center: CGPoint(x: right, y: r), radius: inner, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
-        path.addArc(center: CGPoint(x: right, y: foot), radius: inner, startAngle: 0, endAngle: .pi / 2, clockwise: false)
-        path.addLine(to: CGPoint(x: tip.x + thin, y: h - line))
-        path.addQuadCurve(to: tip, control: CGPoint(x: tip.x + thin / 2, y: h - line))
+        path.move(to: CGPoint(x: tip, y: card.maxY))
+        path.addLine(to: CGPoint(x: right, y: card.maxY))
+        path.addArc(center: CGPoint(x: right, y: down), radius: r, startAngle: .pi / 2, endAngle: 0, clockwise: true)
+        path.addLine(to: CGPoint(x: card.maxX, y: up))
+        path.addArc(center: CGPoint(x: right, y: up), radius: r, startAngle: 0, endAngle: -.pi / 2, clockwise: true)
+        path.addLine(to: CGPoint(x: tip, y: card.minY))
+        path.addQuadCurve(to: CGPoint(x: tip + thin, y: card.minY + width), control: CGPoint(x: tip + thin / 2, y: card.minY + width))
+        path.addLine(to: CGPoint(x: right, y: card.minY + width))
+        path.addArc(center: CGPoint(x: right, y: up), radius: inner, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        path.addLine(to: CGPoint(x: card.maxX - width, y: down))
+        path.addArc(center: CGPoint(x: right, y: down), radius: inner, startAngle: 0, endAngle: .pi / 2, clockwise: false)
+        path.addLine(to: CGPoint(x: tip + thin, y: card.maxY - width))
+        path.addQuadCurve(to: CGPoint(x: tip, y: card.maxY), control: CGPoint(x: tip + thin / 2, y: card.maxY - width))
         path.closeSubpath()
-        if let edge { path.addPath(edge) }
+        path.addPath(SurfaceView.edgePath(height: card.height, radius: r, outset: 0.5), transform: CGAffineTransform(translationX: card.minX, y: card.minY))
         return path
     }
 
     // MARK: The train
 
-    /// Where every piece is at one moment: along the way, its line without the round ends.
-    private struct Frame {
-        var pieces: [(from: CGFloat, to: CGFloat)]
-    }
+    /// The pieces, each longer than the one before it, and the stream they are carried by.
+    private struct Train {
+        /// How far behind the train's front each begins, and its length, where the stream is slow
+        /// (at both ends of the way).
+        let pieces: [(behind: CGFloat, length: CGFloat)]
+        /// The front to the last one's end.
+        let length: CGFloat
+        let time: CFTimeInterval, arrival: CFTimeInterval
+        /// The way round, and what the stream takes for it: a point left to itself goes `round` while
+        /// one at the ends' speed would go `course`.
+        private let round: CGFloat, course: CGFloat
 
-    private static func plan(_ way: Way, time: CFTimeInterval) -> [Frame] {
-        let steps = max(2, Int((time * rate).rounded(.up)))
-        // The first is a ball; each next one is longer by the same factor.
-        let longest = min(260, max(90, way.length * 0.2))
-        let units: [CGFloat] = (0 ..< count).map { $0 == 0 ? 0.4 : 3 * pow(longest / 3, CGFloat($0) / CGFloat(count - 1)) }
-        let sum = units.reduce(0, +)
-        // The clear space between two, and what their round ends take.
-        let space = (way.length > 800 ? 9 : 7) + width
-        let spaces = space * CGFloat(count - 1)
-        // The last one's round end comes to rest on the edge's lower tip.
-        let rest = way.low + stroke / 2
-        // All of it waits behind the start.
-        let behind = way.length * 0.3
-        let ahead = Pace(0.38, 0, 0.3, 1), after = Pace(0.5, 0, 0.45, 1)
-        let ends: [(head: CGFloat, tail: CGFloat)] = (0 ... steps).map { step in
-            let t = CGFloat(step) / CGFloat(steps)
-            return (way.length * ahead.at(t / 0.82), -behind + (rest + behind) * after.at(t))
-        }
-        // The spaces begin to close, the front one first, as the train draws in to what fits
-        // the edge: the pieces are then never pressed shorter than they come to rest.
-        let widest = ends.indices.max { ends[$0].head - ends[$0].tail < ends[$1].head - ends[$1].tail } ?? 0
-        let room = way.length - rest + 2.35 * spaces
-        let turn = ends.indices.first { $0 > widest && ends[$0].head - ends[$0].tail < room } ?? steps / 2
-        let closing = CGFloat(turn) / CGFloat(steps), span = (1 - closing) * 0.48
-        return ends.indices.map { step in
-            let t = CGFloat(step) / CGFloat(steps)
-            let gaps: [CGFloat] = (0 ..< count - 1).map { index in
-                let from = closing + (1 - closing - span) * CGFloat(index) / CGFloat(count - 2)
-                return space * (1 - smooth((t - from) / span))
+        /// So much quicker the stream is half-way.
+        private static let swell: CGFloat = 0.55
+        private static let lengths: [CGFloat] = [5, 8, 12, 18, 27, 40]
+        private static let gaps: [CGFloat] = [18, 16, 14, 12, 11]
+
+        init(_ way: Way) {
+            // A tall card seen open has a longer marker to fill: so is the train.
+            let whole = Self.lengths.reduce(0, +) + Self.gaps.reduce(0, +)
+            let scale = max(1, min(2.4, (way.length - way.round) / (1.5 * whole)))
+            var behind: CGFloat = 0
+            var pieces: [(behind: CGFloat, length: CGFloat)] = []
+            for (index, length) in Self.lengths.enumerated() {
+                pieces.append((behind, length * scale))
+                behind += (length + (index < Self.gaps.count ? Self.gaps[index] : 0)) * scale
             }
-            let scale = max(0, ends[step].head - ends[step].tail - gaps.reduce(0, +)) / sum
-            var front = ends[step].head
-            var pieces: [(from: CGFloat, to: CGFloat)] = []
-            for index in 0 ..< count {
-                let back = front - units[index] * scale
-                pieces.append((back, front))
-                if index < count - 1 { front = back - gaps[index] }
-            }
-            return Frame(pieces: pieces)
-        }
-    }
-
-    private static func smooth(_ value: CGFloat) -> CGFloat {
-        let x = max(0, min(1, value))
-        return x * x * (3 - 2 * x)
-    }
-
-    /// A timing curve, worked out here.
-    private struct Pace {
-        let x1, y1, x2, y2: CGFloat
-
-        init(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
-            (self.x1, self.y1, self.x2, self.y2) = (x1, y1, x2, y2)
+            self.pieces = pieces
+            length = behind
+            round = way.round
+            course = way.round / sqrt(1 + Self.swell)
+            // 1.6 s round a closed card (760); a longer way takes longer, though not in proportion.
+            time = min(2.3, max(1.3, 1.6 * pow(Double(course + length) / 760, 0.5)))
+            var share: Double = 0
+            while share < 1, Self.pace(CGFloat(share)) * (course + length) < course { share += 1.0 / 240 }
+            arrival = time * share
         }
 
-        func at(_ time: CGFloat) -> CGFloat {
-            if time <= 0 { return 0 }
-            if time >= 1 { return 1 }
-            var low: CGFloat = 0, high: CGFloat = 1
-            for _ in 0 ..< 24 {
-                let middle = (low + high) / 2
-                if Self.curve(middle, x1, x2) < time { low = middle } else { high = middle }
-            }
-            return Self.curve((low + high) / 2, y1, y2)
+        /// How far the front has come at a share of the time, in the stream's own measure.
+        func front(_ share: CGFloat) -> CGFloat { Self.pace(share) * (course + length) }
+
+        /// Where on the way that is (before its start and past the marker's tip: at the ends' speed).
+        func place(_ point: CGFloat) -> CGFloat {
+            if point <= 0 { return point }
+            if point >= course { return round + point - course }
+            let turn = CGFloat.pi * point / course
+            return round / .pi * atan2(sin(turn), sqrt(1 + Self.swell) * cos(turn))
         }
 
-        private static func curve(_ u: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
-            let v = 1 - u
-            return 3 * v * v * u * a + 3 * v * u * u * b + u * u * u
+        /// The share of the marker the accent has taken.
+        func filled(_ front: CGFloat) -> CGFloat { max(0, min(1, (front - course) / length)) }
+
+        /// From rest to an even speed and back to rest.
+        private static func pace(_ share: CGFloat) -> CGFloat {
+            let start: CGFloat = 0.24, stop: CGFloat = 0.3
+            func ramp(_ x: CGFloat) -> CGFloat { x * x * x - x * x * x * x / 2 }
+            let whole = 1 - (start + stop) / 2
+            if share <= 0 { return 0 }
+            if share >= 1 { return 1 }
+            if share < start { return start * ramp(share / start) / whole }
+            if share > 1 - stop { return 1 - stop * ramp((1 - share) / stop) / whole }
+            return (share - start / 2) / whole
         }
     }
 
     // MARK: Running
 
-    /// Sets off after `delay`; `done` once the last piece is there (or the animation was cut:
-    /// the app left the screen).
+    /// Sets off after `delay`; `done` once the last piece is in (or the animation was cut: the app
+    /// left the screen).
     func run(after delay: CFTimeInterval, done: @escaping () -> Void) {
         let start = CACurrentMediaTime() + delay
-        let whole = way.length
+        let steps = max(2, Int((time * Self.rate).rounded(.up)))
+        let fronts = (0 ... steps).map { train.front(CGFloat($0) / CGFloat(steps)) }
+        let round = way.round, whole = way.length, cap = Self.stroke / 2
+        func move(_ line: CAShapeLayer, _ key: String, _ values: [Any], at times: [CGFloat]? = nil) {
+            let move = CAKeyframeAnimation(keyPath: key)
+            move.values = values
+            move.keyTimes = times.map { $0.map { NSNumber(value: Double($0)) } }
+            move.duration = time
+            move.beginTime = start
+            move.fillMode = .backwards
+            move.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            line.add(move, forKey: key)
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock(done)
-        for (index, piece) in pieces.enumerated() {
-            let places = plan.map { $0.pieces[index] }
-            // Each is nearer to the accent than the one before it, and all are there as they
-            // come into the edge.
-            let share = CGFloat(index) / CGFloat(Self.count - 1)
-            let colours = (0 ... 24).map { step in
-                let front = places[step * (places.count - 1) / 24].to
-                return ColourPath.mix(own, accent, share + (1 - share) * Self.smooth(front / way.low)).cgColor
+        for (piece, part) in zip(pieces, train.pieces) {
+            // Its line, without the round ends: from the marker's one tip to its other.
+            let ends = fronts.map { front -> (from: CGFloat, to: CGFloat) in
+                let to = train.place(front - part.behind) - cap, from = train.place(front - part.behind - part.length) + cap
+                let middle = (from + to) / 2
+                return (min(from, middle), max(to, middle))
             }
-            // It comes out of the corner from nothing, over its first points.
-            let from = places.map { max(0, $0.from) / whole }, to = places.map { min(whole, max(0, $0.to)) / whole }
-            let light = places.map { max(0, min(1, $0.to / 10)) }
-            piece.strokeStart = from.last ?? 0
-            piece.strokeEnd = to.last ?? 0
-            piece.strokeColor = accent.cgColor
-            func move(_ key: String, _ values: [Any]) {
-                let move = CAKeyframeAnimation(keyPath: key)
-                move.values = values
-                move.duration = time
-                move.beginTime = start
-                move.fillMode = .backwards
-                move.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-                piece.add(move, forKey: key)
+            move(piece, "strokeStart", ends.map { max(0, min(round, $0.from)) / whole })
+            move(piece, "strokeEnd", ends.map { max(0, min(round, $0.to)) / whole })
+            move(piece, "opacity", ends.map { ($0.to > 0 && $0.from < round ? 1 : 0) as CGFloat })
+            // Out in the subscription's own colour, in the accent soon after.
+            let turn = [0.04, 0.14].map { (share: CGFloat) -> CGFloat in
+                CGFloat(ends.firstIndex { ($0.from + $0.to) / 2 > share * round } ?? steps) / CGFloat(steps)
             }
-            move("strokeStart", from)
-            move("strokeEnd", to)
-            move("opacity", light)
-            move("strokeColor", colours)
+            move(piece, "strokeColor", [own, own, accent, accent], at: [0] + turn + [1])
+            piece.strokeStart = round / whole
+            piece.strokeEnd = round / whole
+            piece.opacity = 0
         }
+        let filled = fronts.map { train.filled($0) }
+        move(filling, "strokeEnd", filled.map { (round + (whole - round) * $0) / whole })
+        move(filling, "opacity", filled.map { ($0 > 0 ? 1 : 0) as CGFloat })
+        filling.strokeStart = round / whole
+        filling.strokeEnd = 1
         CATransaction.commit()
     }
 
@@ -266,43 +305,15 @@ final class AccentFlow {
     }
 }
 
-/// From one colour to another by way of the hues between them (the shorter way round), not
-/// through the grey that lies between two far colours otherwise.
-enum ColourPath {
-    static func mix(_ from: UIColor, _ to: UIColor, _ share: CGFloat) -> UIColor {
-        var a = parts(from), b = parts(to)
-        // White, grey and black have no hue of their own: they take the other's.
-        if a.saturation < 0.08 { a.hue = b.hue }
-        if b.saturation < 0.08 { b.hue = a.hue }
-        var turn = b.hue - a.hue
-        if turn > 0.5 { turn -= 1 }
-        if turn < -0.5 { turn += 1 }
-        let t = max(0, min(1, share))
-        let hue = a.hue + turn * t
-        return UIColor(hue: hue - floor(hue), saturation: a.saturation + (b.saturation - a.saturation) * t,
-                       brightness: a.brightness + (b.brightness - a.brightness) * t, alpha: a.alpha + (b.alpha - a.alpha) * t)
-    }
-
-    private static func parts(_ colour: UIColor) -> (hue: CGFloat, saturation: CGFloat, brightness: CGFloat, alpha: CGFloat) {
-        var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
-        colour.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
-        return (h, max(0, min(1, s)), max(0, min(1, b)), a)
-    }
-}
-
 extension CALayer {
     /// The colour at `path` — the layer holds `new` already — is seen going there from `old`.
     func easeColour(_ path: String, from old: CGColor?, to new: CGColor?, after delay: CFTimeInterval, over time: CFTimeInterval) {
         // Turned back half-way: `old` is what showed then.
         removeAnimation(forKey: "ease." + path)
         guard let old, let new, old != new else { return }
-        let from = UIColor(cgColor: old), to = UIColor(cgColor: new)
-        let ease = CAKeyframeAnimation(keyPath: path)
-        // The ends exactly as they are.
-        var colours: [CGColor] = [old]
-        for step in 1 ... 9 { colours.append(ColourPath.mix(from, to, CGFloat(step) / 10).cgColor) }
-        colours.append(new)
-        ease.values = colours
+        let ease = CABasicAnimation(keyPath: path)
+        ease.fromValue = old
+        ease.toValue = new
         ease.duration = time
         ease.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         ease.beginTime = CACurrentMediaTime() + delay

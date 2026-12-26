@@ -630,6 +630,11 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     }
 
     override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        // PTLab 3.35 (the owner: held, the description did not bring up the menu): the view a finger
+        // lands on is asked about the gestures of those above it as well. On the description that is
+        // the row itself, and it answered all of them for its own swipe: the list was neither held
+        // nor scrolled from there.
+        guard gesture.view === self else { return super.gestureRecognizerShouldBegin(gesture) }
         guard let pan = gesture as? UIPanGestureRecognizer, !actions.isEmpty, !flying else { return false }
         // A swipe from the very edge of the screen belongs to the sheet (it closes
         // it), while that gesture is on.
@@ -714,48 +719,68 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         return limit * (1 - 1 / (distance * 0.55 / limit + 1))
     }
 
-    /// PTLab 3.13: an open subscription's actions are as tall as its head's card with the
-    /// description, past the head's own bottom; their buttons there still take touches.
-    /// PTLab 3.14 (the owner: swiping such a head back, it sometimes shut at once, under a
-    /// finger that had hardly moved): a touch on the description beside the actions reached
-    /// the list, whose touch closes an open swipe. Now the whole swiped card, description and
-    /// all, is the row's: the finger takes it back, a tap closes it as on the head.
+    /// How far past its own bottom the card takes touches: an open subscription's head has its
+    /// description there, down to the filters. The description is a part of that card (3.14: swiped,
+    /// it can be dragged back by it; 4.0.4: a swipe begins on it as well).
+    var reach: CGFloat = 0
+
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if super.point(inside: point, with: event) { return true }
-        // 4.0.4 (the owner: a swipe on the description did not open the actions, only one on the
-        // name — though the description is part of the head's card): the head takes touches over
-        // its description whether its actions are open or not.
-        guard plateTrim < 0 else { return false }
-        return point.y >= 0 && point.y <= contentHeight - plateTrim && point.x >= 0 && point.x <= bounds.width
+        return point.y >= 0 && point.y < bounds.height + reach && point.x >= 0 && point.x <= bounds.width
     }
 
-    /// A touch there stays with the row (passed on, it reached the list, which closes the swipe
-    /// at once); let go without a swipe, it closes the actions as a tap on the head does.
-    private var touchedBelow = false
+    /// The actions are as tall as the whole card (PTLab 3.13). Past the row's own bottom, where the
+    /// views holding them end, they are looked for here.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        guard hit === self, point.y > bounds.height else { return hit }
+        return plate.hitTest(convert(point, to: plate), with: event) ?? hit
+    }
 
+    /// Where a finger landed on the description, and whether it may still be a tap.
+    private var below: (start: CGPoint, tap: Bool)?
+
+    /// PTLab 3.35 (the owner: a tap on the description did not close the subscription): a touch
+    /// there is a touch on the head, which dims under it and takes the tap (a swipe that is open is
+    /// closed first). It stays with the row: passed on, it reached the list, and that closes an open
+    /// swipe at once, under a finger that means to drag it back.
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if offset < -0.5, let touch = touches.first, touch.location(in: self).y > bounds.height {
-            touchedBelow = true
+        guard let touch = touches.first, touch.location(in: self).y > bounds.height else {
+            super.touchesBegan(touches, with: event)
             return
         }
-        super.touchesBegan(touches, with: event)
+        below = (touch.location(in: nil), true)
+        (host as? TapControl)?.isHighlighted = true
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let below, let touch = touches.first else {
+            super.touchesMoved(touches, with: event)
+            return
+        }
+        let here = touch.location(in: nil)
+        guard below.tap, hypot(here.x - below.start.x, here.y - below.start.y) >= TapControl.slack else { return }
+        self.below?.tap = false
+        (host as? TapControl)?.isHighlighted = false
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if touchedBelow {
-            touchedBelow = false
-            if !panning { close(animated: true) }
+        guard let below else {
+            super.touchesEnded(touches, with: event)
             return
         }
-        super.touchesEnded(touches, with: event)
+        self.below = nil
+        (host as? TapControl)?.isHighlighted = false
+        if below.tap, !panning { (host as? TapControl)?.onTap?() }
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if touchedBelow {
-            touchedBelow = false
+        guard below != nil else {
+            super.touchesCancelled(touches, with: event)
             return
         }
-        super.touchesCancelled(touches, with: event)
+        below = nil
+        (host as? TapControl)?.isHighlighted = false
     }
 }
 
@@ -985,12 +1010,17 @@ final class ServerRowView: SwipeRow {
         OrderFan.turn(self, tools: order, opening: pinned != nil, home: nil, aside: [pingButton, check], names: [name], chips: badges, change: change)
     }
 
-    /// PTLab 3.32: `change` gives the chosen server's outline another colour; it is seen going there.
+    /// PTLab 3.32: `change` gives the chosen server's outline another colour (and its tick, 3.35);
+    /// it is seen going there.
     func easeOutline(after delay: CFTimeInterval, over time: CFTimeInterval, _ change: () -> Void) {
         let old = card.layer.borderWidth > 0 ? card.layer.presentation()?.borderColor ?? card.layer.borderColor : nil
+        let tick = check.tintColor
         change()
         guard let old, card.layer.borderWidth > 0 else { return }
         card.layer.easeColour("borderColor", from: old, to: card.layer.borderColor, after: delay, over: time)
+        let next = check.tintColor
+        check.tintColor = tick
+        UIView.animate(withDuration: time, delay: delay, options: [.allowUserInteraction]) { self.check.tintColor = next }
     }
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
@@ -1794,21 +1824,25 @@ final class SurfaceView: UIView {
     /// PTLab 3.32 (the owner): the VPN goes through this subscription — its edge is in the
     /// accent colour, not its own.
     private(set) var isLive = false
+    /// PTLab 3.35: what the VPN goes through is marked in it — the accent, told from the page, a
+    /// subscription's card and a server's.
+    static var liveColour: UIColor { Theme.accentMark(on: [MinimalServersViewController.page, card, ServerRowView.white]) }
     /// The colour of its edge now.
-    var edgeColour: UIColor? { isLive ? Theme.accentInk : accent }
+    var edgeColour: UIColor? { isLive ? Self.liveColour : accent }
     private var edgeInk: CGColor? { edgeColour?.resolvedColor(with: traitCollection).cgColor }
-    /// The accent on its way in along the card's rim (`AccentFlow`).
-    private var flow: AccentFlow?
-    /// How long it takes; nil: it is not on its way.
-    var flowTime: CFTimeInterval? { flow?.time }
+    /// The accent on its way round the card (`AccentFlow`), and what to do once it is in.
+    private var flow: (run: AccentFlow, done: () -> Void)?
+    /// When it begins to come into the edge, and when all of it is in; nil: it is not on its way.
+    var flowTimes: (arrival: CFTimeInterval, end: CFTimeInterval)? { flow.map { ($0.run.arrival, $0.run.time) } }
 
     /// How the edge takes its new colour.
     enum Turn {
         case atOnce
         /// From one colour to the other where it is.
         case fade
-        /// The accent runs in from the card's upper right corner; `down`: as far as can be seen.
-        case flow(after: CFTimeInterval, down: CGFloat)
+        /// The accent runs once round the card and into the edge; `seen`: the part of the card's
+        /// height in sight; `done`: it is in, or was cut short.
+        case flow(after: CFTimeInterval, seen: ClosedRange<CGFloat>, done: () -> Void)
     }
 
     func setLive(_ live: Bool, _ turn: Turn) {
@@ -1823,14 +1857,16 @@ final class SurfaceView: UIView {
         case .fade:
             paintEdge()
             edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.45)
-        case let .flow(delay, down):
-            guard let accent else { return }
-            let flow = AccentFlow(size: plate.bounds.size, radius: plate.layer.cornerRadius, down: down, edge: edge.path,
-                                  from: accent.resolvedColor(with: traitCollection), to: Theme.accentInk.resolvedColor(with: traitCollection))
-            self.flow = flow
-            plate.layer.insertSublayer(flow.layer, above: edge)
-            flow.run(after: delay) { [weak self, weak flow] in
-                guard let self, let flow, self.flow === flow else { return }
+        case let .flow(delay, seen, done):
+            guard let own = accent?.resolvedColor(with: traitCollection).cgColor, let ink = edgeInk else { return }
+            let run = AccentFlow(size: plate.bounds.size, radius: edgeRadius, seen: seen, from: own, to: ink)
+            flow = (run, done)
+            CarryLook.withoutActions {
+                plate.layer.insertSublayer(run.layer, above: edge)
+                edge.isHidden = true
+            }
+            run.run(after: delay) { [weak self, weak run] in
+                guard let self, let run, self.flow?.run === run else { return }
                 self.endFlow(cut: false)
             }
         }
@@ -1842,17 +1878,19 @@ final class SurfaceView: UIView {
         guard let flow else { return }
         self.flow = nil
         let old = edge.fillColor
+        CarryLook.withoutActions { edge.isHidden = !showsEdge }
         paintEdge()
         if cut {
             edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.2)
-            flow.fade()
+            flow.run.fade()
         } else {
-            flow.layer.removeFromSuperlayer()
+            flow.run.layer.removeFromSuperlayer()
         }
+        flow.done()
     }
 
     private func paintEdge() {
-        // While the accent runs in, the edge under it keeps its own colour.
+        // While the accent runs round, the edge — hidden, `AccentFlow` draws it — keeps its own colour.
         guard flow == nil else { return }
         CarryLook.withoutActions { edge.fillColor = edgeInk }
     }
@@ -2070,7 +2108,8 @@ final class SurfaceView: UIView {
         // longer goes away while the head parts — over the head the band and the head's card
         // cover it, and the body's edge lies on it exactly; as they meet, only the head's card
         // goes, over the same edge, so nothing changes in that frame.
-        if edge.isHidden == showEdge { edge.isHidden = !showEdge }
+        let hideEdge = !showEdge || flow != nil
+        if edge.isHidden != hideEdge { edge.isHidden = hideEdge }
         // PTLab 3.2 (the owner's screenshots: let go, the edge grew its ends and its body
         // thickened): the half-point outset (against a rim of the card's colour) went past the
         // card's top and bottom as a hairline, and made the curve a third thicker than on the
@@ -2129,13 +2168,15 @@ final class SurfaceView: UIView {
         if Trial.servers == .strip {
             var first: CGFloat?
             if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
-            else if noteShown { first = noteClip.frame.maxY + 6 }
+            else if noteShown { first = noteClip.frame.maxY + ServerListView.noteRoom }
             if let first { height = first - Self.bandGap }
             let scale = window?.screen.scale ?? UIScreen.main.scale
             height = (height * scale).rounded(.down) / scale
         }
         let trim = open ? header.contentHeight - height : 0
         if header.plateTrim != trim { header.plateTrim = trim }
+        // The description and the gap under it are the head's to touch.
+        header.reach = open && noteShown ? max(0, height + Self.bandGap - header.contentHeight) : 0
         let noteSlide = open && Trial.servers == .strip && noteShown ? pull : 0
         if noteClip.bounds.origin.x != noteSlide {
             noteClip.bounds.origin.x = noteSlide
@@ -2327,16 +2368,19 @@ final class ServerListView: UIScrollView {
 
     static let noteFont = Theme.font(.footnote)
     static let noteInset: CGFloat = 20
+    /// Under the description, to the filters. PTLab 3.35 (the owner: swiped, the head's card ended
+    /// right under its last line): 5 pt of it are that card's, the rest the gap below it (`bandGap`).
+    static let noteRoom: CGFloat = 13
     static let noteLines = 5
     private var noteHeights: [Int64: (text: String, width: CGFloat, height: CGFloat)] = [:]
 
-    /// The description's height at this width (five lines at most), and 8 pt under it.
+    /// The description's height at this width (five lines at most), and the room under it.
     private func noteHeight(_ section: Section) -> CGFloat {
         guard section.hasNote, let text = section.note else { return 0 }
         let width = max(40, bounds.width - 2 * Self.margin - 2 * Self.noteInset)
         if let cached = noteHeights[section.id], cached.text == text, cached.width == width { return cached.height }
         let label = UILabel(text, font: Self.noteFont, color: .secondaryLabel, lines: Self.noteLines)
-        let height = ceil(label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height) + 8
+        let height = ceil(label.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height) + Self.noteRoom
         noteHeights[section.id] = (text, width, height)
         return height
     }
@@ -2421,62 +2465,111 @@ final class ServerListView: UIScrollView {
 
     private(set) var live: Live?
 
-    /// `animated`: the accent runs in along the subscription's rim, and the server's outline
-    /// takes it where it is; on the way out both go back to the subscription's own colour.
-    func setLive(_ next: Live?, animated: Bool) {
+    /// How what the VPN goes through takes the accent, and gives it back.
+    enum Coming {
+        case atOnce
+        /// Each in its place.
+        case fade
+        /// The accent runs once round the subscription's card and into its edge.
+        case flow
+    }
+
+    /// The subscription the accent is yet to run round, and the wait before it sets off: once
+    /// everything stands, for a card that still opens or closes would cut it short.
+    private var flowDue: (id: Int64, wait: CFTimeInterval)?
+    /// The subscriptions are to change places once the accent is in.
+    private var orderDue = false
+    /// They may now: what the list shows is to be given again.
+    var onOrderDue: (() -> Void)?
+
+    private var isFlowing: Bool { flowDue != nil || surfaces.values.contains { $0.flowTimes != nil } }
+
+    /// It is in the accent already, or the accent is on its way round it.
+    func isLit(_ subscription: Int64) -> Bool { live?.subscription == subscription && flowDue?.id != subscription }
+
+    func setLive(_ next: Live?, _ coming: Coming) {
         let last = live
         guard next != last else { return }
         live = next
-        let seen = animated && window != nil && UIApplication.shared.applicationState == .active
+        let coming = window != nil && UIApplication.shared.applicationState == .active ? coming : .atOnce
         // PTLab 3.34 (the owner: another server chosen with the VPN on was outlined in the
         // subscription's colour first, and in the accent only once the VPN went through it): it is
-        // outlined in the accent at once. The accent runs into another subscription as before,
-        // but from the choice on.
+        // outlined in the accent at once.
         let moved = last != nil && next != nil
-        // After a moment: a subscription just connected may be on its way up the list.
+        // First connected, the subscription may be on its way up the list.
         let wait: CFTimeInterval = moved ? 0.05 : 0.25
-        var flow: CFTimeInterval?
         if last?.subscription != next?.subscription {
+            flowDue = nil
             for section in sections where section.id == last?.subscription || section.id == next?.subscription {
                 guard let surface = surfaces[section.id] else { continue }
                 let on = section.id == next?.subscription
-                guard seen else {
-                    surface.setLive(on, .atOnce)
-                    configureHeader?(surface.header, section.id)
-                    continue
-                }
-                if on, let down = flowRoom(section, surface) {
-                    surface.setLive(true, .flow(after: wait, down: down))
-                    flow = surface.flowTime
+                if on, coming == .flow, !section.standalone, !UIAccessibility.isReduceMotionEnabled {
+                    flowDue = (section.id, wait)
                 } else {
-                    surface.setLive(on, .fade)
+                    light(surface, section.id, on, coming == .atOnce ? .atOnce : .fade)
                 }
-                // The traffic bar follows as the accent comes up the edge beside it.
-                let bar = on ? flow : nil
-                surface.header.easeBar(after: bar.map { wait + $0 * 0.5 } ?? 0, over: bar.map { $0 * 0.5 } ?? 0.45) { configureHeader?(surface.header, section.id) }
             }
+            startFlow()
+            reorderSoon()
         }
+        let flow = next.flatMap { surfaces[$0.subscription]?.flowTimes }
         for row in rows.values {
             let was = last?.subscription == row.key.subscription && last?.node == row.key.node
             let now = next?.subscription == row.key.subscription && next?.node == row.key.node
             guard was != now else { continue }
-            guard seen, !moved else {
+            guard coming != .atOnce, !moved else {
                 configureRow?(row, row.key.subscription, row.key.node)
                 continue
             }
-            row.easeOutline(after: now && flow != nil ? 0.6 : 0, over: now ? 0.8 : 0.45) { configureRow?(row, row.key.subscription, row.key.node) }
+            // The accent comes into the server's outline as into the edge beside it.
+            row.easeOutline(after: now ? flow.map { wait + $0.arrival } ?? 0 : 0, over: 0.5) { configureRow?(row, row.key.subscription, row.key.node) }
         }
         for row in pool where [last, next].contains(Live(subscription: row.key.subscription, node: row.key.node)) { row.edition = -1 }
         lookAhead()
     }
 
-    /// How far down its card the accent can be seen running; nil: it is not to run — the card's
-    /// top is off the screen, the card is moving, or motion is not wanted.
-    private func flowRoom(_ section: Section, _ surface: SurfaceView) -> CGFloat? {
-        guard !UIAccessibility.isReduceMotionEnabled, !section.standalone, travel[section.id] == nil, surface.pull <= 0.5 else { return nil }
-        let bottom = contentOffset.y + bounds.height
-        guard surface.frame.minY > contentOffset.y + adjustedContentInset.top - 12, surface.frame.minY + section.head < bottom else { return nil }
-        return bottom - surface.frame.minY + 30
+    /// The subscription's edge and its traffic bar.
+    private func light(_ surface: SurfaceView, _ id: Int64, _ on: Bool, _ turn: SurfaceView.Turn) {
+        surface.setLive(on, turn)
+        switch turn {
+        case .atOnce:
+            configureHeader?(surface.header, id)
+        case .fade:
+            surface.header.easeBar(after: 0, over: 0.45) { configureHeader?(surface.header, id) }
+        case let .flow(wait, _, _):
+            // The bar takes it as it comes into the edge beside it.
+            let flow = surface.flowTimes ?? (0, 0.45)
+            surface.header.easeBar(after: wait + flow.arrival, over: flow.end - flow.arrival) { configureHeader?(surface.header, id) }
+        }
+    }
+
+    /// The accent that is due sets off, unless something still moves (then the clock starts it).
+    private func startFlow() {
+        guard let due = flowDue, link == nil else { return }
+        flowDue = nil
+        guard let surface = surfaces[due.id] else { return }
+        if let seen = seenPart(of: surface) {
+            light(surface, due.id, true, .flow(after: due.wait, seen: seen) { [weak self] in self?.reorderSoon() })
+        } else {
+            light(surface, due.id, true, .fade)
+        }
+    }
+
+    /// Not at once: the accent may have been cut short by the list laying itself out.
+    private func reorderSoon() {
+        guard orderDue else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.orderDue, !self.isFlowing else { return }
+            self.orderDue = false
+            self.onOrderDue?()
+        }
+    }
+
+    /// What of the card is in sight, for the accent to run round; nil: too little of it, or it is swiped.
+    private func seenPart(of surface: SurfaceView) -> ClosedRange<CGFloat>? {
+        let top = max(0, contentOffset.y + adjustedContentInset.top - 12 - surface.frame.minY)
+        let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
+        return surface.pull <= 0.5 && bottom - top >= 60 ? top ... bottom : nil
     }
 
     private(set) var sections: [Section] = []
@@ -2485,13 +2578,12 @@ final class ServerListView: UIScrollView {
     /// seen is animated: a list of 160 servers opens over the part of it that fits
     /// the screen, at the same pace as a list of five, and the rest is simply there.
     private var travel: [Int64: CGFloat] = [:]
-    /// A closing subscription whose head was scrolled away brings the list back to it.
-    private var anchors: [Int64: (offset: CGFloat, from: CGFloat)] = [:]
     /// 3.8.1 (the owner's video: a subscription opened down the screen, its head at the
     /// top, folded with two jerks): the list has to come back as the subscription
     /// closes (nothing below it). It stood while the servers past the screen folded,
     /// then was pulled along at full speed and stopped short. Now it moves from where it
     /// is to where it will rest with the closing itself, from the first frame.
+    /// PTLab 3.35: so it does as it comes back to a head that is out of sight.
     private var pulls: [Int64: (start: CGFloat, end: CGFloat)] = [:]
     private var surfaces: [Int64: SurfaceView] = [:]
     /// The rows of the subscriptions that are closing, on their way into the head (`Leaving`).
@@ -2565,6 +2657,13 @@ final class ServerListView: UIScrollView {
             awaited = (next, open)
             return
         }
+        // PTLab 3.35: the subscription just connected goes up the list once the accent has run round
+        // it, not meanwhile.
+        if isFlowing, !ordering, sections.map(\.id) != next.map(\.id), Self.isReorder(sections, next) {
+            orderDue = true
+            return
+        }
+        orderDue = false
         awaited = nil
         edition += 1
         defer { lookAhead() }
@@ -2597,7 +2696,7 @@ final class ServerListView: UIScrollView {
             surfaces[id] = nil
             springs[id] = nil
             travel[id] = nil
-            anchors[id] = nil
+            pulls[id] = nil
         }
         for section in next {
             let wanted: CGFloat = !section.standalone && open.contains(section.id) ? 1 : 0
@@ -2686,7 +2785,6 @@ final class ServerListView: UIScrollView {
             spring.value = shown / distance
             spring.pace = DisclosureSpring.pace(for: distance, opening: true)
             travel[id] = distance
-            anchors[id] = nil
             pulls[id] = nil
             bringBack(section)
         } else {
@@ -2702,19 +2800,16 @@ final class ServerListView: UIScrollView {
             spring.pace = DisclosureSpring.pace(for: distance, opening: false)
             travel[id] = distance
             sendAway(section, surface)
+            // Where the list will rest once it is closed: no further than it is long then.
+            let end = max(-adjustedContentInset.top, settledHeight(closed: id) + adjustedContentInset.bottom - bounds.height)
+            var rest = min(contentOffset.y, end)
+            // PTLab 3.35 (the owner's video: the topmost subscription, its head a little under the bar,
+            // took the list up with it as it closed, with room enough below): any part of the head
+            // left in sight is enough, the list stays. It goes back only to a head that would be out
+            // of sight (closed by its description).
             let top = surface.frame.minY - adjustedContentInset.top
-            anchors[id] = contentOffset.y > top ? (contentOffset.y, distance) : nil
-            // Where the list will rest once it is closed: as long as it is then, no shorter
-            // than a screen with the search tucked away.
-            let floor = leading > 0 ? bounds.height - adjustedContentInset.top - adjustedContentInset.bottom + leading : 0
-            let after = max(floor, contentSize.height - shown)
-            let end = max(-adjustedContentInset.top, after + adjustedContentInset.bottom - bounds.height)
-            if contentOffset.y > end + 0.5, !isDragging {
-                pulls[id] = (contentOffset.y, end)
-                anchors[id] = nil
-            } else {
-                pulls[id] = nil
-            }
+            if rest > top + section.head - 8 { rest = max(-adjustedContentInset.top, top) }
+            pulls[id] = contentOffset.y > rest + 0.5 ? (contentOffset.y, rest) : nil
         }
         spring.target = open ? 1 : 0
         springs[id] = spring
@@ -2889,39 +2984,17 @@ final class ServerListView: UIScrollView {
 
     private static func key(_ subscription: Int64, _ node: String) -> String { "\(subscription):\(node)" }
 
-    /// A drag completes every running disclosure at once (as 1.5.0 did): the list
-    /// is then as long as it really is, and a flick right after opening carries on
-    /// through the servers instead of stopping where the motion had got to.
-    /// Only openings: a closing subscription keeps its motion. (A touch that stops
-    /// the list's own scrolling also begins a drag; it used to end a closing at once.)
+    /// The finger takes the list: a closing no longer brings it back.
+    ///
+    /// PTLab 3.35 (the owner's video: a subscription opened right after a scroll was open within two
+    /// frames): a drag used to complete every opening at once, for a flick to go on through the
+    /// servers — and a touch on a list still settling after a scroll begins one, the very tap that
+    /// opens. The list has its full length from an opening's first frame now (`layoutList`), so
+    /// there is nothing to complete: the opening plays on under the finger (`reach`). And it is a
+    /// drag once the finger has moved.
     @objc private func dragged(_ pan: UIPanGestureRecognizer) {
-        guard pan.state == .began, link != nil else { return }
-        // The finger takes the list: it is no longer brought back by a closing.
+        guard pan.state == .changed, !pulls.isEmpty, abs(pan.translation(in: self).y) > 3 else { return }
         pulls = [:]
-        // At the top a downward drag takes the sheet, not the list. PTLab 3.30 (the owner: pulling
-        // the panel down while a subscription folded shut it at once): what moves goes on as
-        // the sheet follows the finger — at its top the list is not brought back by anything.
-        if contentOffset.y <= -adjustedContentInset.top + 1, pan.velocity(in: self).y > 0 { return }
-        finishOpenings()
-    }
-
-    private func finishOpenings() {
-        var moving = false
-        for (id, spring) in springs where !spring.isSettled || spring.value != spring.target {
-            if spring.target > 0.5 {
-                springs[id] = DisclosureSpring(spring.target)
-                travel[id] = nil
-                anchors[id] = nil
-            } else {
-                moving = true
-            }
-        }
-        if !moving {
-            link?.invalidate()
-            link = nil
-        }
-        layoutList()
-        lookAhead()
     }
 
     // MARK: Clock
@@ -2948,21 +3021,60 @@ final class ServerListView: UIScrollView {
         lastTick = now
         var moving = false
         for (id, var spring) in springs where !spring.isSettled || spring.value != spring.target {
+            reach(id, &spring)
             spring.step(dt)
             if spring.target == 0, spring.value < 0, !spring.landed { spring = DisclosureSpring(0) }
 
             springs[id] = spring
-            if spring.isSettled { travel[id] = nil; anchors[id] = nil; pulls[id] = nil } else { moving = true }
+            if spring.isSettled { travel[id] = nil; pulls[id] = nil } else { moving = true }
         }
         layoutList()
         if !moving {
             link.invalidate()
             self.link = nil
+            startFlow()
+            reorderSoon()
             lookAhead()
         }
     }
 
+    /// PTLab 3.35: an opening covers what of the subscription can be seen (`setOpen`), and that
+    /// may change on the way: the finger scrolls the list, a subscription above closes. The way
+    /// grows with it, the edge going on from where it is at the speed it has. Once the edge has left
+    /// the screen, all of the subscription is there; the spring only turns the chevron to its end.
+    private func reach(_ id: Int64, _ spring: inout DisclosureSpring) {
+        guard spring.target > 0.5, let distance = travel[id], let surface = surfaces[id],
+              let section = sections.first(where: { $0.id == id }) else { return }
+        let body = bodyHeight(section)
+        guard distance < body - 0.5 else { return }
+        let seen = contentOffset.y + bounds.height - surface.frame.minY - section.head
+        if spring.value * distance > max(0, seen) + 40 {
+            travel[id] = nil
+            return
+        }
+        let wanted = min(body, seen + 100)
+        guard wanted > distance + 1 else { return }
+        spring.value *= distance / wanted
+        spring.velocity *= distance / wanted
+        travel[id] = wanted
+    }
+
     // MARK: Layout
+
+    /// The list's length once all that moves has come to rest, this subscription closed: no
+    /// shorter than a screen with the search tucked away.
+    private func settledHeight(closed id: Int64) -> CGFloat {
+        var y = leading
+        for section in sections where surfaces[section.id] != nil {
+            y += section.head + (section.id != id && isOpen(section.id) ? bodyHeight(section) : 0) + Self.gap
+        }
+        return lengthened(max(0, y - Self.gap) + 24)
+    }
+
+    /// With room above (the search), a short list is still long enough to tuck that room under the bar.
+    private func lengthened(_ height: CGFloat) -> CGFloat {
+        leading > 0 ? max(height, bounds.height - adjustedContentInset.top - adjustedContentInset.bottom + leading) : height
+    }
 
     private func bodyHeight(_ section: Section) -> CGFloat {
         guard !section.standalone else { return 0 }
@@ -2978,7 +3090,7 @@ final class ServerListView: UIScrollView {
         if springs[section.id]?.landed == true { return 0 }
         let body = bodyHeight(section)
         if let distance = travel[section.id] { return max(0, min(body + 8, value * distance)) }
-        return value > 0.5 ? body : 0
+        return isOpen(section.id) ? body : 0
     }
 
     private var laidOutWidth: CGFloat = 0
@@ -2997,24 +3109,30 @@ final class ServerListView: UIScrollView {
     private func layoutList() {
         let width = bounds.width - 2 * Self.margin
         var y: CGFloat = leading
+        // What the opening subscriptions have still to uncover.
+        var ahead: CGFloat = 0
+        // How far the closings that have just landed knock what is below them.
+        var knock: CGFloat = 0
         for section in sections {
             guard let surface = surfaces[section.id] else { continue }
             let progress = max(0, springs[section.id]?.value ?? 0)
             let head = section.head
-            let height = head + revealed(section)
+            let open = revealed(section)
+            let height = head + open
+            if isOpen(section.id) { ahead += max(0, bodyHeight(section) - open) }
             // PTLab 3.9 (the owner's video: closing one subscription, the top end of the next
             // one's edge flickered): moving by fractions of a pixel through the close and its
             // landing, the thin edge and the card's clipped corner were smoothed differently
             // on each frame. The cards now stand on whole pixels.
             // PTLab 3.30: the one in the finger's hand has its room here, but not its place.
-            let slot = isCarried(section.id) ? surface.frame.minY : onPixel(y)
+            let slot = isCarried(section.id) ? surface.frame.minY : onPixel(y + knock)
             let frame = CGRect(x: Self.margin, y: slot, width: width, height: height)
             if surface.frame != frame { surface.frame = frame }
             let headerFrame = CGRect(x: 0, y: 0, width: width, height: head)
             if surface.header.frame != headerFrame { surface.header.frame = headerFrame }
             if surface.header.contentHeight != head { surface.header.contentHeight = head }
             if surface.accent != section.accent { surface.accent = section.accent }
-            surface.setLive(live?.subscription == section.id, .atOnce)
+            surface.setLive(isLit(section.id), .atOnce)
             // The provider's line and the filter bar are uncovered by the moving edge like the rows.
             let shown = height - head
             let hasInfo = section.hasInfo && shown > 0.5
@@ -3041,12 +3159,12 @@ final class ServerListView: UIScrollView {
             // The provider's description, uncovered by the edge like the rest.
             let noteHeight = noteHeight(section)
             let noteShown = shown - (stripTop - head)
-            surface.noteClip.isHidden = !(noteHeight > 0 && noteShown > 2.5)
+            surface.noteClip.isHidden = !(noteHeight > 0 && noteShown > 0.5)
             if !surface.noteClip.isHidden {
                 if surface.note.text != section.note { surface.note.text = section.note }
-                let full = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: noteHeight - 8)
+                let full = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: noteHeight - Self.noteRoom)
                 if surface.note.frame != full { surface.note.frame = full }
-                let clip = CGRect(x: Self.noteInset, y: stripTop + 2, width: full.width, height: max(0, min(full.height, noteShown - 2)))
+                let clip = CGRect(x: Self.noteInset, y: stripTop, width: full.width, height: min(full.height, noteShown))
                 if surface.noteClip.frame != clip { surface.noteClip.frame = clip }
                 // PTLab 2.80 (the owner): the description comes and goes as the servers do.
                 // 2.82 (the owner's video: closing, it stayed after the servers had gone): over
@@ -3102,34 +3220,28 @@ final class ServerListView: UIScrollView {
                                  clipped: !section.standalone && !holdsRow(section.id))
             }
             y += height + Self.gap
-            // PTLab 2.86: a closing that has landed bounces the list below it a few points.
+            // PTLab 2.86: a closing that has landed bounces the list below it a few points (the
+            // cards only, PTLab 3.35: the list's length has no part in it).
             if let spring = springs[section.id], spring.landed {
                 let bounce = Trial.closeSpring.bounce
-                y += max(-bounce, min(bounce * 0.7, spring.value * bounce * 18))
+                knock += max(-bounce, min(bounce * 0.7, spring.value * bounce * 18))
             }
         }
-        var height = max(0, y - Self.gap) + 24
-        // With room above (the search), a short list is still long enough to tuck
-        // that room under the bar.
-        if leading > 0 { height = max(height, bounds.height - adjustedContentInset.top - adjustedContentInset.bottom + leading) }
-        let size = CGSize(width: bounds.width, height: height)
+        // PTLab 3.35: as long as it will be once they are open, from the first frame: a flick made
+        // meanwhile goes on through the servers.
+        let size = CGSize(width: bounds.width, height: lengthened(max(0, y - Self.gap) + ahead + 24))
         if contentSize != size { contentSize = size }
         // A closing subscription near the end pulls the list back with it.
         let maxOffset = max(-adjustedContentInset.top, contentSize.height + adjustedContentInset.bottom - bounds.height)
         if !isDragging, !isDecelerating {
             for (id, pull) in pulls {
                 let value = max(0, min(1, springs[id]?.value ?? 0))
-                contentOffset.y = pull.end + (pull.start - pull.end) * value
+                // Several closing at once: back only, never down again.
+                let y = pull.end + (pull.start - pull.end) * value
+                if y < contentOffset.y { contentOffset.y = y }
             }
         }
         if contentOffset.y > maxOffset, !isDragging { contentOffset.y = maxOffset }
-        if !isDragging, !isDecelerating {
-            for (id, anchor) in anchors {
-                guard let surface = surfaces[id], let section = sections.first(where: { $0.id == id }) else { continue }
-                let wanted = max(surface.frame.minY - adjustedContentInset.top, anchor.offset - (anchor.from - revealed(section)))
-                if wanted < contentOffset.y { contentOffset.y = wanted }
-            }
-        }
         placeRows()
         followFinger()
     }
@@ -3350,7 +3462,7 @@ final class ServerListView: UIScrollView {
             }
             if section.hasNote, surface.note.text != section.note {
                 surface.note.text = section.note
-                surface.note.frame = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: max(1, noteHeight(section) - 8))
+                surface.note.frame = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: max(1, noteHeight(section) - Self.noteRoom))
                 surface.noteClip.frame.size.height = 0
                 draw(surface.noteClip)
                 return true
@@ -3527,7 +3639,7 @@ final class ServerListView: UIScrollView {
                 // An open subscription folds as it is lifted: its head is what moves (and the
                 // list does not go back to it: the finger has it).
                 onToggle?(subscription)
-                anchors[subscription] = nil
+                pulls[subscription] = nil
             } else {
                 Haptics.item()
             }

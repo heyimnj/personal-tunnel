@@ -22,9 +22,12 @@ final class App {
     /// connection (a server rose or went back, a subscription rose).
     let orderChanged = Signal()
     private var lastLifted: String?
-    /// PTLab 3.32: the VPN has been seen coming up since the app started (it may have been on
-    /// already then: the servers panel shows no connecting that nobody saw).
-    private(set) var cameUp = false
+    /// PTLab 3.35: the subscription the VPN goes through, and since when — since it connected, or
+    /// since a server of this subscription was chosen meanwhile. Another server of the same one is
+    /// no new beginning, nor is a restart on it. nil: the VPN is off.
+    private(set) var carrier: (subscription: Int64, since: Date)?
+    /// The VPN has been seen coming up.
+    private var sawStart = false
     /// 3.2.2: an update of the connected subscription changed the server the tunnel
     /// runs: «Конфиг сервера обновлён — переподключиться?» is offered at the top.
     /// The core is not restarted on its own: a call or a download would be cut.
@@ -46,9 +49,31 @@ final class App {
         return Arrangement.server(subscription.id, node)
     }
 
+    private func noteCarrier() {
+        let state = tunnel.state.value
+        switch state {
+        case .connecting:
+            sawStart = true
+        case .connected, .reasserting:
+            // Not connected yet, and another server already: it begins as the VPN connects.
+            if carrier == nil, state == .reasserting { return }
+            guard let id = library.activeSubscription?.id, carrier?.subscription != id else { return }
+            // It came up out of the app's sight: since the system's own time. On already as the app
+            // started — after it was unloaded, say: nothing new.
+            let earlier = tunnel.loaded.value ? tunnel.connectedSince.value : nil
+            carrier = (id, carrier != nil || sawStart ? Date() : earlier ?? .distantPast)
+        case .disconnecting, .disconnected:
+            // Stopped only to start again on another server: it goes on.
+            guard !reconnecting else { return }
+            carrier = nil
+            sawStart = false
+        }
+    }
+
     /// Tells the lists when the connected server changed; a connected subscription
     /// rises for good (`Arrangement.raised`).
     private func connectionOrderChanged() {
+        noteCarrier()
         var changed = false
         let lifted = liftedServer
         if lifted != lastLifted {
@@ -91,11 +116,13 @@ final class App {
         LabData.seedIfEmpty(store)
         #endif
         if let paths { CoreClient.setUp(paths: paths) }
-        store.library.observe(self, fireNow: false) { [weak self] _ in self?.routeServers = [:] }
+        store.library.observe(self, fireNow: false) { [weak self] _ in
+            self?.routeServers = [:]
+            self?.noteCarrier()
+        }
         if store.unread { core.note(L("Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки."), level: 3) }
         tunnel.state.observe(self) { [weak self] state in
             guard let self else { return }
-            if state == .connecting { self.cameUp = true }
             self.connectionOrderChanged()
             if self.refreshDueWhenSettled, state == .connected || state == .disconnected {
                 self.refreshDueWhenSettled = false
