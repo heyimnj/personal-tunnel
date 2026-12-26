@@ -1683,7 +1683,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// unseen, the page is not drawn while the button shows the VPN coming up or going down, nor while the servers are
     /// open over Home (nobody comes here from them), nor for a moment after either.
     private var mayDrawUnseen: Bool {
-        !App.shared.tunnel.state.value.isBusy && !MinimalServersViewController.shown.value && CACurrentMediaTime() >= quiet
+        !App.shared.tunnel.state.value.isBusy && !MinimalServersViewController.shown.value && !ServersPanel.shared.isComing
+            && CACurrentMediaTime() >= quiet
     }
 
     private var quiet: CFTimeInterval = 0

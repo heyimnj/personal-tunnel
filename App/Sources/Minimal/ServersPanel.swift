@@ -41,8 +41,13 @@ final class ServersPanel: NSObject {
         let panel = ready ?? MinimalServersViewController()
         ready = nil
         pieces = 0
+        taken = CACurrentMediaTime()
         return panel
     }
+
+    private var taken: CFTimeInterval = 0
+    /// It has just been asked for: nothing else is to be done in the same moment.
+    var isComing: Bool { CACurrentMediaTime() - taken < 1 }
 
     /// It has been closed.
     func put(back panel: MinimalServersViewController, again: Int = 3) {

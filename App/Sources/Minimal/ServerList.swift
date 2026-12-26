@@ -460,17 +460,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         layoutIfNeeded()
     }
 
-    /// PTLab 3.39: the plate stands in the row once the screen has drawn it, or a swipe has needed it. A closed panel has
-    /// none: iOS goes over every view there is as a sheet comes up, and they made a quarter of it.
-    var hasPlate: Bool { plate.superview != nil }
-
-    func takePlateOut() {
-        close(animated: false)
-        plate.removeFromSuperview()
-        prepared = false
-        wantPlate()
-    }
-
     /// The current buttons have been drawn once.
     private var prepared = false
 
@@ -491,7 +480,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// still made Core Animation render the plate, its rounded clip and the
     /// symbols for the first time, and the drop jumped. The second swipe was smooth.
     private func warmPlate() {
-        if !hasPlate { rail.addSubview(plate) }
         plate.place(CGRect(x: rail.bounds.width - railWidth, y: 0, width: railWidth, height: contentHeight), radius: tileRadius)
         // PTLab 3.39 (the owner's screenshot): 0.012 was three shades of 255, and on a dark card the symbols showed.
         plate.alpha = 0.0025
@@ -519,6 +507,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         addSubview(rail)
         plate.tint = tileColor
         plate.isHidden = true
+        rail.addSubview(plate)
         clip.clipsToBounds = true
         clip.addSubview(sliding)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
@@ -584,7 +573,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             return
         }
         let pulled = max(0, -offset)
-        if pulled > 0, !hasPlate { rail.addSubview(plate) }
         let full = railWidth
         // The gap opens with the swipe, so the plate starts as a sliver right away.
         let gap = Self.gap * min(1, pulled / max(1, full))
@@ -754,7 +742,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// views holding them end, they are looked for here.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        guard hit === self, point.y > bounds.height, hasPlate else { return hit }
+        guard hit === self, point.y > bounds.height else { return hit }
         return plate.hitTest(convert(point, to: plate), with: event) ?? hit
     }
 
@@ -2909,6 +2897,9 @@ final class ServerListView: UIScrollView {
         alwaysBounceVertical = true
         delaysContentTouches = false
         backgroundColor = .clear
+        // PTLab 3.39: behind a sheet, an alert, and as it goes itself, iOS takes the accent out of a page: it asks each of its
+        // views. The panel's outlines never took part in that; the ticks and the pins stay in the accent now as well.
+        tintAdjustmentMode = .normal
         panGestureRecognizer.addTarget(self, action: #selector(dragged(_:)))
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
         hold.minimumPressDuration = 0.4
@@ -3758,7 +3749,32 @@ final class ServerListView: UIScrollView {
     }
 
     /// The panel goes.
-    func rest() { leaves = true }
+    ///
+    /// PTLab 3.39 (the owner's log: each time it closed, the connect button stood still for 20 ms): the rows that wait out
+    /// of sight go ahead of it, a few at a time. What is left as the sheet is gone, iOS takes out all at once.
+    func rest() {
+        leaves = true
+        guard !clearing else { return }
+        clearing = true
+        clear()
+    }
+
+    private var clearing = false
+
+    private func clear() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.008) { [weak self] in
+            guard let self else { return }
+            let end = CACurrentMediaTime() + 0.0015
+            repeat {
+                guard self.leaves, self.window != nil, let row = self.pool.last(where: { $0.superview != nil }) else {
+                    self.clearing = false
+                    return
+                }
+                row.removeFromSuperview()
+            } while CACurrentMediaTime() < end
+            self.clear()
+        }
+    }
 
     /// The panel is away, to come back as it opens: nothing of it is on its way anywhere any more.
     func settle() {
@@ -3787,7 +3803,6 @@ final class ServerListView: UIScrollView {
             }
         }
         layoutList()
-        rest()
     }
 
     /// So many rows the list has as it is first filled.
@@ -3914,8 +3929,12 @@ final class ServerListView: UIScrollView {
         }
         // The swipes' buttons of what is on the screen: the screen draws them once, unseen.
         let away = window == nil
-        if let row = shownRow(where: { away ? $0.hasPlate : $0.wantsPlate }) {
-            if away { row.takePlateOut() } else { row.preparePlate() }
+        if !away, let row = rows.values.first(where: { $0.wantsPlate }) {
+            row.preparePlate()
+            return .work
+        }
+        if !away, let surface = surfaces.values.first(where: { $0.header.wantsPlate }) {
+            surface.header.preparePlate()
             return .work
         }
         // PTLab 3.9 (the owner's video: an open subscription's description jumped once as the
@@ -3939,21 +3958,25 @@ final class ServerListView: UIScrollView {
         }
         let servers = expected()
         kept = Set(servers.map { Self.key($0.section.id, $0.node) })
-        // PTLab 3.39 (the owner's log: each time the panel closed, the connect button stood still for 20 ms): as a sheet
-        // comes and as it goes, iOS goes over every view of it, and nine tenths of ours were rows that waited, hidden.
-        // Drawn, they wait by themselves now, and only those about to be scrolled to stand in the list.
-        let beside = away ? [] : Set(servers.filter(\.beside).map { Self.key($0.section.id, $0.node) })
-        func stands(_ row: ServerRowView) -> Bool { row.superview != nil && !beside.contains(Self.key(row.key.subscription, row.key.node)) }
-        if let row = pool.first(where: { stands($0) && isKept($0) }) {
+        // PTLab 3.39 (the owner's log: each time the panel opened, the connect button stood still for a tenth of a second):
+        // as a sheet comes, iOS goes over every view of it, and nine tenths of ours were rows that waited, hidden. While the
+        // panel is away they wait by themselves, drawn. Once it is up they take their places one by one, hidden still: put in
+        // while a subscription opens, each would take a third of a frame.
+        if away, let row = pool.first(where: { $0.superview != nil && isKept($0) }) {
             row.removeFromSuperview()
             return .work
         }
         guard let next = servers.first(where: { !isReady($0) }), let surface = surfaces[next.section.id] else {
-            guard let row = pool.first(where: stands) else { return .none }
+            guard away, let row = pool.first(where: { $0.superview != nil }) else { return .none }
             row.removeFromSuperview()
             return .work
         }
         let id = next.section.id
+        // It has only its place to take.
+        if !away, let index = waiting(id, next.node), pool[index].edition == edition, pool[index].isDrawn {
+            surface.body.addSubview(pool[index])
+            return .light
+        }
         // The row that showed it last; else one of those not expected themselves: best of all, one that stands there already.
         func free(_ row: ServerRowView) -> Bool { !kept.contains(Self.key(row.key.subscription, row.key.node)) }
         let row: ServerRowView
@@ -3976,32 +3999,26 @@ final class ServerListView: UIScrollView {
         pool.append(row)
         // Nothing of it has changed: it was laid out and drawn as it is.
         let same = face != nil && face == row.face
-        guard !same || (next.beside && !away && row.superview !== surface.body) else { return .light }
+        if same, away { return .light }
         // In the colours of the place it is drawn in as well.
         if row.superview !== surface.body { surface.body.addSubview(row) }
-        guard !same else { return .work }
+        if same { return .light }
         row.layoutIfNeeded()
         undrawn = row
         return .work
-    }
-
-    private func shownRow(where fits: (SwipeRow) -> Bool) -> SwipeRow? {
-        rows.values.first(where: fits) ?? surfaces.values.lazy.map(\.header).first(where: fits)
     }
 
     /// A server that a subscription opening or closing, or a scroll, may bring into view.
     private struct Expected {
         let section: Section
         let index: Int
-        /// The next ones of an open subscription: the finger that scrolls the list has them at once.
-        var beside = false
         var node: String { section.nodes[index] }
     }
 
     private func isReady(_ server: Expected) -> Bool {
         if rows[Self.key(server.section.id, server.node)] != nil { return true }
         guard let index = waiting(server.section.id, server.node) else { return false }
-        return pool[index].edition == edition && (!server.beside || window == nil || pool[index].superview != nil)
+        return pool[index].edition == edition && (window == nil || pool[index].superview != nil)
     }
 
     private func expected() -> [Expected] {
@@ -4014,7 +4031,7 @@ final class ServerListView: UIScrollView {
             let first = Int(floor((contentOffset.y - Self.beyond - top) / Self.rowPitch))
             let last = Int(ceil((contentOffset.y + bounds.height + Self.beyond - top) / Self.rowPitch))
             let near = Array(last + 1 ... last + 8) + (first - 4 ..< first).reversed()
-            servers += near.filter(section.nodes.indices.contains).map { Expected(section: section, index: $0, beside: true) }
+            servers += near.filter(section.nodes.indices.contains).map { Expected(section: section, index: $0) }
         }
         // The first servers of each subscription: opened, or moving up as the ones over it close,
         // it shows a screen of them. PTLab 3.35: all that such a screen takes — five of each ran out
