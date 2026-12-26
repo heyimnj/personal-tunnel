@@ -2555,6 +2555,14 @@ final class ServerListView: UIScrollView {
         }
     }
 
+    /// PTLab 3.36: only the order is another one. While a subscription opens or closes it waits for that
+    /// to end (true; `onOrderDue` then).
+    func putsOffOrder() -> Bool {
+        guard link != nil, lift == nil, !ordering else { return false }
+        orderDue = true
+        return true
+    }
+
     /// Not at once: the accent may have been cut short by the list laying itself out.
     private func reorderSoon() {
         guard orderDue else { return }
@@ -2658,8 +2666,10 @@ final class ServerListView: UIScrollView {
             return
         }
         // PTLab 3.35: the subscription just connected goes up the list once the accent has run round
-        // it, not meanwhile.
-        if isFlowing, !ordering, sections.map(\.id) != next.map(\.id), Self.isReorder(sections, next) {
+        // it, not meanwhile. PTLab 3.36 (the owner's log: frames came late around connecting): nor
+        // does anything change places while a subscription opens or closes — every row was taken out
+        // and filled again in the middle of the motion, and all of it was in its new place at once.
+        if !ordering, link != nil || isFlowing && sections.map(\.id) != next.map(\.id), Self.isReorder(sections, next) {
             orderDue = true
             return
         }
@@ -3375,6 +3385,9 @@ final class ServerListView: UIScrollView {
     }
 
     private func fill(_ row: ServerRowView, _ subscription: Int64, _ node: String) {
+        #if LAB
+        motion.filled += 1
+        #endif
         configureRow?(row, subscription, node)
         row.actions = actionsForRow?(subscription, node) ?? []
         row.edition = edition

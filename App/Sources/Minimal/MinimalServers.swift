@@ -223,16 +223,17 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.refresh(keys) }
         App.shared.latency.progress.observe(self) { [weak self] in self?.show($0) }
         App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.list.reconfigureHeaders() }
-        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in
-            self?.list.reconfigureRows()
-            self?.showLive()
-        }
+        // PTLab 3.36 (the owner's log: frames came late around connecting): a server's row tells nothing
+        // of the VPN but its outline, and that is `showLive`'s; all of them were filled again here,
+        // those waiting ready as well.
+        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.showLive() }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
         App.shared.orderChanged.observe(self) { [weak self] in
+            guard let self else { return }
             // First: the subscription just connected goes up once the accent has run round it. And
             // a restart on another server that came to nothing tells of itself here only.
-            self?.showLive()
-            self?.reload()
+            self.showLive()
+            if !self.list.putsOffOrder() { self.reload() }
         }
     }
 

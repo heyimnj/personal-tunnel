@@ -3,33 +3,63 @@ import UIKit
 /// PTLab 3.35: how evenly the servers panel moved, for the service log. A recording of the screen
 /// shows that a frame came late, not why; this tells the app's own lateness from the
 /// screen's. Counted: the frames the app was called for, those of them that came later than
-/// a 120 Hz screen's next one, and the longest it took for one, with all that it sends to the screen.
+/// a 120 Hz screen's next one, and the longest the app was at work in one go, with all that it sends to the
+/// screen. PTLab 3.36: whatever it was at work on, and what that was: a frame came late around connecting,
+/// and the log did not say why.
 final class LabMotionLog {
     private var frames = 0
     private var late = 0
     private var last: CFTimeInterval = 0
-    /// When the work on this frame began; nil: it is done.
+    /// When the app went to work; nil: it waits.
     private var began: CFTimeInterval?
     private var longest: CFTimeInterval = 0
     private var observer: CFRunLoopObserver?
+    /// The servers' rows filled in this go.
+    var filled = 0
+    /// What else happened in it.
+    private var events: [String] = []
+    /// What the longest one was busy with.
+    private var cause = ""
+
+    init() {
+        let app = App.shared
+        app.tunnel.state.observe(self, fireNow: false) { [weak self] state in self?.happened("VPN \(state)") }
+        app.orderChanged.observe(self) { [weak self] in self?.happened("order") }
+        app.store.library.observe(self, fireNow: false) { [weak self] _ in self?.happened("library") }
+        app.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.happened("ping") }
+    }
+
+    private func happened(_ event: String) {
+        if observer != nil { events.append(event) }
+    }
 
     func begin() {
         frames = 0
         late = 0
         longest = 0
-        began = nil
+        cause = ""
+        work(true)
         // After Core Animation's own (2 000 000): what the frame changed has been sent by then.
-        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
-            guard let self, let began = self.began else { return }
-            self.began = nil
-            self.longest = max(self.longest, CACurrentMediaTime() - began)
+        let moments = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
+        let observer = CFRunLoopObserverCreateWithHandler(nil, moments, true, 2_000_001) { [weak self] _, moment in
+            self?.work(moment == .afterWaiting)
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         self.observer = observer
     }
 
+    private func work(_ on: Bool) {
+        let now = CACurrentMediaTime()
+        if !on, let began, now - began > longest {
+            longest = now - began
+            cause = (events + (filled > 0 ? ["rows \(filled)"] : [])).joined(separator: ", ")
+        }
+        began = on ? now : nil
+        filled = 0
+        events = []
+    }
+
     func frame(_ link: CADisplayLink) {
-        began = CACurrentMediaTime()
         if frames > 0, link.timestamp - last > 0.0125 { late += 1 }
         frames += 1
         last = link.timestamp
@@ -43,9 +73,11 @@ final class LabMotionLog {
     }
 
     func end() {
+        work(false)
         stop()
         guard frames > 10 else { return }
+        let why = longest > 1.0 / 120 && !cause.isEmpty ? " (\(cause))" : ""
         App.shared.core.note(Lf("[lab] Список серверов: %@ кадров, опоздало %@, самый долгий занял %@ мс",
-                                "\(frames)", "\(late)", String(format: "%.1f", longest * 1000)), level: 4)
+                                "\(frames)", "\(late)", String(format: "%.1f", longest * 1000)) + why, level: 4)
     }
 }

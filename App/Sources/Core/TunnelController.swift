@@ -32,6 +32,19 @@ final class TunnelController {
     /// 3.3 (PT-08): the VPN did not start even on the second try: why. Shown as
     /// «VPN не запущен, трафик не защищён», once.
     let unprotected = Observable<String?>(nil)
+    /// PTLab 3.36 (the owner: with the VPN long on, the connect button played its animation each time
+    /// the app was opened): the app has just started or come back and the system has not told yet
+    /// how the VPN is. What `state` turns to meanwhile happened before, out of the app's sight.
+    private(set) var catchingUp = true
+    /// The app is not on the screen.
+    private var away = false
+    /// The VPN was on when the extension last told of itself (since the device started): what to
+    /// show until the system tells (`loaded`).
+    var leftOn: Bool {
+        let started = AppGroup.defaults.double(forKey: SharedKey.tunnelStartedAt)
+        guard started > 0 else { return false }
+        return Self.bootTime.map { $0.timeIntervalSince1970 < started } ?? true
+    }
     /// Starts tried again after a failure since the last one asked for (at most one).
     private var retries = 0
 
@@ -66,7 +79,13 @@ final class TunnelController {
             }
         })
         // Whatever happened while the app was away is read again on return.
+        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.away = true
+            self?.catchingUp = true
+        })
         observers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.away = false
+            self?.catchingUp = true
             self?.reread()
         })
         load { _ in }
@@ -104,6 +123,7 @@ final class TunnelController {
                 self.manager = managers?.first
                 self.sync()
                 self.loaded.set(true)
+                self.catchingUp = self.away
                 completion(self.manager)
             }
         }
@@ -329,6 +349,7 @@ final class TunnelController {
     private static let startGrace: TimeInterval = 10
 
     func start(config: String) {
+        catchingUp = false
         retries = 0
         // 3.2.11: a start by hand ends the pause on the network it was turned off on.
         Prefs.pausedNetwork = nil
@@ -447,6 +468,7 @@ final class TunnelController {
     }
 
     func stop() {
+        catchingUp = false
         startPending = nil
         guard let manager else { sync(); return }
         // 3.5.6: «Отключение…» at once; the system's own status follows.

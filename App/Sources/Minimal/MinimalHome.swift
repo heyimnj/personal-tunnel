@@ -765,7 +765,8 @@ final class MinimalConnectionView: UIView {
 
         for view in [button, statusRow, capsule] as [UIView] { addSubview(view) }
         restyle()
-        App.shared.tunnel.state.observe(self) { [weak self] in self?.show($0) }
+        App.shared.tunnel.state.observe(self) { [weak self] _ in self?.show() }
+        App.shared.tunnel.loaded.observe(self, fireNow: false) { [weak self] _ in self?.show() }
         App.shared.health.state.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
         App.shared.store.library.observe(self) { [weak self] _ in self?.showServer() }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.showDelay() }
@@ -821,7 +822,20 @@ final class MinimalConnectionView: UIView {
         capsuleRow.frame = capsule.bounds.insetBy(dx: 16, dy: 16)
     }
 
-    private func show(_ state: TunnelState) {
+    /// What the button says; nil: nothing yet.
+    private var shown: TunnelState?
+
+    /// PTLab 3.36 (the owner: with the VPN long on, the button played its animation each time the app
+    /// was opened): only what happens now is seen happening. What the app finds as it starts, after it
+    /// was unloaded, say, or as it comes back is there at once.
+    private func show() {
+        let tunnel = App.shared.tunnel
+        var state = tunnel.state.value
+        // Until the system tells: as the VPN was left.
+        if state == .disconnected, !tunnel.loaded.value, tunnel.leftOn { state = .connected }
+        guard state != shown else { return }
+        let found = shown == nil || tunnel.catchingUp && !state.isBusy || shown == .disconnected && state == .connected
+        shown = state
         switch state {
         case .connected: status.text = L("Подключено")
         case .connecting: status.text = L("Подключение…")
@@ -829,7 +843,7 @@ final class MinimalConnectionView: UIView {
         case .reasserting: status.text = L("Смена сервера…")
         case .disconnected: status.text = L("Не подключено")
         }
-        showRing(animated: window != nil)
+        showRing(animated: !found && window != nil)
         if state.isBusy { spinner.startAnimating() } else { spinner.stopAnimating() }
         button.accessibilityLabel = state.isOn ? L("Отключить") : L("Подключить")
         button.accessibilityValue = status.text
@@ -838,7 +852,7 @@ final class MinimalConnectionView: UIView {
 
     private func showRing(animated: Bool) {
         let look: TunnelGlyph.Look
-        switch App.shared.tunnel.state.value {
+        switch shown ?? .disconnected {
         case .disconnected: look = .off
         // Yellow while it comes up or changes server (the mark's colours since 3.5 beta 4).
         case .connecting, .reasserting: look = .connecting

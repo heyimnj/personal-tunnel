@@ -14,6 +14,19 @@ final class TunnelController {
     let loaded = Observable(false)
     let unprotected = Observable<String?>(nil)
 
+    /// PTLab 3.36: as the app's. The pretend VPN stays on when PTLab is unloaded, as the real one does:
+    /// opened again, the app finds it on.
+    private(set) var catchingUp = true
+    var leftOn: Bool { Self.since != nil }
+
+    /// Since when it is on.
+    private static var since: Date? {
+        get { UserDefaults.standard.object(forKey: "lab.vpnSince") as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: "lab.vpnSince") }
+    }
+
+    private var observers: [NSObjectProtocol] = []
+
     /// How long the pretend tunnel takes to come up and to go down.
     static var connectTime: TimeInterval = 1.6
     static var stopTime: TimeInterval = 0.8
@@ -22,7 +35,26 @@ final class TunnelController {
     private var step = 0
 
     init() {
-        DispatchQueue.main.async { self.loaded.set(true) }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.catchingUp = true },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in self?.answer() },
+        ]
+        answer()
+    }
+
+    /// The system's answer takes a moment.
+    private func answer() {
+        catchingUp = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self else { return }
+            if !self.loaded.value, self.step == 0, let since = Self.since {
+                self.connectedSince.set(since)
+                self.state.set(.connected)
+            }
+            self.loaded.set(true)
+            self.catchingUp = UIApplication.shared.applicationState == .background
+        }
     }
 
     static var appName: String {
@@ -30,21 +62,25 @@ final class TunnelController {
     }
 
     func start(config _: String) {
+        catchingUp = false
         step += 1
         let current = step
         state.set(.connecting)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.connectTime) { [weak self] in
             guard let self, self.step == current else { return }
             self.connectedSince.set(LabSettings.longSession ? Self.writeLongSession() : Date())
+            Self.since = self.connectedSince.value
             self.state.set(.connected)
         }
     }
 
     func stop() {
         guard state.value != .disconnected else { return }
+        catchingUp = false
         step += 1
         let current = step
         let since = connectedSince.value
+        Self.since = nil
         state.set(.disconnecting)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopTime) { [weak self] in
             guard let self, self.step == current else { return }
@@ -86,6 +122,7 @@ final class TunnelController {
     }
 
     func removeConfiguration(_ done: @escaping () -> Void) {
+        Self.since = nil
         DispatchQueue.main.async(execute: done)
     }
 

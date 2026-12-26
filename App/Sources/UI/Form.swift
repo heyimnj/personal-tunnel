@@ -122,11 +122,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// PTLab 3.23: the page wears the inner look (Home's background, the outer capsules) —
     /// the settings' inner pages and the edit pages; not the settings' root (Home's own
     /// background lies under it already) nor the import's question.
-    /// PTLab 3.30 (the owner: a server's info with see-through cards, as the settings'): it too.
-    /// PTLab 3.34 (the owner: a subscription's info as a server's): and it.
+    /// PTLab 3.36 (the owner: the info of a server and of a subscription back as it was, «not
+    /// coloured»): nor those two. They wore it since 3.26 and 3.34; on the plain background
+    /// their cards are the solid ones, the see-through veil would not show there.
     var dressed: Bool {
         guard arranges else { return false }
-        return !(self is MinimalSettingsViewController || self is ImportConfirmViewController)
+        return !(self is MinimalSettingsViewController || self is ImportConfirmViewController
+            || self is ServerInspectorViewController || self is SubscriptionInfoViewController)
     }
     var look: Trial.Forms { arranges ? Trial.forms : .off }
 
