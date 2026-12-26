@@ -41,9 +41,17 @@ final class TunnelController {
     /// The VPN was on when the extension last told of itself (since the device started): what to
     /// show until the system tells (`loaded`).
     var leftOn: Bool {
-        let started = AppGroup.defaults.double(forKey: SharedKey.tunnelStartedAt)
-        guard started > 0 else { return false }
-        return Self.bootTime.map { $0.timeIntervalSince1970 < started } ?? true
+        guard let started = Self.ownStart else { return false }
+        return Self.bootTime.map { $0 < started } ?? true
+    }
+    /// When the extension last started, if it has not told of its end since. 5.0: only an extension of
+    /// this very build. PTBeta and the app share the group: with the VPN of one of them on, the other
+    /// took it for its own, and wiped its mark three seconds later.
+    private static var ownStart: Date? {
+        let defaults = AppGroup.defaults, started = defaults.double(forKey: SharedKey.tunnelStartedAt)
+        guard started > 0, let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+              defaults.string(forKey: SharedKey.tunnelStartedBuild) == build else { return nil }
+        return Date(timeIntervalSince1970: started)
     }
     /// Starts tried again after a failure since the last one asked for (at most one).
     private var retries = 0
@@ -183,7 +191,7 @@ final class TunnelController {
                 // 3.3 (PT-08): one more try, then a warning that cannot be missed;
                 // On Demand is turned off only then (iOS would retry over and over, 3.1.11).
                 if !retryOnce() { failed(TunnelText.localize(message)) }
-            } else if startRequested, AppGroup.defaults.double(forKey: SharedKey.tunnelStartedAt) == 0 {
+            } else if startRequested, Self.ownStart == nil {
                 // 3.1.14: the extension never ran (nothing written, no crash to
                 // report): the system says why, e.g. the extension is not signed
                 // for the VPN or cannot be found. PTBeta went «connecting» → «not
@@ -217,7 +225,7 @@ final class TunnelController {
         // the tunnel ran on for 45 minutes after one such report in 3.3 beta 4, and
         // turning the VPN off showed one in beta 5. Three seconds later the system
         // is asked again, and the extension has had time to note its stop.
-        guard AppGroup.defaults.double(forKey: SharedKey.tunnelStartedAt) > 0, !abnormalCheckPending else { return }
+        guard Self.ownStart != nil, !abnormalCheckPending else { return }
         abnormalCheckPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             NETunnelProviderManager.loadAllFromPreferences { managers, _ in
@@ -235,11 +243,9 @@ final class TunnelController {
     private var abnormalCheckPending = false
 
     private func reportAbnormalEnd() {
+        guard let startDate = Self.ownStart else { return }
         let defaults = AppGroup.defaults
-        let started = defaults.double(forKey: SharedKey.tunnelStartedAt)
-        guard started > 0 else { return }
         defaults.removeObject(forKey: SharedKey.tunnelStartedAt)
-        let startDate = Date(timeIntervalSince1970: started)
         let memory = MemorySample.decode(defaults.data(forKey: SharedKey.tunnelMemory))
         let paths = AppGroup.containerURL.map(SharedPaths.init)
         let events = paths.map { TunnelEvents.read(TunnelEvents.file($0)) } ?? []
