@@ -102,6 +102,39 @@ final class LabProfile {
         }
     }
 
+    /// PTLab 3.39: where the time of one go went, branch by branch, down to a fiftieth of it. A call with a single one in
+    /// it stands on one line with that one.
+    private static func tree(_ stacks: [(names: [String], time: Double)]) -> [String] {
+        let least = max(0.002, stacks.reduce(0) { $0 + $1.time } * 0.02)
+        var lines: [String] = []
+        func branch(_ stacks: [(names: [String], time: Double)], _ depth: Int, _ indent: Int) {
+            var parts: [String: [(names: [String], time: Double)]] = [:]
+            for stack in stacks where depth < stack.names.count { parts[stack.names[depth], default: []].append(stack) }
+            for (name, inner) in parts.map({ ($0.key, $0.value) }).sorted(by: { Self.sum($0.1) > Self.sum($1.1) }) {
+                let time = Self.sum(inner)
+                guard time >= least, lines.count < 220 else { continue }
+                // Down the way it goes alone.
+                var way = [name], depth = depth + 1
+                while way.count < 400 {
+                    var next: [String: Double] = [:]
+                    for stack in inner where depth < stack.names.count { next[stack.names[depth], default: 0] += stack.time }
+                    guard let only = next.max(by: { $0.value < $1.value }), only.value > time * 0.93 else { break }
+                    way.append(only.key)
+                    depth += 1
+                }
+                var short: [String] = []
+                for call in way where short.last != call { short.append(call) }
+                let said = short.count > 7 ? short.prefix(2) + ["…"] + short.suffix(4) : short[...]
+                lines.append(String(repeating: "  ", count: indent) + String(format: "%.0f ms ", time * 1000) + said.joined(separator: " > "))
+                branch(inner, depth, indent + 1)
+            }
+        }
+        branch(stacks, 0, 0)
+        return lines
+    }
+
+    private static func sum(_ stacks: [(names: [String], time: Double)]) -> Double { stacks.reduce(0) { $0 + $1.time } }
+
     /// Everything counted, as lines.
     func report() -> [String] {
         seconds.append(CACurrentMediaTime() - partBegan)
@@ -166,6 +199,7 @@ final class LabProfile {
                 }, room.times[sample])
             }
             lines.append("   the longest: " + Self.way(stacks).suffix(22).joined(separator: " > "))
+            if longest.time > 0.04 { lines += Self.tree(stacks).map { "      | " + $0 } }
         }
         return lines
     }

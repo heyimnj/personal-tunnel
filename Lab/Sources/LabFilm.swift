@@ -252,6 +252,9 @@ enum LabFilm {
             await pause(1)
         }
         app.select(node: small.nodes[1].id, in: small.id)
+        // The film before it leaves subscriptions open.
+        Prefs.expandedSubscriptions = []
+        ServersPanel.shared.labSleep()
         await pause(1)
         await ready()
         let profile = LabProfile()
