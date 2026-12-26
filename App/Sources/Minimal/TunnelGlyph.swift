@@ -770,6 +770,7 @@ final class TunnelGlyph: UIView {
         run.isRemovedOnCompletion = false
         run.beginTime = layer.convertTime(start, from: nil)
         run.fillMode = .backwards
+        run.preferredFrameRateRange = .full
         layer.add(run, forKey: "run")
     }
 
@@ -806,6 +807,7 @@ final class TunnelGlyph: UIView {
                 run.timingFunction = CAMediaTimingFunction(name: .linear)
                 run.fillMode = .forwards
                 run.isRemovedOnCompletion = false
+                run.preferredFrameRateRange = .full
             }
             layer.strokeStart = end
             layer.strokeEnd = end

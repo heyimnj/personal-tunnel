@@ -126,6 +126,11 @@ enum LabFilm {
         let app = App.shared
         TunnelController.connectTime = 1
         TunnelController.stopTime = 0.3
+        // The film before it leaves the VPN on, and that outlives PTLab: «connecting» was its going off then.
+        if app.tunnel.state.value != .disconnected {
+            app.tunnel.stop()
+            await pause(1)
+        }
         app.select(node: small.nodes[1].id, in: small.id)
         await pause(1)
         let profile = LabProfile()
@@ -133,6 +138,7 @@ enum LabFilm {
             profile.part(name)
             act()
             await pause(time)
+            print("PROFILE: \(name): the VPN is \(app.tunnel.state.value) then")
         }
         func open() { home.present(MinimalServersViewController.wrapped(), animated: true) }
         await part("home, nothing happens", 1.5)

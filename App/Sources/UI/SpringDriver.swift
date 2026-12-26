@@ -8,8 +8,9 @@ extension CAFrameRateRange {
     static let full = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
 }
 
-/// The screen's full rate for what the system moves itself: a panel on its way in or out.
-final class FullRate: NSObject {
+/// The screen's full rate for what the system moves itself: a panel on its way in or out. Never for long: whoever
+/// has forgotten to turn it off does not cost the battery anything.
+final class FullRate {
     private var link: CADisplayLink?
 
     var on: Bool {
@@ -19,7 +20,7 @@ final class FullRate: NSObject {
             link?.invalidate()
             link = nil
             guard newValue else { return }
-            let link = CADisplayLink(target: Idle(), selector: #selector(Idle.tick))
+            let link = CADisplayLink(target: Idle(self), selector: #selector(Idle.tick(_:)))
             link.preferredFrameRateRange = .full
             link.add(to: .main, forMode: .common)
             self.link = link
@@ -30,7 +31,14 @@ final class FullRate: NSObject {
 
     /// The link keeps its target.
     private final class Idle: NSObject {
-        @objc func tick() {}
+        private weak var owner: FullRate?
+        private let end = CACurrentMediaTime() + 10
+
+        init(_ owner: FullRate) { self.owner = owner }
+
+        @objc func tick(_ link: CADisplayLink) {
+            if link.timestamp > end { owner?.on = false }
+        }
     }
 }
 
