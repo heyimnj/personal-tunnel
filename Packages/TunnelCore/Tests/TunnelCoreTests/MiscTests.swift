@@ -302,6 +302,34 @@ final class ArrangementRaiseTests: XCTestCase {
 
     /// 3.30: a pinned server moved among the pinned stays where it was put; the pins of other
     /// subscriptions keep their places.
+    /// 4.1: the places are worked out once for each server; the order is the one the rules tell, whatever is set.
+    func testOrderIsWhatTheRulesTell() {
+        var seed: UInt64 = 7
+        func roll(_ many: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(many))
+        }
+        func key(_ item: Int) -> String { Arrangement.server(3, "s\(item)") }
+        func some(_ many: Int) -> [String] { (0 ..< many).map { _ in key(roll(60)) } }
+        for round in 0 ..< 60 {
+            var arrangement = Arrangement()
+            (arrangement.pinned, arrangement.manual, arrangement.raised) = (some(roll(4)), some(roll(50)), some(roll(3)))
+            arrangement.byName = round % 3 == 0
+            let lifted = round % 2 == 0 ? key(roll(60)) : nil
+            // Some of the names are the same.
+            let items = (0 ..< 50).map { _ in roll(60) }, name = { (item: Int) in "Server \(item % 23)" }
+            func rank(_ list: [String], _ item: Int) -> Int { list.firstIndex(of: key(item)) ?? .max }
+            func told(_ item: Int) -> [Int] {
+                [rank(arrangement.pinned, item), key(item) == lifted ? 0 : 1, rank(arrangement.raised, item), arrangement.byName ? item % 23 : rank(arrangement.manual, item)]
+            }
+            let expected = items.enumerated().sorted { left, right in
+                let a = told(left.element), b = told(right.element)
+                return a == b ? left.offset < right.offset : a.lexicographicallyPrecedes(b)
+            }.map(\.element)
+            XCTAssertEqual(arrangement.sorted(items, key: key, name: name, lifted: lifted), expected, "round \(round)")
+        }
+    }
+
     func testPinnedOnesTakeTheOrderSetByHand() {
         var arrangement = Arrangement()
         let servers = ["a", "b", "c", "d"]

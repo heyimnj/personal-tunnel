@@ -44,7 +44,7 @@ final class BadgeRow: UIView {
             addSubview(label)
             labels.append(label)
         }
-        widths = badges.map { ceil(($0 as NSString).size(withAttributes: [.font: BadgeRow.font]).width) + 12 }
+        widths = badges.map(Self.width)
         for (index, label) in labels.enumerated() {
             label.text = index < badges.count ? badges[index] : nil
             guard index < badges.count else { continue }
@@ -56,6 +56,16 @@ final class BadgeRow: UIView {
             }
         }
         setNeedsLayout()
+    }
+
+    /// There are some dozen of them in all, and each was measured for every row it stands in.
+    private static var measured: [String: CGFloat] = [:]
+
+    private static func width(_ badge: String) -> CGFloat {
+        if let width = measured[badge] { return width }
+        let width = ceil((badge as NSString).size(withAttributes: [.font: BadgeRow.font]).width) + 12
+        measured[badge] = width
+        return width
     }
 
     private static func color(_ badge: String, at index: Int) -> UIColor {
@@ -812,14 +822,19 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// turns its chevron down while it is.
     static let shown = Observable(false)
 
+    /// PTLab 3.38: the panel comes and goes at the screen's full rate.
+    private let rate = FullRate()
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         presentationController?.delegate = self
         Self.shown.set(true)
+        rate.on = animated
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        rate.on = false
         list.prewarm()
         up = true
         showLive()
@@ -827,6 +842,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        rate.on = false
         up = false
     }
 
@@ -869,6 +885,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        rate.on = animated
+        list.rest()
         if isBeingDismissed || presentingViewController == nil { Self.shown.set(false) }
     }
 
@@ -883,7 +901,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         if layout == .header {
             search.frame = CGRect(x: ServerListView.margin, y: 4, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: Self.searchFieldHeight)
         }
-        search.layer.borderColor = Self.searchEdge.resolvedColor(with: traitCollection).cgColor
+        // Each frame of a subscription on its way open comes here: changed, it is seen to in `traitCollectionDidChange`.
+        if !placedSearch { search.layer.borderColor = Self.searchEdge.resolvedColor(with: traitCollection).cgColor }
         if !placedSearch, list.bounds.height > 0 {
             placedSearch = true
             list.layoutIfNeeded()
@@ -1406,38 +1425,18 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
     }
 
-    /// What a row shows that does not change while the list is open: worked out
-    /// once per server (names of a whole subscription, protocol facts), not on
-    /// every row that scrolls into view.
-    private struct RowModel {
-        var name: String
-        var flag: String?
-        var badges: [String]
-    }
-
-    private var rowModels: [String: RowModel] = [:]
     private static let nameFont = Theme.font(16, .medium)
 
-    private func model(_ node: ServerNode, _ subscription: Subscription) -> RowModel {
-        let key = LatencyService.key(subscription.id, node.id)
-        if let model = rowModels[key] { return model }
-        let labels = App.shared.store.labels(for: subscription)
-        for other in subscription.nodes where rowModels[LatencyService.key(subscription.id, other.id)] == nil {
-            let label = labels[other.id] ?? ServerLabels.Label(text: other.name, countryCode: nil)
-            rowModels[LatencyService.key(subscription.id, other.id)] = RowModel(name: label.text, flag: Theme.flag(label.countryCode), badges: other.facts.badges)
-        }
-        return rowModels[key] ?? RowModel(name: node.name, flag: nil, badges: node.facts.badges)
-    }
-
     private func configure(_ row: ServerRowView, node: ServerNode, subscription: Subscription) {
-        let model = model(node, subscription)
-        if row.name.text != model.name { row.name.text = model.name }
+        let store = App.shared.store
+        let label = store.label(of: node, in: subscription)
+        if row.name.text != label.text { row.name.text = label.text }
         if row.name.font != Self.nameFont { row.name.font = Self.nameFont }
-        let emoji = model.flag
+        let emoji = Theme.flag(label.countryCode)
         if row.flag.text != emoji { row.flag.text = emoji }
         row.flag.isHidden = emoji == nil
         row.globe.isHidden = emoji != nil
-        row.badges.set(model.badges)
+        row.badges.set(store.badges(for: subscription)[node.id] ?? [])
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
         row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
@@ -1484,11 +1483,34 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.setOrdering(ordering ? isPinnedInOrder(subscription.id, node.id) : nil)
     }
 
+    /// The order a subscription's servers were put in last, and what that was told by.
+    private struct Placed {
+        let nodes: [ServerNode], arrangement: Arrangement, lifted: String?, byRecent: Bool
+        let result: [ServerNode]
+    }
+
+    private var placed: [Int64: Placed] = [:]
+
     private func sortedNodes(_ subscription: Subscription) -> [ServerNode] {
-        let labels = App.shared.store.labels(for: subscription)
         // 3.3 beta 3: the server the VPN is connected to rises under the pinned ones.
         // PTLab 3.30: not in «Порядок серверов» — carried anywhere, it went back up when let go.
-        let lifted = ordering ? nil : App.shared.liftedServer
+        let own = Arrangement.server(subscription.id, "")
+        let lifted = ordering ? nil : App.shared.liftedServer.flatMap { $0.hasPrefix(own) ? $0 : nil }
+        guard Prefs.sortByRecent || !Prefs.sortByLatency else { return sortNodes(subscription, lifted: lifted) }
+        // PTLab 3.38: nothing of it changed, as a rule: all the servers were sorted again at each change of anything.
+        let arrangement = Prefs.arrangement, byRecent = Prefs.sortByRecent
+        if let placed = placed[subscription.id], placed.lifted == lifted, placed.byRecent == byRecent, placed.nodes == subscription.nodes,
+           placed.arrangement.pinned == arrangement.pinned, placed.arrangement.manual == arrangement.manual, placed.arrangement.byName == arrangement.byName,
+           !byRecent || placed.arrangement.recent == arrangement.recent {
+            return placed.result
+        }
+        let result = sortNodes(subscription, lifted: lifted)
+        placed[subscription.id] = Placed(nodes: subscription.nodes, arrangement: arrangement, lifted: lifted, byRecent: byRecent, result: result)
+        return result
+    }
+
+    private func sortNodes(_ subscription: Subscription, lifted: String?) -> [ServerNode] {
+        let labels = App.shared.store.labels(for: subscription)
         var nodes = Prefs.arrangement.sorted(subscription.nodes, key: { Arrangement.server(subscription.id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name }, lifted: lifted)
         if Prefs.sortByRecent {
             // The latest chosen first; servers never chosen keep their order after them.
@@ -1537,7 +1559,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
 
     private func reload() {
-        rowModels = [:]
         let library = App.shared.library
         ordered = Prefs.arrangement.sorted(library.subscriptions.filter { !$0.nodes.isEmpty }, key: { Arrangement.subscription($0.id) }, name: { $0.name })
         let filters = Prefs.serverFilters
@@ -1545,9 +1566,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         var found = Set<Int64>()
         let sections = ordered.compactMap { subscription -> ServerListView.Section? in
             let nodes = sortedNodes(subscription)
-            let tags = Self.filterTags(subscription)
+            let tags = App.shared.store.tags(for: subscription)
             let selected = Set(filters[String(subscription.id)] ?? []).intersection(tags)
-            var shown = selected.isEmpty ? nodes : nodes.filter { selected.isSubset(of: Set($0.facts.badges)) }
+            let badges = App.shared.store.badges(for: subscription)
+            var shown = selected.isEmpty ? nodes : nodes.filter { selected.isSubset(of: Set(badges[$0.id] ?? [])) }
             // Searching: a subscription whose name matches shows as it is; otherwise
             // only its servers whose names match, and none at all hides it.
             if !needle.isEmpty, !subscription.name.lowercased().contains(needle) {
@@ -1606,24 +1628,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// Bytes to two decimals without needless zeros: «101.98 GB», «65 GB», «1.5 TB».
     private static func amount(_ bytes: Int64) -> String {
         Format.traffic(bytes)
-    }
-
-    /// The tags a subscription's servers carry, most common first; a bar only
-    /// when they differ (one kind of server has nothing to narrow).
-    private static func filterTags(_ subscription: Subscription) -> [String] {
-        guard !subscription.isStandalone, subscription.nodes.count > 1 else { return [] }
-        var counts: [String: Int] = [:]
-        var order: [String] = []
-        for node in subscription.nodes {
-            for tag in node.facts.badges {
-                if counts[tag] == nil { order.append(tag) }
-                counts[tag, default: 0] += 1
-            }
-        }
-        // A tag every server has does not narrow anything.
-        let useful = order.filter { counts[$0] ?? 0 < subscription.nodes.count }
-        guard !useful.isEmpty else { return [] }
-        return useful.enumerated().sorted { (counts[$0.element] ?? 0, -$0.offset) > (counts[$1.element] ?? 0, -$1.offset) }.map(\.element)
     }
 
     private func pickFilter(_ id: Int64, _ tag: String?) {

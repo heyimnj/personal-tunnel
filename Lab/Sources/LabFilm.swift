@@ -141,17 +141,25 @@ enum LabFilm {
         await part("panel opens", 0.9) { open() }
         await part("the outline goes round", 2)
         await part("after the outline", 2.5)
-        guard let panel = home.presentedViewController, let list = view(ServerListView.self, in: panel.view) else { exit(1) }
-        for (name, id) in [("4", small.id), ("100", big.id), ("500", huge.id)] {
-            for time in ["", ", again"] {
-                await part("opens \(name)\(time)", 1) { list.onToggle?(id) }
-                await part("closes \(name)\(time)", 1) { list.onToggle?(id) }
+        weak var closed: UIViewController?
+        weak var closedList: UIView?
+        // On its own: what it holds of the panel goes with it.
+        @MainActor func inPanel() async {
+            guard let panel = home.presentedViewController, let list = view(ServerListView.self, in: panel.view) else { exit(1) }
+            (closed, closedList) = (panel, list)
+            for (name, id) in [("4", small.id), ("100", big.id), ("500", huge.id)] {
+                for time in ["", ", again"] {
+                    await part("opens \(name)\(time)", 1) { list.onToggle?(id) }
+                    await part("closes \(name)\(time)", 1) { list.onToggle?(id) }
+                }
+                await part("after \(name)", 1.5)
             }
-            await part("after \(name)", 1.5)
+            await part("another subscription's server chosen", 2) { app.select(node: big.nodes[2].id, in: big.id) }
+            await part("panel closes", 0.8) { panel.dismiss(animated: true) }
         }
-        await part("another subscription's server chosen", 2) { app.select(node: big.nodes[2].id, in: big.id) }
-        await part("panel closes", 0.8) { panel.dismiss(animated: true) }
+        await inPanel()
         await part("home: after the panel", 1.5)
+        print("PROFILE: the closed panel is \(closed == nil ? "gone" : "still there"), its list \(closedList == nil ? "gone" : "still there")")
         await part("home: disconnects", 1.5) { app.toggleConnection() }
         await part("home: connects", 2.5) { app.toggleConnection() }
         await part("panel opens again", 0.9) { open() }

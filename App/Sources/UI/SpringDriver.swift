@@ -1,5 +1,39 @@
 import UIKit
 
+extension CAFrameRateRange {
+    /// PTLab 3.38 (the owner: once the outline has run round, the interface lags a little, the connect button on
+    /// Home most of all): what asks for no rate is drawn as often as the system finds enough, sixty times a second
+    /// or less, and at a hundred and twenty only while something else asks for that. As long as the accent ran
+    /// round a subscription, all went smoothly along with it; the button's water and mark fell back once it was in.
+    static let full = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+}
+
+/// The screen's full rate for what the system moves itself: a panel on its way in or out.
+final class FullRate: NSObject {
+    private var link: CADisplayLink?
+
+    var on: Bool {
+        get { link != nil }
+        set {
+            guard newValue != on else { return }
+            link?.invalidate()
+            link = nil
+            guard newValue else { return }
+            let link = CADisplayLink(target: Idle(), selector: #selector(Idle.tick))
+            link.preferredFrameRateRange = .full
+            link.add(to: .main, forMode: .common)
+            self.link = link
+        }
+    }
+
+    deinit { link?.invalidate() }
+
+    /// The link keeps its target.
+    private final class Idle: NSObject {
+        @objc func tick() {}
+    }
+}
+
 /// One value driven by a damped spring, stepped by the display (up to 120 Hz).
 ///
 /// Used where a motion is handed between the finger and an animation: the pager

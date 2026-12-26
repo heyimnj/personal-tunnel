@@ -77,21 +77,32 @@ public struct Arrangement: Codable, Equatable, Sendable {
         let pins = Dictionary(pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let ranks = Dictionary(manual.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         let rises = Dictionary(raised.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-        return items.enumerated().sorted { left, right in
-            let a = key(left.element), b = key(right.element)
-            let ap = pins[a] ?? Int.max, bp = pins[b] ?? Int.max
-            if ap != bp { return ap < bp }
-            if let lifted, (a == lifted) != (b == lifted) { return a == lifted }
-            let ar0 = rises[a] ?? Int.max, br0 = rises[b] ?? Int.max
-            if ar0 != br0 { return ar0 < br0 }
+        let places = items.enumerated().map { index, item -> Place in
+            let own = key(item)
+            return Place(index: index, pin: pins[own] ?? .max, isLifted: own == lifted, rise: rises[own] ?? .max,
+                         rank: byName ? 0 : ranks[own] ?? .max, name: byName ? name(item) : "")
+        }
+        return places.sorted { left, right in
+            if left.pin != right.pin { return left.pin < right.pin }
+            if left.isLifted != right.isLifted { return left.isLifted }
+            if left.rise != right.rise { return left.rise < right.rise }
             if byName {
-                let order = name(left.element).localizedStandardCompare(name(right.element))
+                let order = left.name.localizedStandardCompare(right.name)
                 if order != .orderedSame { return order == .orderedAscending }
-            } else {
-                let ar = ranks[a] ?? Int.max, br = ranks[b] ?? Int.max
-                if ar != br { return ar < br }
             }
-            return left.offset < right.offset
-        }.map(\.element)
+            if left.rank != right.rank { return left.rank < right.rank }
+            return left.index < right.index
+        }.map { items[$0.index] }
+    }
+
+    /// What an item's place is told by. 4.1: worked out once for each, not at every comparison: some thousand
+    /// keys were put together and looked up to sort seven hundred servers.
+    private struct Place {
+        let index: Int
+        let pin: Int
+        let isLifted: Bool
+        let rise: Int
+        let rank: Int
+        let name: String
     }
 }

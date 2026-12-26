@@ -182,6 +182,7 @@ final class ConnectDecor: UIView {
             turn.toValue = 2 * CGFloat.pi
             turn.duration = 1.1
             turn.repeatCount = .infinity
+            turn.preferredFrameRateRange = .full
             sweep.add(turn, forKey: "sweep")
         }
         fade(sweep, to: running ? 1 : 0, still: still)
@@ -215,6 +216,7 @@ final class ConnectDecor: UIView {
         rise.stiffness = omega * omega
         rise.damping = 2 * 0.85 * omega
         rise.duration = rise.settlingDuration
+        rise.preferredFrameRateRange = .full
         let token = UUID()
         moveToken = token
         CATransaction.begin()
@@ -233,6 +235,7 @@ final class ConnectDecor: UIView {
             sway.toValue = -bounds.width
             sway.duration = 1.85
             sway.repeatCount = .infinity
+            sway.preferredFrameRateRange = .full
             wave.add(sway, forKey: "sway")
         }
     }

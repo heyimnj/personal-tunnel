@@ -530,9 +530,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return 6
     }
 
-    static var cellColor: UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1) }
-    }
+    static let cellColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1) }
 
     static func icon(_ symbol: String, tint: UIColor? = nil) -> UIImage {
         // PTLab 3.23: the outer settings' soft sign on the inner pages too.

@@ -163,8 +163,8 @@ final class TunnelGlyph: UIView {
         .drain
     }
 
-    /// While `drain` or `erase` runs: when it began, its look and the colour it takes away.
-    private var wipeStart: CFTimeInterval?
+    /// While `drain` or `erase` runs: for how long already, its look and the colour it takes away.
+    private var wiped: CFTimeInterval?
     private var wipeLook: StopLook = .drain
     private var wipeColour: CGColor = UIColor.systemGreen.cgColor
     /// The going colour on both halves; the plain mark drawn after it (`erase`).
@@ -253,7 +253,7 @@ final class TunnelGlyph: UIView {
         } else if next != .stopping, next != .off {
             endWipe()
         }
-        setTint(for: next, snap: still || !tintSet || (wipeStart != nil && next == .stopping))
+        setTint(for: next, snap: still || !tintSet || (wiped != nil && next == .stopping))
         tintSet = true
         if finishing { endFinish() }
         let yellowStop = stopLook == .shipped && !plain
@@ -279,7 +279,7 @@ final class TunnelGlyph: UIView {
         case .shipped:
             break
         case .drain, .erase, .dashes:
-            wipeStart = CACurrentMediaTime()
+            wiped = 0
             wipeLook = look
             wipeColour = colour
         case .exhale:
@@ -326,8 +326,8 @@ final class TunnelGlyph: UIView {
     }
 
     private func endWipe() {
-        guard wipeStart != nil else { return }
-        wipeStart = nil
+        guard wiped != nil else { return }
+        wiped = nil
         for item in oldHalves + newHalves {
             item.isHidden = true
             item.lineDashPattern = nil
@@ -443,7 +443,7 @@ final class TunnelGlyph: UIView {
 
     private var moving: Bool {
         if mode == .conveyor, !still { return true }
-        if wipeStart != nil { return true }
+        if wiped != nil { return true }
         if !opening.settled || !runnerShown.settled || !stemYellow.settled || tint.contains(where: { !$0.settled }) { return true }
         return lights.contains { !$0.p.settled || !$0.alive.settled || $0.running }
     }
@@ -451,19 +451,37 @@ final class TunnelGlyph: UIView {
     private func runIfMoving() {
         guard window != nil, moving, link == nil else { return }
         let link = CADisplayLink(target: TunnelGlyphTicker(self), selector: #selector(TunnelGlyphTicker.tick(_:)))
+        link.preferredFrameRateRange = .full
         link.add(to: .main, forMode: .common)
         self.link = link
-        lastTick = CACurrentMediaTime()
+        lastTick = 0
+        #if LAB
+        motion.begin()
+        #endif
     }
+
+    #if LAB
+    private let motion = LabMotionLog(L("Кнопка подключения"))
+    #endif
 
     private func stopLink() {
-        link?.invalidate()
-        link = nil
+        guard let link else { return }
+        link.invalidate()
+        self.link = nil
+        #if LAB
+        motion.end()
+        #endif
     }
 
-    fileprivate func tick() {
-        let now = CACurrentMediaTime()
-        let dt = CGFloat(min(max(now - lastTick, 0), 0.05))
+    /// PTLab 3.38: by the times its frames are shown at. By when the app got round to each, the mark went unevenly as
+    /// soon as the app had something else to do first, as it has when a connection comes up. A frame that comes late
+    /// goes on from where the last one was.
+    fileprivate func tick(_ link: CADisplayLink) {
+        #if LAB
+        motion.frame(link)
+        #endif
+        let now = link.targetTimestamp, frame = min(1.0 / 30, max(1.0 / 240, now - link.timestamp))
+        let dt = CGFloat(lastTick == 0 ? frame : min(max(0, now - lastTick), max(frame, 1.0 / 48)))
         lastTick = now
         advance(dt)
         render()
@@ -471,6 +489,7 @@ final class TunnelGlyph: UIView {
     }
 
     private func advance(_ dt: CGFloat) {
+        if let wiped { self.wiped = wiped + CFTimeInterval(dt) }
         opening.step(dt)
         runnerShown.step(dt)
         stemYellow.step(dt)
@@ -573,8 +592,8 @@ final class TunnelGlyph: UIView {
     /// down as is left of it. `erase`: the going colour from the rubbed-out point to
     /// the foot; the plain mark drawn after it from the top.
     private func renderWipe(_ t: CGFloat, transform: CGAffineTransform, unit: CGFloat) {
-        guard let start = wipeStart else { return }
-        let done = CGFloat((CACurrentMediaTime() - start) / Self.wipeTime)
+        guard let wiped else { return }
+        let done = CGFloat(wiped / Self.wipeTime)
         guard done < 1 else {
             endWipe()
             return
@@ -861,6 +880,6 @@ private final class TunnelGlyphTicker: NSObject {
 
     @objc func tick(_ link: CADisplayLink) {
         guard let owner else { link.invalidate(); return }
-        owner.tick()
+        owner.tick(link)
     }
 }

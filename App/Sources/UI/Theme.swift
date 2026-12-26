@@ -27,7 +27,7 @@ private final class Kept<Key: Hashable, Value> {
     func value(_ key: Key, _ make: () -> Value) -> Value {
         lock.lock()
         let now = Theme.age
-        if age != now {
+        if age != now || values.count > 300 {
             values = [:]
             age = now
         }

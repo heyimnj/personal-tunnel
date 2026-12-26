@@ -91,12 +91,16 @@ final class LabStackSampler {
 
     // MARK: Names
 
-    /// «ServerListView.tick › QuartzCore CA::…, 3 of 4»: whose doing it was, the app's own part first.
-    var names: String {
+    /// The stacks of the longest go.
+    var stacks: [[UInt]] { kept }
+
+    /// «ServerListView.tick › QuartzCore CA::…, 3 of 4»: whose doing it was, the app's own part first. It takes a few
+    /// milliseconds: not on the main thread.
+    static func names(_ stacks: [[UInt]]) -> String {
         var said: [String: Int] = [:]
         var order: [String] = []
-        for stack in kept {
-            let name = Self.name(stack)
+        for stack in stacks {
+            let name = name(stack)
             if said[name] == nil { order.append(name) }
             said[name, default: 0] += 1
         }

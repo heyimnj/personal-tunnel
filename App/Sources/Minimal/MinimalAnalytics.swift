@@ -1664,10 +1664,13 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// not at the next off-screen turn (every two seconds) or when the page stops.
     private var firstPending = true
 
+    ///
+    /// PTLab 3.38 (the owner's log: frames came late just as the VPN connected): unseen, it waits until the connect
+    /// button has done showing that; a finger on Home still has it drawn at once (`aboutToShow`).
     private func arrived() {
         behind = true
         // On the next turn: the history and the samples come right after the status.
-        if firstPending { DispatchQueue.main.async { [weak self] in self?.flush() } }
+        if firstPending { DispatchQueue.main.asyncAfter(deadline: .now() + (visible ? 0 : 1.5)) { [weak self] in self?.flush() } }
     }
 
     /// A finger came down on Home (3.5.14): what came since the last turn is drawn
@@ -1686,6 +1689,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             // PTLab 2.12: while Home moves the page, the windows follow it each frame.
             if moving {
                 let link = CADisplayLink(target: BackdropTicker(self), selector: #selector(BackdropTicker.tick))
+                link.preferredFrameRateRange = .full
                 link.add(to: .main, forMode: .common)
                 backdropLink = link
             } else {
@@ -1725,6 +1729,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// next second's turn does. `force`: the session clock is due too.
     private func flush(force: Bool = false) {
         guard !moving, !listMoving, behind || force else { return }
+        // PTLab 3.38: nor while the servers are open over Home: nobody comes here from them.
+        guard visible || !MinimalServersViewController.shown.value else { return }
         behind = false
         refresh()
         if App.shared.core.status.value != nil, App.shared.tunnel.connectedSince.value != nil { firstPending = false }

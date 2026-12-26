@@ -490,6 +490,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
         analytics.moving = true
         let link = CADisplayLink(target: FrameMeterProxy(self), selector: #selector(FrameMeterProxy.tick(_:)))
+        link.preferredFrameRateRange = .full
         link.add(to: .main, forMode: .common)
         meter = link
     }

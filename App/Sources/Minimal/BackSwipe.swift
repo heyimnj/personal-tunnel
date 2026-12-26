@@ -142,21 +142,9 @@ final class BackSwipe: NSObject, UIViewControllerAnimatedTransitioning, UIGestur
     /// 4.0.1 (the owner: at first the way back felt like 60 Hz): a page moved by the
     /// finger is drawn at the rate the system picks, which can start at 60. A display link
     /// asking for 120 while the page moves keeps the screen at its full rate.
-    private var fast: CADisplayLink?
+    private let fast = FullRate()
 
-    private func keepFast(_ on: Bool) {
-        if on, fast == nil {
-            let link = CADisplayLink(target: self, selector: #selector(tick))
-            if #available(iOS 15.0, *) { link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120) }
-            link.add(to: .main, forMode: .common)
-            fast = link
-        } else if !on {
-            fast?.invalidate()
-            fast = nil
-        }
-    }
-
-    @objc private func tick() {}
+    private func keepFast(_ on: Bool) { fast.on = on }
 
     @objc private func panned(_ gesture: UIPanGestureRecognizer) {
         guard let navigation else { return }

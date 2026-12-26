@@ -9,6 +9,7 @@ final class LibraryStore {
     let paths: SharedPaths?
     private let queue = DispatchQueue(label: "personaltunnel.library", qos: .utility)
     private var labelCache: [Int64: (stamp: Int, labels: [String: ServerLabels.Label])] = [:]
+    private var toldCache: [Int64: Told] = [:]
 
     /// 3.13.1 (the owner: «subscriptions vanish»): the file is there but could not be
     /// read — iOS started the app (prewarm, the system) while the phone was locked, and
@@ -191,8 +192,61 @@ final class LibraryStore {
         }
     }
 
+    /// PTLab 3.38 (the owner's log: frames came late just as the VPN connected): what the lists tell of a
+    /// subscription's servers, worked out once for these very ones. The tags were read out of every server of every
+    /// subscription each time the list was put together, and the labels' stamp was counted for each row.
+    private struct Told {
+        var nodes: [ServerNode]
+        /// The tags are in it.
+        let language: String
+        let labels: [String: ServerLabels.Label]
+        let badges: [String: [String]]
+        let tags: [String]
+    }
+
+    private func told(of subscription: Subscription) -> Told {
+        let nodes = subscription.nodes
+        if let told = toldCache[subscription.id], told.language == Language.code {
+            func start(_ nodes: [ServerNode]) -> UnsafePointer<ServerNode>? { nodes.withUnsafeBufferPointer(\.baseAddress) }
+            if told.nodes.count == nodes.count, start(told.nodes) == start(nodes) { return told }
+            // An update may bring the same servers once more.
+            if told.nodes == nodes {
+                toldCache[subscription.id]?.nodes = nodes
+                return told
+            }
+        }
+        let badges = Dictionary(nodes.map { ($0.id, $0.facts.badges) }, uniquingKeysWith: { first, _ in first })
+        let told = Told(nodes: nodes, language: Language.code, labels: makeLabels(for: subscription), badges: badges,
+                        tags: subscription.isStandalone || nodes.count < 2 ? [] : Self.tags(nodes.map { badges[$0.id] ?? [] }))
+        toldCache[subscription.id] = told
+        return told
+    }
+
     /// List labels and flags of a subscription, cached until its servers change.
-    func labels(for subscription: Subscription) -> [String: ServerLabels.Label] {
+    func labels(for subscription: Subscription) -> [String: ServerLabels.Label] { told(of: subscription).labels }
+
+    /// The short tags of its servers, in display order.
+    func badges(for subscription: Subscription) -> [String: [String]] { told(of: subscription).badges }
+
+    /// The tags to narrow it by.
+    func tags(for subscription: Subscription) -> [String] { told(of: subscription).tags }
+
+    /// The tags a subscription's servers carry, most common first; a bar only
+    /// when they differ (one kind of server has nothing to narrow).
+    private static func tags(_ servers: [[String]]) -> [String] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for tag in servers.joined() {
+            if counts[tag] == nil { order.append(tag) }
+            counts[tag, default: 0] += 1
+        }
+        // A tag every server has does not narrow anything.
+        let useful = order.filter { counts[$0] ?? 0 < servers.count }
+        guard !useful.isEmpty else { return [] }
+        return useful.enumerated().sorted { (counts[$0.element] ?? 0, -$0.offset) > (counts[$1.element] ?? 0, -$1.offset) }.map(\.element)
+    }
+
+    private func makeLabels(for subscription: Subscription) -> [String: ServerLabels.Label] {
         var hasher = Hasher()
         for node in subscription.nodes { hasher.combine(node.id); hasher.combine(node.name) }
         let stamp = hasher.finalize()

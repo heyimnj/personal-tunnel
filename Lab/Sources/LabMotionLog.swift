@@ -90,13 +90,18 @@ final class LabMotionLog {
         sampler.stop()
     }
 
+    /// PTLab 3.38: the names are looked up aside, and the line comes a moment later. That took the main thread a few
+    /// milliseconds right as a motion ended, and another, the connect button's, say, may have been on its way.
     func end() {
         work(false)
         stop()
         guard frames > 10 else { return }
-        let causes = [cause, longest > 0.009 ? sampler.names : ""].filter { !$0.isEmpty }.joined(separator: "; ")
-        let why = longest > 1.0 / 120 && !causes.isEmpty ? " (\(causes))" : ""
-        App.shared.core.note(Lf("[lab] %@: %@ кадров, экран %@ Гц, опоздало %@, самый долгий занял %@ мс", name,
-                                "\(frames)", String(format: "%.0f", Double(frames) / max(0.001, given)), "\(late)", String(format: "%.1f", longest * 1000)) + why, level: 4)
+        let line = Lf("[lab] %@: %@ кадров, экран %@ Гц, опоздало %@, самый долгий занял %@ мс", name,
+                      "\(frames)", String(format: "%.0f", Double(frames) / max(0.001, given)), "\(late)", String(format: "%.1f", longest * 1000))
+        let cause = longest > 1.0 / 120 ? cause : "", stacks = longest > 0.009 ? sampler.stacks : []
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+            let causes = [cause, LabStackSampler.names(stacks)].filter { !$0.isEmpty }.joined(separator: "; ")
+            DispatchQueue.main.async { App.shared.core.note(line + (causes.isEmpty ? "" : " (\(causes))"), level: 4) }
+        }
     }
 }
