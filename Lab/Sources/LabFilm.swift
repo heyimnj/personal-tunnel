@@ -496,6 +496,7 @@ private final class LabProbe: UIView {
         act()
         let time = CACurrentMediaTime() - start
         print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms; it was: \(before)")
+        if waited { print("PROBE: it is made of: \(kinds(panel.view))") }
         say("opened", probes)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
             print("PROBE: open: \(words(panel.view)), \(panel.view.bounds.size)")
@@ -516,6 +517,17 @@ private final class LabProbe: UIView {
                 print("PROBE: \(what) \(time) s ago;", probes.map { "\($0.0) \($0.1.said)" }.joined(separator: "; "))
             }
         }
+    }
+
+    /// What it is made of, most of all.
+    private static func kinds(_ root: UIView) -> String {
+        var count: [String: Int] = [:]
+        func look(_ view: UIView) {
+            count[String(describing: type(of: view)), default: 0] += 1
+            view.subviews.forEach(look)
+        }
+        look(root)
+        return count.sorted { $0.value > $1.value }.prefix(16).map { "\($0.key) \($0.value)" }.joined(separator: ", ")
     }
 
     private static func words(_ root: UIView?) -> String {

@@ -460,6 +460,17 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         layoutIfNeeded()
     }
 
+    /// PTLab 3.39: the plate stands in the row once the screen has drawn it, or a swipe has needed it. A closed panel has
+    /// none: iOS goes over every view there is as a sheet comes up, and they made a quarter of it.
+    var hasPlate: Bool { plate.superview != nil }
+
+    func takePlateOut() {
+        close(animated: false)
+        plate.removeFromSuperview()
+        prepared = false
+        wantPlate()
+    }
+
     /// The current buttons have been drawn once.
     private var prepared = false
 
@@ -480,6 +491,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// still made Core Animation render the plate, its rounded clip and the
     /// symbols for the first time, and the drop jumped. The second swipe was smooth.
     private func warmPlate() {
+        if !hasPlate { rail.addSubview(plate) }
         plate.place(CGRect(x: rail.bounds.width - railWidth, y: 0, width: railWidth, height: contentHeight), radius: tileRadius)
         // PTLab 3.39 (the owner's screenshot): 0.012 was three shades of 255, and on a dark card the symbols showed.
         plate.alpha = 0.0025
@@ -507,7 +519,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         addSubview(rail)
         plate.tint = tileColor
         plate.isHidden = true
-        rail.addSubview(plate)
         clip.clipsToBounds = true
         clip.addSubview(sliding)
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
@@ -573,6 +584,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             return
         }
         let pulled = max(0, -offset)
+        if pulled > 0, !hasPlate { rail.addSubview(plate) }
         let full = railWidth
         // The gap opens with the swipe, so the plate starts as a sliver right away.
         let gap = Self.gap * min(1, pulled / max(1, full))
@@ -742,7 +754,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// views holding them end, they are looked for here.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        guard hit === self, point.y > bounds.height else { return hit }
+        guard hit === self, point.y > bounds.height, hasPlate else { return hit }
         return plate.hitTest(convert(point, to: plate), with: event) ?? hit
     }
 
@@ -3902,12 +3914,8 @@ final class ServerListView: UIScrollView {
         }
         // The swipes' buttons of what is on the screen: the screen draws them once, unseen.
         let away = window == nil
-        if !away, let row = rows.values.first(where: { $0.wantsPlate }) {
-            row.preparePlate()
-            return .work
-        }
-        if !away, let surface = surfaces.values.first(where: { $0.header.wantsPlate }) {
-            surface.header.preparePlate()
+        if let row = shownRow(where: { away ? $0.hasPlate : $0.wantsPlate }) {
+            if away { row.takePlateOut() } else { row.preparePlate() }
             return .work
         }
         // PTLab 3.9 (the owner's video: an open subscription's description jumped once as the
@@ -3975,6 +3983,10 @@ final class ServerListView: UIScrollView {
         row.layoutIfNeeded()
         undrawn = row
         return .work
+    }
+
+    private func shownRow(where fits: (SwipeRow) -> Bool) -> SwipeRow? {
+        rows.values.first(where: fits) ?? surfaces.values.lazy.map(\.header).first(where: fits)
     }
 
     /// A server that a subscription opening or closing, or a scroll, may bring into view.
