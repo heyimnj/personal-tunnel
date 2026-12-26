@@ -148,7 +148,8 @@ final class PlateButton: UIControl {
     /// Replaced in place when the list hands the row the same actions again (3.1.7).
     var action: SwipeAction
     private let icon = UIImageView()
-    private let shade = UIView()
+    /// Made as a finger is first on it (PTLab 3.40).
+    private var shade: UIView?
     static let width: CGFloat = 50
 
     /// 3.1.6: symbols are drawn once and kept. The first swipe built them while
@@ -172,11 +173,6 @@ final class PlateButton: UIControl {
     init(_ action: SwipeAction) {
         self.action = action
         super.init(frame: .zero)
-        shade.isUserInteractionEnabled = false
-        shade.backgroundColor = action.color.withAlphaComponent(0.18)
-        shade.layer.cornerCurve = .continuous
-        shade.alpha = 0
-        addSubview(shade)
         icon.image = Self.symbol(action.symbol)
         icon.contentMode = .center
         icon.tintColor = action.color
@@ -197,22 +193,41 @@ final class PlateButton: UIControl {
         super.layoutSubviews()
         icon.bounds = CGRect(origin: .zero, size: bounds.size)
         icon.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        placeShade()
+    }
+
+    private func placeShade() {
+        guard let shade else { return }
         let side = max(0, min(bounds.width - 4, bounds.height - 12, 44))
         shade.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        shade.center = icon.center
+        shade.center = CGPoint(x: bounds.midX, y: bounds.midY)
         shade.layer.cornerRadius = side / 2
+    }
+
+    private func makeShade() -> UIView {
+        if let shade { return shade }
+        let shade = UIView()
+        shade.isUserInteractionEnabled = false
+        shade.backgroundColor = action.color.withAlphaComponent(0.18)
+        shade.layer.cornerCurve = .continuous
+        shade.alpha = 0
+        insertSubview(shade, at: 0)
+        self.shade = shade
+        placeShade()
+        return shade
     }
 
     override var isHighlighted: Bool {
         didSet {
             guard isHighlighted != oldValue else { return }
+            let shade = makeShade()
             if isHighlighted {
                 // Grows out of the symbol, which sinks a little under the finger.
                 if shade.alpha < 0.05 { shade.transform = CGAffineTransform(scaleX: 0.55, y: 0.55) }
                 UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.72, initialSpringVelocity: 0,
                                options: [.beginFromCurrentState, .allowUserInteraction]) {
-                    self.shade.alpha = 1
-                    self.shade.transform = .identity
+                    shade.alpha = 1
+                    shade.transform = .identity
                     self.icon.transform = CGAffineTransform(scaleX: 0.86, y: 0.86)
                 }
             } else {
@@ -222,8 +237,8 @@ final class PlateButton: UIControl {
                     self.icon.transform = .identity
                 }
                 UIView.animate(withDuration: 0.26, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseOut]) {
-                    self.shade.alpha = 0
-                    self.shade.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+                    shade.alpha = 0
+                    shade.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
                 }
             }
         }
@@ -413,13 +428,39 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// swipe — the card changes its own colour by the same share (2.82, the owner: the row
     /// went grey at once while the plate greyed with the finger, and came back late and hard).
     var onTint: ((CGFloat) -> Void)?
-    /// The actions' plate, beside the card; touches outside it reach the row.
+    /// The actions' plate, beside the card; touches outside it reach the row. It stands in the row once its buttons are
+    /// about to be needed (PTLab 3.40), and not while the servers' panel is away.
     private let rail = PassThroughView()
     private let plate = ActionPlate()
     /// The actions are fully out (a light tap of the haptics when they get there).
     private var fullyOut = false
     private(set) var offset: CGFloat = 0
     private var panStart: CGFloat = 0
+    /// PTLab 3.27: the pin and the grip while ordering, and the room they take.
+    ///
+    /// PTLab 3.40 (the owner's log: a row that came into view, or left it, took most of a frame): iOS has so much to do
+    /// for each view that comes and goes. What a row does without as a rule is made when it is first asked for.
+    private(set) var order: OrderTools?
+    var onPin: (() -> Void)?
+    var onGrip: ((UILongPressGestureRecognizer) -> Void)?
+
+    fileprivate func makeOrder(from edge: CGFloat, level: UIView) -> OrderTools {
+        if let order { return order }
+        let tools = OrderTools()
+        tools.onPin = { [weak self] in self?.onPin?() }
+        tools.onGrip = { [weak self] press in self?.onGrip?(press) }
+        // In its place from the first: what comes next may be a motion.
+        UIView.performWithoutAnimation {
+            sliding.addSubview(tools)
+            NSLayoutConstraint.activate([
+                tools.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -edge),
+                tools.centerYAnchor.constraint(equalTo: level.centerYAnchor),
+            ])
+            if bounds.width > 0 { layoutIfNeeded() }
+        }
+        order = tools
+        return tools
+    }
     private lazy var spring = SpringDriver { [weak self] value in
         guard let self else { return }
         self.offset = value
@@ -453,19 +494,38 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     private(set) var wantsPlate = false
     var onPlateWanted: (() -> Void)?
 
-    /// PTLab 3.39: for a row that waits to be shown, its buttons are only made. The screen draws them once it is there.
-    func makeButtons() {
-        guard railStale, !actions.isEmpty else { return }
-        rebuildRail()
-        layoutIfNeeded()
-    }
-
     /// The current buttons have been drawn once.
     private var prepared = false
+
+    /// Above the card: it lets every touch outside the plate through.
+    private func putRail() {
+        guard rail.superview == nil else { return }
+        rail.frame = cardRect
+        addSubview(rail)
+    }
+
+    /// The panel is away: nobody swipes anything there (`preparePlate` puts the buttons back), nor sets an order. False:
+    /// nothing of that is here.
+    func putAway() -> Bool {
+        var any = false
+        if let order, order.shown == nil {
+            order.removeFromSuperview()
+            self.order = nil
+            any = true
+        }
+        if rail.superview != nil, offset == 0, !panning, !spring.isRunning {
+            rail.removeFromSuperview()
+            prepared = false
+            wantsPlate = !actions.isEmpty
+            any = true
+        }
+        return any
+    }
 
     func preparePlate() {
         wantsPlate = false
         guard window != nil, !isHidden, !actions.isEmpty, offset == 0, !panning else { return }
+        putRail()
         if railStale { rebuildRail() }
         guard !prepared else { return }
         prepared = true
@@ -503,8 +563,6 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(front)
-        // Above the card: it lets every touch outside the plate through.
-        addSubview(rail)
         plate.tint = tileColor
         plate.isHidden = true
         rail.addSubview(plate)
@@ -660,6 +718,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         let width = railWidth
         switch pan.state {
         case .began:
+            putRail()
             if railStale { rebuildRail() }
             Haptics.prepare()
             // Caught mid-way: the finger takes the row where it shows.
@@ -742,7 +801,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// views holding them end, they are looked for here.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
-        guard hit === self, point.y > bounds.height else { return hit }
+        guard hit === self, point.y > bounds.height, rail.superview != nil else { return hit }
         return plate.hitTest(convert(point, to: plate), with: event) ?? hit
     }
 
@@ -882,18 +941,20 @@ final class ServerRowView: SwipeRow {
     let card = TapControl()
     let flag = UILabel(font: .systemFont(ofSize: 22))
     /// 3.6.7 (the owner): a server whose country is unknown (was the globe); a dashed pin since 3.6.10.
-    let globe = UIImageView(image: MinimalIcons.unplaced(26))
+    private var globe: UIImageView?
+    private let leading = UIView()
     let name = UILabel(font: Theme.font(16, .medium))
     let badges = BadgeRow()
     let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
     let ping = UILabel(font: Theme.font(13), color: .secondaryLabel)
-    let spinner = UIActivityIndicatorView(style: .medium)
+    /// The figure, and in its place the spinner while it is tested.
+    private let latency = UIStackView(.horizontal, spacing: 0, alignment: .center, [])
+    private var spinner: UIActivityIndicatorView?
     let pingButton = TapControl()
     /// «Выбрать несколько»: the selection circle in front of the row.
     let mark = UIImageView()
-    /// PTLab 3.27: the pin and the grip while ordering, and the room they take.
-    let order = OrderTools()
-    private let orderSpace = UIView()
+    /// Where the row ends: at its card's side, or, while ordering, short of the pin and the grip.
+    private var rowEnd: NSLayoutConstraint?
     private(set) var key: (subscription: Int64, node: String) = (0, "")
     /// PTLab 3.34: the state of the list it was filled at (`ServerListView.edition`).
     var edition = -1
@@ -926,15 +987,12 @@ final class ServerRowView: SwipeRow {
             tileColor = SurfaceView.container
             onTint = { [weak self] share in self?.showTint(share) }
         }
-        globe.tintColor = .label
         check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
         // 3.1.12: a long name gives way (…) and the checkmark stays whole beside it.
         // (Short of required, as `room`: hidden, it takes none.)
         check.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
         name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        spinner.color = Theme.accentInk
-        spinner.hidesWhenStopped = true
         ping.textAlignment = .right
         // 3.6.16 (the owner: a jerk going into and out of a selection, with a
         // subscription open): the ping column narrows for the circle; the label drew
@@ -942,16 +1000,11 @@ final class ServerRowView: SwipeRow {
         // «171 ms» jumped left and came back. Kept at the right edge as it moves.
         ping.contentMode = .right
         name.lineBreakMode = .byTruncatingTail
-        let leading = UIView()
-        for view in [flag, globe] as [UIView] {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            leading.addSubview(view)
-            NSLayoutConstraint.activate([view.centerXAnchor.constraint(equalTo: leading.centerXAnchor), view.centerYAnchor.constraint(equalTo: leading.centerYAnchor)])
-        }
+        lead(with: flag)
         leading.widthAnchor.constraint(equalToConstant: 30).isActive = true
         let titleRow = UIStackView(.horizontal, spacing: 6, alignment: .center, [name, check, UIView()])
         let text = UIStackView(.vertical, spacing: 5, alignment: .fill, [titleRow, badges])
-        let latency = UIStackView(.horizontal, spacing: 0, alignment: .center, [ping, spinner])
+        latency.addArrangedSubview(ping)
         latency.isUserInteractionEnabled = false
         pingButton.addSubview(latency)
         // 3.5.19 (the owner: a tap meant for the ping chose the server): the button
@@ -981,16 +1034,18 @@ final class ServerRowView: SwipeRow {
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        orderSpace.isHidden = true
-        orderSpace.isUserInteractionEnabled = false
-        Self.room(orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10))
-        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace, orderSpace])
-        row.setCustomSpacing(0, after: pingSpace)
+        let row = PassThroughStackView(.horizontal, spacing: 12, alignment: .center, [mark, leading, text, pingSpace])
         row.setCustomSpacing(8, after: text)
         text.isUserInteractionEnabled = false
         leading.isUserInteractionEnabled = false
         sliding.addSubview(row)
-        row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 0))
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let end = row.trailingAnchor.constraint(equalTo: sliding.trailingAnchor)
+        rowEnd = end
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: sliding.topAnchor), row.bottomAnchor.constraint(equalTo: sliding.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: 14), end,
+        ])
         pingButton.translatesAutoresizingMaskIntoConstraints = false
         row.addSubview(pingButton)
         // 3.8.1 crashed opening the servers: the figure and its room were tied before
@@ -1001,22 +1056,57 @@ final class ServerRowView: SwipeRow {
             pingButton.topAnchor.constraint(equalTo: row.topAnchor), pingButton.bottomAnchor.constraint(equalTo: row.bottomAnchor),
             pingButton.trailingAnchor.constraint(equalTo: pingSpace.trailingAnchor),
         ])
-        sliding.addSubview(order)
-        NSLayoutConstraint.activate([
-            order.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -6),
-            order.centerYAnchor.constraint(equalTo: sliding.centerYAnchor),
-        ])
+    }
+
+    /// In the middle of the place in front of the name.
+    private func lead(with sign: UIView) {
+        sign.translatesAutoresizingMaskIntoConstraints = false
+        leading.addSubview(sign)
+        NSLayoutConstraint.activate([sign.centerXAnchor.constraint(equalTo: leading.centerXAnchor), sign.centerYAnchor.constraint(equalTo: leading.centerYAnchor)])
+    }
+
+    /// The country's flag; nil: it is not known.
+    func show(flag emoji: String?) {
+        if flag.text != emoji { flag.text = emoji }
+        flag.isHidden = emoji == nil
+        if emoji == nil, globe == nil {
+            let globe = UIImageView(image: MinimalIcons.unplaced(26))
+            globe.tintColor = .label
+            lead(with: globe)
+            self.globe = globe
+        }
+        globe?.isHidden = emoji != nil
+    }
+
+    /// Its ping is being tested.
+    var isTesting: Bool {
+        get { spinner?.isAnimating == true }
+        set {
+            guard newValue != isTesting else { return }
+            guard newValue else { spinner?.stopAnimating(); return }
+            let spinner = spinner ?? UIActivityIndicatorView(style: .medium)
+            if spinner.superview == nil {
+                spinner.color = Theme.accentInk
+                spinner.hidesWhenStopped = true
+                latency.addArrangedSubview(spinner)
+                self.spinner = spinner
+            }
+            spinner.startAnimating()
+        }
     }
 
     /// nil: not ordering; otherwise whether this row is pinned. The name and the ping
     /// make room on the right for the pin and the grip.
     func setOrdering(_ pinned: Bool?) {
         let change = {
-            if self.orderSpace.isHidden != (pinned == nil) { self.orderSpace.isHidden = pinned == nil }
-            self.order.show(pinned: pinned)
+            let end: CGFloat = pinned == nil ? 0 : 10 - OrderTools.width
+            if let rowEnd = self.rowEnd, rowEnd.constant != end { rowEnd.constant = end }
+            self.order?.show(pinned: pinned)
         }
-        guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
-        OrderFan.turn(self, tools: order, opening: pinned != nil, home: nil, aside: [pingButton, check], names: [name], chips: badges, change: change)
+        guard (pinned == nil) != (order?.shown == nil) else { change(); return }
+        let tools = makeOrder(from: 6, level: sliding)
+        guard OrderFan.plays(in: self) else { change(); return }
+        OrderFan.turn(self, tools: tools, opening: pinned != nil, home: nil, aside: [pingButton, check], names: [name], chips: badges, change: change)
     }
 
     /// PTLab 3.32: `change` gives the chosen server's outline another colour (and its tick, 3.35);
@@ -1045,7 +1135,9 @@ final class ServerRowView: SwipeRow {
             hasher.combine(label.textColor)
         }
         hasher.combine(badges.badges)
-        for view in [flag, globe, check, mark, spinner, orderSpace] as [UIView] { hasher.combine(view.isHidden) }
+        for view in [flag, check, mark] as [UIView] { hasher.combine(view.isHidden) }
+        hasher.combine(isTesting)
+        hasher.combine(order?.shown != nil)
         hasher.combine(card.layer.borderWidth > 0)
         hasher.combine(plain)
         hasher.combine(actions.count)
@@ -1124,7 +1216,7 @@ final class ServerRowView: SwipeRow {
         let mark = UILabel(flag.isHidden ? "" : (flag.text ?? ""), font: flag.font)
         mark.textAlignment = .center
         var pin: UIImageView?
-        if flag.isHidden, let image = globe.image {
+        if flag.isHidden, let globe, let image = globe.image {
             let view = UIImageView(image: image)
             view.tintColor = globe.tintColor
             pin = view
@@ -1140,7 +1232,7 @@ final class ServerRowView: SwipeRow {
         for item in [title, line, wrapped, mark, figure] + [pin, tick].compactMap({ $0 }) as [UIView] { view.addSubview(item) }
 
         // Where each text is, in the row and in the open card.
-        let rowName = inRow(name), rowBadges = inRow(badges), rowPing = inRow(ping), rowFlag = inRow(flag.isHidden ? globe : flag)
+        let rowName = inRow(name), rowBadges = inRow(badges), rowPing = inRow(ping), rowFlag = inRow(flag.isHidden ? globe ?? flag : flag)
         let openTitle = CGRect(x: left, y: top, width: textWidth, height: titleHeight)
         let openBadges = CGRect(x: left, y: top + titleHeight + 5, width: textWidth, height: badgeHeight)
         let openFigure = CGRect(x: width - 16 - figure.bounds.width, y: (height - figure.bounds.height) / 2, width: figure.bounds.width, height: figure.bounds.height)
@@ -1420,11 +1512,11 @@ final class SubscriptionHeaderView: SwipeRow {
     let pin = UIImageView(image: UIImage(systemName: "pin.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
     let count = UILabel(font: Theme.font(13, .medium), color: .secondaryLabel)
     let chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-    let spinner = UIActivityIndicatorView(style: .medium)
+    private var spinner: UIActivityIndicatorView?
     let mark = UIImageView()
-    /// PTLab 3.27: the pin and the grip while ordering, and the room they take.
-    let order = OrderTools()
-    private let orderSpace = UIView()
+    /// Where the row ends: at its card's side, or, while ordering, short of the pin and the grip.
+    private var rowEnd: NSLayoutConstraint?
+    private static let end: CGFloat = -20
     /// The pin by the name, as configured (it gives way to the order's own pin).
     var pinShown = false
     /// PTLab 3.34: the room of that pin. The pin itself stands over it: it can be seen going
@@ -1432,8 +1524,6 @@ final class SubscriptionHeaderView: SwipeRow {
     private let pinSpace = UIView()
     /// The count's pill, a plain layer behind it (no masking).
     private let countPill = UIView()
-    /// The open head's card while it is swiped (3.1.2): it moves with the head.
-    private let headCard = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1441,17 +1531,6 @@ final class SubscriptionHeaderView: SwipeRow {
         tap.pressScale = 1
         front.addSubview(tap)
         host = tap
-        headCard.isUserInteractionEnabled = false
-        headCard.backgroundColor = SurfaceView.card
-        headCard.layer.cornerRadius = 22
-        headCard.layer.cornerCurve = .continuous
-        headCard.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        headCard.alpha = 0
-        tap.insertSubview(headCard, at: 0)
-        // While open, the head keeps what moves inside the container's rounded top.
-        layer.cornerRadius = 22
-        layer.cornerCurve = .continuous
-        layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         pin.tintColor = Theme.accentInk
         pin.alpha = 0
         pinSpace.isHidden = true
@@ -1462,7 +1541,6 @@ final class SubscriptionHeaderView: SwipeRow {
         countPill.isUserInteractionEnabled = false
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        spinner.hidesWhenStopped = true
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
@@ -1498,43 +1576,36 @@ final class SubscriptionHeaderView: SwipeRow {
             count.font = Theme.font(22, .bold)
             chevron.isHidden = true
         }
-        orderSpace.isHidden = true
-        Self.room(orderSpace.widthAnchor.constraint(equalToConstant: OrderTools.width - 10))
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pinSpace, UIView(), spinner, count, chevron, orderSpace])
+        // «strip» shows no count: it does without the label and its pill.
+        let counted = Trial.servers != .strip
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pinSpace, UIView()] + (counted ? [count] : []) + [chevron])
         if let first = lead.first { row.setCustomSpacing(12, after: first) }
-        row.setCustomSpacing(12, after: count)
+        if counted { row.setCustomSpacing(12, after: count) }
         row.setCustomSpacing(6, after: mark)
         headRow = row
         row.isUserInteractionEnabled = false
         sliding.addSubview(row)
-        if fixedTop {
-            // The names keep the top 62 pt whatever the head's height; the bar goes under them.
-            row.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: 22),
-                row.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -20),
-                row.topAnchor.constraint(equalTo: sliding.topAnchor, constant: 2),
-                row.heightAnchor.constraint(equalToConstant: 60),
-            ])
-        } else {
-            row.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
-        }
-        count.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        Self.room(count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34))
+        row.translatesAutoresizingMaskIntoConstraints = false
+        let end = row.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: Self.end)
+        rowEnd = end
+        // «strip»: the names keep the top 62 pt whatever the head's height; the bar goes under them.
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: fixedTop ? 22 : 20), end,
+            row.topAnchor.constraint(equalTo: sliding.topAnchor, constant: fixedTop ? 2 : 0),
+            fixedTop ? row.heightAnchor.constraint(equalToConstant: 60) : row.bottomAnchor.constraint(equalTo: sliding.bottomAnchor),
+        ])
         pin.translatesAutoresizingMaskIntoConstraints = false
         sliding.addSubview(pin)
         NSLayoutConstraint.activate([
             pin.leadingAnchor.constraint(equalTo: titled.trailingAnchor, constant: 8), pin.centerYAnchor.constraint(equalTo: row.centerYAnchor),
         ])
         Self.room(pinSpace.widthAnchor.constraint(equalToConstant: ceil(pin.intrinsicContentSize.width)))
-        sliding.addSubview(order)
-        NSLayoutConstraint.activate([
-            order.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: -10),
-            order.centerYAnchor.constraint(equalTo: row.centerYAnchor),
-        ])
+        tileRadius = 24
+        guard counted else { return }
+        count.heightAnchor.constraint(equalToConstant: 24).isActive = true
+        Self.room(count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34))
         // With the count it belongs to: both move with the card.
         sliding.insertSubview(countPill, at: 0)
-        tileRadius = 24
         countPill.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             countPill.leadingAnchor.constraint(equalTo: count.leadingAnchor), countPill.trailingAnchor.constraint(equalTo: count.trailingAnchor),
@@ -1593,20 +1664,39 @@ final class SubscriptionHeaderView: SwipeRow {
         SelectionMark.apply(selected, to: mark)
         chevron.isHidden = selected != nil
         if Trial.servers == .tinted { chevron.isHidden = true }
-        headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count)
+        if count.superview != nil { headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count) }
+    }
+
+    /// The subscription is being fetched again.
+    var isRefreshing: Bool {
+        get { spinner?.isAnimating == true }
+        set {
+            guard newValue != isRefreshing else { return }
+            guard newValue else { spinner?.stopAnimating(); return }
+            let spinner = spinner ?? UIActivityIndicatorView(style: .medium)
+            if spinner.superview == nil, let row = headRow {
+                spinner.hidesWhenStopped = true
+                row.insertArrangedSubview(spinner, at: row.arrangedSubviews.firstIndex(of: count) ?? row.arrangedSubviews.firstIndex(of: chevron) ?? 0)
+                self.spinner = spinner
+            }
+            spinner.startAnimating()
+        }
     }
 
     /// PTLab 3.27: nil — not ordering; otherwise whether the subscription is pinned.
     func setOrdering(_ pinned: Bool?) {
         let change = {
-            if self.orderSpace.isHidden != (pinned == nil) { self.orderSpace.isHidden = pinned == nil }
+            let end = pinned == nil ? Self.end : Self.end - (Trial.servers == .tinted ? 12 : 8) - (OrderTools.width - 10)
+            if let rowEnd = self.rowEnd, rowEnd.constant != end { rowEnd.constant = end }
             let inline = self.pinShown && pinned == nil
             if self.pinSpace.isHidden == inline { self.pinSpace.isHidden = !inline }
             self.pin.alpha = inline ? 1 : 0
-            self.order.show(pinned: pinned)
+            self.order?.show(pinned: pinned)
         }
-        guard (pinned == nil) != (order.shown == nil), OrderFan.plays(in: self) else { change(); return }
-        OrderFan.turn(self, tools: order, opening: pinned != nil, home: chevron.isHidden ? nil : chevron, aside: [chevron, spinner],
+        guard (pinned == nil) != (order?.shown == nil), let headRow else { change(); return }
+        let tools = makeOrder(from: 10, level: headRow)
+        guard OrderFan.plays(in: self) else { change(); return }
+        OrderFan.turn(self, tools: tools, opening: pinned != nil, home: chevron.isHidden ? nil : chevron, aside: [chevron, spinner].compactMap { $0 },
                       names: [title, summary], inline: pin, change: change)
     }
 
@@ -1617,14 +1707,6 @@ final class SubscriptionHeaderView: SwipeRow {
     /// from the left.
     func turnBar(wipes: Bool, over time: CFTimeInterval, _ change: () -> Void) {
         fill.turn(wipes: wipes, over: time, change)
-    }
-
-    /// `alpha`: the open head's own card (0 hides it); `clipped`: the head keeps
-    /// what moves inside the container (open), or lets it out with the card (closed).
-    func showCard(_ alpha: CGFloat, clipped: Bool) {
-        if headCard.frame != tap.bounds { headCard.frame = tap.bounds }
-        if headCard.alpha != alpha { headCard.alpha = alpha }
-        if clipsToBounds != clipped { clipsToBounds = clipped }
     }
 
     /// `progress`: how open the subscription is, 0…1, straight from the spring.
@@ -1652,6 +1734,15 @@ final class SubscriptionHeaderView: SwipeRow {
 final class FilterBar: UIView {
     var onPick: ((String?) -> Void)?
     private let strip = UIScrollView()
+    /// The tags stand in the bar (`SurfaceView.furnish`).
+    var holds = false {
+        didSet {
+            guard holds != oldValue else { return }
+            if holds { addSubview(strip) } else { strip.removeFromSuperview() }
+        }
+    }
+    /// They have been drawn, as they are, for the time they are needed.
+    var isDrawn = false
     private var tags: [FilterTag] = []
     private var shown: (tags: [String], selected: Set<String>) = ([], [])
     /// One tag's size: the widest one's.
@@ -1675,7 +1766,6 @@ final class FilterBar: UIView {
         strip.showsHorizontalScrollIndicator = false
         strip.alwaysBounceHorizontal = true
         strip.contentInsetAdjustmentBehavior = .never
-        addSubview(strip)
         contentInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
     }
 
@@ -1688,6 +1778,13 @@ final class FilterBar: UIView {
     }
 
     func shows(tags: [String], selected: Set<String>) -> Bool { tags == shown.tags && selected == shown.selected }
+
+    /// Those that stand nowhere are to be drawn anew. `gone`: they give up what was drawn of them.
+    func drawAnew(gone: Bool) {
+        guard !holds else { return }
+        isDrawn = false
+        if gone { DrawnAhead.undo(strip) }
+    }
 
     func show(tags names: [String], selected: Set<String>) {
         guard !shows(tags: names, selected: selected) else { return }
@@ -2127,24 +2224,38 @@ final class SurfaceView: UIView {
         partMask.actions = band.actions
         bodyEdge.isHidden = true
         layer.insertSublayer(bodyEdge, above: band)
-        addSubview(swipeClip)
         addSubview(filters)
         addSubview(header)
-        // Over the head (it takes no touches): the open head's own card, while it
-        // is swiped, lies under the provider's line, not over it.
-        addSubview(info)
         note.isUserInteractionEnabled = false
         note.lineBreakMode = .byTruncatingTail
         noteClip.isUserInteractionEnabled = false
         noteClip.clipsToBounds = true
         noteClip.isHidden = true
         noteClip.addSubview(note)
-        addSubview(noteClip)
         filters.room = ServerListView.filterHeight
         // Over everything: a server's card carried or swiped is never under the head.
         addSubview(body)
         filters.isHidden = true
         info.isHidden = true
+    }
+
+    /// PTLab 3.40 (the owner's log: as the panel opened, the main thread was busy for 50–60 ms with it): iOS goes over every
+    /// view of a panel that comes, and of the sixty a closed subscription had it showed ten. The tags and the
+    /// description, which only an open one shows, stand in it from the moment it opens, or, with the panel up and
+    /// nothing moving, from before that (`ServerListView.prepareNext`).
+    private(set) var isFurnished = false
+
+    func furnish(_ wanted: Bool) {
+        guard wanted != isFurnished else { return }
+        isFurnished = wanted
+        filters.holds = wanted
+        if wanted { insertSubview(noteClip, belowSubview: body) } else { noteClip.removeFromSuperview() }
+    }
+
+    /// The provider's line. Over the head (it takes no touches): the open head's own card, while it is swiped, lies
+    /// under it, not over it.
+    func putInfo() {
+        if info.superview == nil { insertSubview(info, aboveSubview: header) }
     }
 
     /// The part of the surface its rows are seen through. `clipped`: false for a lone server
@@ -2343,7 +2454,6 @@ final class SurfaceView: UIView {
         // PTLab 3.9 (the owner: swiped, the head's card turned square on its left): the head
         // is no longer clipped at the surface's side, nor its card — they go out past it,
         // round, as a closed card does (the list clips them at the screen's edge).
-        header.showCard(0, clipped: false)
         info.slide = open ? -pull : 0
         // PTLab 3.8 (the owner: the swiped head was taller than its actions — it took the
         // description): the head's card is the head alone, as tall as the actions' plate;
@@ -2376,6 +2486,7 @@ final class SurfaceView: UIView {
         }
         if open, pull > 0.5 {
             endFlow(cut: true)
+            if swipeClip.superview == nil { insertSubview(swipeClip, belowSubview: filters) }
             let clip = CGRect(x: -bounds.width, y: 0, width: 2 * bounds.width, height: height)
             if swipeClip.frame != clip { swipeClip.frame = clip }
             swipeCard.frame = CGRect(x: bounds.width - pull, y: 0, width: bounds.width, height: height)
@@ -3056,8 +3167,8 @@ final class ServerListView: UIScrollView {
         // The head's card gives way to its buttons: the surface when the
         // subscription is closed, the head's own card when it is open.
         surface.header.onSlide = { [weak surface] offset in surface?.setPull(-offset) }
-        surface.header.order.onPin = { [weak self] in self?.onPin?(id, nil) }
-        surface.header.order.onGrip = { [weak self] press in self?.gripped(press, subscription: id, node: nil) }
+        surface.header.onPin = { [weak self] in self?.onPin?(id, nil) }
+        surface.header.onGrip = { [weak self] press in self?.gripped(press, subscription: id, node: nil) }
         surface.restingCopy = { [weak self] host in self?.restingCopy(of: id, in: host) }
         insertSubview(surface, at: 0)
         surfaces[id] = surface
@@ -3452,10 +3563,12 @@ final class ServerListView: UIScrollView {
             surface.setLive(isLit(section.id), .atOnce)
             // The provider's line and the filter bar are uncovered by the moving edge like the rows.
             let shown = height - head
+            if shown > 0.5 { surface.furnish(true) }
             let hasInfo = section.hasInfo && shown > 0.5
             if surface.info.isHidden == hasInfo { surface.info.isHidden = !hasInfo }
             var stripTop = head
             if hasInfo {
+                surface.putInfo()
                 surface.info.show(traffic: section.traffic, expiry: section.expiry)
                 surface.info.show(ring: section.share)
                 let infoFrame = CGRect(x: 0, y: stripTop - Self.infoRise, width: width, height: Self.infoHeight)
@@ -3766,11 +3879,18 @@ final class ServerListView: UIScrollView {
             guard let self else { return }
             let end = CACurrentMediaTime() + 0.0015
             repeat {
-                guard self.leaves, self.window != nil, let row = self.pool.last(where: { $0.superview != nil }) else {
+                guard self.leaves, self.window != nil else {
                     self.clearing = false
                     return
                 }
-                row.removeFromSuperview()
+                if let row = self.pool.last(where: { $0.superview != nil }) {
+                    row.removeFromSuperview()
+                } else if let closed = self.surfaces.first(where: { $1.isFurnished && !self.isOpen($0) && self.springs[$0]?.isSettled != false }) {
+                    closed.value.furnish(false)
+                } else {
+                    self.clearing = false
+                    return
+                }
             } while CACurrentMediaTime() < end
             self.clear()
         }
@@ -3835,11 +3955,16 @@ final class ServerListView: UIScrollView {
             row.isDrawn = false
             row.edition = -1
         }
+        for surface in surfaces.values where !surface.isFurnished {
+            surface.filters.drawAnew(gone: true)
+            surface.note.text = nil
+        }
     }
 
     /// The theme has changed: the rows that stand nowhere do not hear of it.
     func drawAnew() {
         for row in pool { row.isDrawn = false }
+        for surface in surfaces.values { surface.filters.drawAnew(gone: false) }
     }
 
     /// It is gone, and does not come back.
@@ -3923,7 +4048,6 @@ final class ServerListView: UIScrollView {
             if pool.contains(where: { $0 === row }) {
                 row.isDrawn = true
                 row.drawNow()
-                row.makeButtons()
                 return .work
             }
         }
@@ -3942,19 +4066,30 @@ final class ServerListView: UIScrollView {
         // sized as the layout sizes it.
         for section in sections where !section.standalone && !isOpen(section.id) {
             guard let surface = surfaces[section.id] else { continue }
-            if !section.tags.isEmpty, !surface.filters.shows(tags: section.tags, selected: section.selected) {
+            // In the colours of the place they are to be seen in.
+            if !section.tags.isEmpty, !surface.filters.isDrawn || !surface.filters.shows(tags: section.tags, selected: section.selected) {
+                surface.furnish(true)
                 surface.filters.show(tags: section.tags, selected: section.selected)
                 surface.filters.frame.size = CGSize(width: width, height: 0)
                 surface.filters.drawNow()
+                surface.filters.isDrawn = true
                 return .work
             }
             if section.hasNote, surface.note.text != section.note {
+                surface.furnish(true)
                 surface.note.text = section.note
                 surface.note.frame = CGRect(x: 0, y: 0, width: width - 2 * Self.noteInset, height: max(1, noteHeight(section) - Self.noteRoom))
                 surface.noteClip.frame.size.height = 0
                 surface.noteClip.drawNow()
                 return .work
             }
+            if surface.isFurnished == away, !section.tags.isEmpty || section.hasNote {
+                surface.furnish(!away)
+                return .work
+            }
+        }
+        if away, surfaces.values.contains(where: { $0.header.putAway() }) || rows.values.contains(where: { $0.putAway() }) || pool.contains(where: { $0.putAway() }) {
+            return .light
         }
         let servers = expected()
         kept = Set(servers.map { Self.key($0.section.id, $0.node) })
@@ -4062,11 +4197,11 @@ final class ServerListView: UIScrollView {
             self.onPing?(row.key.subscription, row.key.node)
         }
         row.onOpen = { [weak self] row in self?.swipeStarted(row) }
-        row.order.onPin = { [weak self, weak row] in
+        row.onPin = { [weak self, weak row] in
             guard let self, let row else { return }
             self.onPin?(row.key.subscription, row.key.node)
         }
-        row.order.onGrip = { [weak self, weak row] press in
+        row.onGrip = { [weak self, weak row] press in
             guard let self, let row else { return }
             // A lone server is its subscription: it moves among the subscriptions.
             let alone = self.sections.first { $0.id == row.key.subscription }?.standalone == true
@@ -4367,8 +4502,8 @@ final class ServerListView: UIScrollView {
         row.transform = .identity
         row.layer.zPosition = 0
         row.front.transform = .identity
-        if row.spinner.isAnimating {
-            row.spinner.stopAnimating()
+        if row.isTesting {
+            row.isTesting = false
             row.edition = -1
         }
         if openSwipe === row { openSwipe = nil }

@@ -58,9 +58,8 @@ enum OrderFan {
         }
         if let chips {
             for (index, (had, has)) in zip(room, chips.room).enumerated() where had != has {
-                for layer in chips.layers(at: index) {
-                    if has { ease(layer, "opacity", from: 0, to: 1, for: 0.2, .easeOut, at: start + 0.14) } else { ease(layer, "opacity", from: 1, to: 0, for: 0.14, .easeIn, at: start) }
-                }
+                let layer = chips.layer(at: index)
+                if has { ease(layer, "opacity", from: 0, to: 1, for: 0.2, .easeOut, at: start + 0.14) } else { ease(layer, "opacity", from: 1, to: 0, for: 0.14, .easeIn, at: start) }
             }
         }
         if let inline, let stood, stood.seen != (inline.alpha > 0) {

@@ -2,12 +2,11 @@ import TunnelCore
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// Coloured protocol tags under a server name. Each pill is a plain rounded layer
-/// behind its text: no masking, so moving rows cost no offscreen passes.
+/// Coloured protocol tags under a server name. A pill is the plain rounded ground of its
+/// text's own layer: no masking, so moving rows cost no offscreen passes, and (PTLab 3.40) no view of its own.
 final class BadgeRow: UIView {
     private static let colors: [UIColor] = [.systemBlue, .systemOrange, .systemGreen, .systemPurple, .systemTeal]
     private var labels: [UILabel] = []
-    private var pills: [UIView] = []
     private var shown: [String] = []
 
     private static let font = Theme.font(11, .semibold)
@@ -32,17 +31,12 @@ final class BadgeRow: UIView {
         guard badges != shown else { return }
         shown = badges
         while labels.count < badges.count {
-            let color = BadgeRow.colors[labels.count % 4]
-            let pill = UIView()
-            pill.backgroundColor = color.withAlphaComponent(0.13)
-            pill.layer.cornerRadius = 8.5
-            pill.isUserInteractionEnabled = false
-            addSubview(pill)
-            pills.append(pill)
-            let label = UILabel("", font: BadgeRow.font, color: color)
+            let label = UILabel("", font: BadgeRow.font, color: BadgeRow.colors[labels.count % 4])
             label.textAlignment = .center
+            label.layer.cornerRadius = 8.5
             addSubview(label)
             labels.append(label)
+            paint(label)
         }
         widths = badges.map(Self.width)
         for (index, label) in labels.enumerated() {
@@ -52,10 +46,20 @@ final class BadgeRow: UIView {
             let color = BadgeRow.color(badges[index], at: index)
             if label.textColor != color {
                 label.textColor = color
-                pills[index].backgroundColor = color.withAlphaComponent(0.13)
+                paint(label)
             }
         }
         setNeedsLayout()
+    }
+
+    /// The layer's own ground: a label's `backgroundColor` would have square corners.
+    private func paint(_ label: UILabel) {
+        label.layer.backgroundColor = label.textColor.withAlphaComponent(0.13).resolvedColor(with: traitCollection).cgColor
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { labels.forEach(paint) }
     }
 
     /// There are some dozen of them in all, and each was measured for every row it stands in.
@@ -80,25 +84,20 @@ final class BadgeRow: UIView {
         super.layoutSubviews()
         var x: CGFloat = 0
         var y: CGFloat = 0
-        for (index, (label, pill)) in zip(labels, pills).enumerated() {
+        for (index, label) in labels.enumerated() {
             guard index < widths.count else {
                 label.isHidden = true
-                pill.isHidden = true
                 continue
             }
             let width = widths[index]
             if wraps, x > 0, x + width > bounds.width { x = 0; y += 21 }
             let frame = CGRect(x: x, y: y, width: width, height: 17)
-            if label.frame != frame { label.frame = frame; pill.frame = frame }
+            if label.frame != frame { label.frame = frame }
             label.isHidden = false
-            pill.isHidden = false
             // Without room it is clear, not hidden: it can be seen going (`OrderFan`).
             let alpha: CGFloat = x + width > bounds.width ? 0 : 1
             if !wraps, label.alpha != alpha {
-                UIView.performWithoutAnimation {
-                    label.alpha = alpha
-                    pill.alpha = alpha
-                }
+                UIView.performWithoutAnimation { label.alpha = alpha }
             }
             x += width + 4
         }
@@ -106,7 +105,7 @@ final class BadgeRow: UIView {
 
     /// PTLab 3.34: which of the badges have room.
     var room: [Bool] { shown.indices.map { labels[$0].alpha > 0 } }
-    func layers(at index: Int) -> [CALayer] { [pills[index].layer, labels[index].layer] }
+    func layer(at index: Int) -> CALayer { labels[index].layer }
 
     override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 17) }
 }
@@ -1503,7 +1502,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             }
             header.pinShown = Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
-            if App.shared.refreshing.value.contains(id) { header.spinner.startAnimating() } else { header.spinner.stopAnimating() }
+            header.isRefreshing = App.shared.refreshing.value.contains(id)
             switch Trial.servers {
             case .strip:
                 var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
@@ -1583,10 +1582,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let label = store.label(of: node, in: subscription)
         if row.name.text != label.text { row.name.text = label.text }
         if row.name.font != Self.nameFont { row.name.font = Self.nameFont }
-        let emoji = Theme.flag(label.countryCode)
-        if row.flag.text != emoji { row.flag.text = emoji }
-        row.flag.isHidden = emoji == nil
-        row.globe.isHidden = emoji != nil
+        row.show(flag: Theme.flag(label.countryCode))
         row.badges.set(store.badges(for: subscription)[node.id] ?? [])
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
@@ -1615,11 +1611,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             if !Trial.cardRows { row.card.backgroundColor = row.plain ? .clear : SurfaceView.card }
         }
         let ping: (text: String?, color: UIColor)
-        if App.shared.latency.isTesting(subscription.id, node.id) {
+        row.isTesting = App.shared.latency.isTesting(subscription.id, node.id)
+        if row.isTesting {
             ping = (nil, row.ping.textColor)
-            row.spinner.startAnimating()
         } else {
-            row.spinner.stopAnimating()
             switch App.shared.latency.entry(subscription.id, node.id)?.result {
             case let .delay(value)?: ping = ("\(value) ms", .label)
             case let .failed(reason)?: ping = (reason.title, .secondaryLabel)
