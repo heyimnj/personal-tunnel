@@ -236,6 +236,37 @@ enum LabFilm {
             again.dismiss(animated: true)
             await pause(0.9)
         }
+        // The theme changes while the panel waits; then once more, and there is no time to get anything ready.
+        for (name, theme) in [("another theme", "light"), ("another theme, at once", "dark")] {
+            await ready()
+            Prefs.theme = theme
+            if theme == "light" {
+                await pause(0.5)
+                await ready()
+            }
+            guard let (panel, list) = open() else { return }
+            caption.show(name, from: CACurrentMediaTime())
+            await pause(0.8)
+            list.onToggle?(small.id)
+            await pause(1)
+            panel.dismiss(animated: true)
+            await pause(1)
+        }
+        // Closed, and opened again as soon as iOS lets it.
+        await ready()
+        if let (panel, _) = open() {
+            await pause(1)
+            panel.dismiss(animated: true)
+            for _ in 0 ..< 100 where root.presentedViewController != nil { await pause(0.01) }
+        }
+        if let (panel, list) = open() {
+            caption.show("again at once", from: CACurrentMediaTime())
+            await pause(0.8)
+            list.onToggle?(big.id)
+            await pause(1)
+            panel.dismiss(animated: true)
+            await pause(0.5)
+        }
     }
 
     /// As the owner goes: connects at home, opens the panel, watches the outline, opens and closes subscriptions, goes
@@ -330,20 +361,21 @@ enum LabFilm {
         await ready()
         print("WAYS: under the panel: \(LabProbe.count(root.view)) views, of them Home \(LabProbe.count(home.view)), analytics \(LabProbe.count(analytics)), settings \(LabProbe.count(settings))")
         let places = [(analytics, analytics.superview), (settings, settings.superview)]
-        /// `quiet`: whose colours iOS is not to dim, `gone`: the pages beside Home are in no window, `thin`: nor are the rows that wait.
-        func set(_ stage: UIView?, quiet: (stage: Bool, pages: Bool), gone: Bool) {
-            stage?.tintAdjustmentMode = quiet.stage ? .normal : .automatic
+        /// `quiet`: whose colours iOS is not to dim, `gone`: the pages beside Home are in no window.
+        func set(_ panel: UIView?, quiet: (panel: Bool, home: Bool, pages: Bool), gone: Bool) {
+            panel?.tintAdjustmentMode = quiet.panel ? .normal : .automatic
+            home.view.tintAdjustmentMode = quiet.home ? .normal : .automatic
             for (page, place) in places {
                 page.tintAdjustmentMode = quiet.pages ? .normal : .automatic
                 if gone { page.removeFromSuperview() } else if page.superview == nil { place?.addSubview(page) }
             }
         }
-        let ways: [(name: String, stage: Bool, pages: Bool, gone: Bool, thin: Bool)] = [
+        let ways: [(name: String, panel: Bool, home: Bool, pages: Bool, gone: Bool)] = [
             ("as it is", false, false, false, false),
-            ("quiet", true, false, false, false),
-            ("quiet, pages too", true, true, false, false),
-            ("quiet, no pages", true, true, true, false),
-            ("quiet, no pages, thin", true, true, true, true),
+            ("a quiet panel", true, false, false, false),
+            ("quiet pages", false, false, true, false),
+            ("all quiet", true, true, true, false),
+            ("all quiet, no pages", true, true, true, true),
         ]
         let profile = LabProfile()
         @MainActor func once(_ name: String, _ round: Int) async {
@@ -360,23 +392,15 @@ enum LabFilm {
             profile.part("closed, \(name)")
             await pause(0.4)
         }
-        for round in 0 ..< 5 {
+        for round in 0 ..< 6 {
             for way in ways {
                 await ready()
-                set(ServersPanel.shared.waiting?.labStage, quiet: (way.stage, way.pages), gone: way.gone)
-                if way.thin { ServersPanel.shared.waiting?.labList.thinOut() }
+                set(ServersPanel.shared.waiting?.view, quiet: (way.panel, way.home, way.pages), gone: way.gone)
                 await pause(0.1)
                 await once(way.name, round)
             }
         }
-        // As it was before: closed, it is in no window.
-        set(nil, quiet: (false, false), gone: false)
-        ServersPanel.shared.labWings(false)
-        for round in 0 ..< 4 {
-            await ready()
-            await once("no wings", round)
-        }
-        for name in ways.map(\.name) + ["no wings"] {
+        for name in ways.map(\.name) {
             for what in ["opens", "closes"] {
                 let goes = profile.longest("\(what), \(name)").map { String(format: "%.0f of %.0f", $0.longest, $0.all) }
                 print("WAYS: \(what), \(name): \(goes.joined(separator: ", ")) ms")
@@ -461,21 +485,20 @@ private final class LabProbe: UIView {
     /// Of what the panel shows, of Home and of the page under that.
     private static func all(_ panel: MinimalServersViewController) -> [(String, LabProbe)] {
         let home = ServersPanel.shared.home
-        return [("the panel's", panel.isViewLoaded ? panel.labStage : nil), ("Home's", home?.viewIfLoaded), ("the page's under it", home?.children.first?.viewIfLoaded)]
+        return [("the panel's", panel.viewIfLoaded), ("Home's", home?.viewIfLoaded), ("the page's under it", home?.children.first?.viewIfLoaded)]
             .compactMap { name, view in place(in: view).map { (name, $0) } }
     }
 
     static func opening(_ panel: MinimalServersViewController, _ act: () -> Void) {
-        let waited = panel.isViewLoaded, frame = panel.labStage.convert(panel.labStage.bounds, to: nil)
-        let before = waited ? words(panel.labStage) : "not made"
+        let waited = panel.isViewLoaded, before = waited ? "\(words(panel.view)), \(panel.view.bounds.size)" : "not made"
         let probes = all(panel)
         let start = CACurrentMediaTime()
         act()
         let time = CACurrentMediaTime() - start
-        print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms; it was: \(before), at \(frame)")
-        say("opened", panel, probes)
+        print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms; it was: \(before)")
+        say("opened", probes)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            print("PROBE: open: \(words(panel.labStage)), at \(panel.labStage.convert(panel.labStage.bounds, to: nil))")
+            print("PROBE: open: \(words(panel.view)), \(panel.view.bounds.size)")
         }
     }
 
@@ -483,15 +506,14 @@ private final class LabProbe: UIView {
         let probes = all(panel)
         let start = CACurrentMediaTime()
         act()
-        print("PROBE: closes in \(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000)) ms, \(words(panel.labStage))")
-        say("closed", panel, probes)
+        print("PROBE: closes in \(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000)) ms, \(words(panel.view))")
+        say("closed", probes)
     }
 
-    private static func say(_ what: String, _ panel: MinimalServersViewController, _ probes: [(String, LabProbe)]) {
+    private static func say(_ what: String, _ probes: [(String, LabProbe)]) {
         for time in [0.1, 0.35, 0.75] {
             DispatchQueue.main.asyncAfter(deadline: .now() + time) {
-                let place = panel.labStage.superview === panel.view ? "in the sheet" : "in the wings", window = panel.view.window != nil
-                print("PROBE: \(what) \(time) s ago, it is \(place), the sheet in a window \(window);", probes.map { "\($0.0) \($0.1.said)" }.joined(separator: "; "))
+                print("PROBE: \(what) \(time) s ago;", probes.map { "\($0.0) \($0.1.said)" }.joined(separator: "; "))
             }
         }
     }
