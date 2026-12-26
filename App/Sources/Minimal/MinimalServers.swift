@@ -365,6 +365,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     #if LAB
     /// For `LabFilm`, which has no fingers: «Порядок серверов», and out of it; and what of the panel's own is not as it was made.
     func labOrder() { if ordering { endOrdering() } else { beginOrdering() } }
+    func labEndSelection() { endSelection() }
     var labList: ServerListView { list }
     var labState: String {
         let typing = search.isFirstResponder ? " (being typed in)" : ""
@@ -764,13 +765,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pingButton.accessibilityLabel = L("Удалить выбранное")
             sortButton.show(symbol: "doc.on.doc", title: L("Скопировать"), tint: .label, detail: nil, progress: nil)
             sortButton.accessibilityLabel = L("Скопировать выбранные ссылки")
-            pingButton.isEnabled = !selectionEmpty
-            sortButton.isEnabled = !selectionEmpty
-            subtitle.text = Lf("Выбрано: %@", "\(selectedSubscriptions.count + selectedNodes.count)")
+            for button in [pingButton, sortButton] where button.isEnabled == selectionEmpty { button.isEnabled = !selectionEmpty }
+            show(subtitle: Lf("Выбрано: %@", "\(selectedSubscriptions.count + selectedNodes.count)"))
             if layout == .bottom { fillBar(nil) }
         } else {
-            pingButton.isEnabled = true
-            sortButton.isEnabled = true
+            for button in [pingButton, sortButton] where !button.isEnabled { button.isEnabled = true }
             sortButton.show(symbol: "arrow.up.arrow.down", title: Self.title(sort), tint: .label, detail: nil, progress: nil)
             sortButton.accessibilityLabel = L("Сортировка") + ": " + Self.title(sort)
             show(App.shared.latency.progress.value)
@@ -786,13 +785,13 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 sortItem.show(symbol: "line.3.horizontal.decrease", title: Self.title(sort), tint: .label)
                 sortItem.accessibilityLabel = L("Сортировка") + ": " + Self.title(sort)
             }
-            pingItem.isEnabled = !selecting || !selectionEmpty
-            sortItem.isEnabled = !selecting || !selectionEmpty
+            let enabled = !selecting || !selectionEmpty
+            for item in [pingItem, sortItem] where item.isEnabled != enabled { item.isEnabled = enabled }
         case .search:
-            segments.isHidden = selecting
-            selectionPills.isHidden = !selecting
+            segments.hide(selecting)
+            selectionPills.hide(!selecting)
             segments.selectedSegmentIndex = Self.sorts.firstIndex(of: sort) ?? 0
-            pingDial.isHidden = selecting
+            pingDial.hide(selecting)
             if selecting { search.placeholder = subtitle.text }
         }
     }
@@ -876,6 +875,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         barFill.frame = CGRect(x: 0, y: 0, width: box.bounds.width * max(0, min(1, barShare ?? 0)), height: box.bounds.height)
     }
 
+    /// Set again, the same text would be laid out and drawn once more.
+    private func show(subtitle text: String) {
+        if subtitle.text != text { subtitle.text = text }
+    }
+
     private func show(_ progress: LatencyProgress) {
         guard !selecting else { return }
         if progress.running {
@@ -886,7 +890,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             pingButton.show(symbol: "waveform.path.ecg", title: L("Пинг"), tint: Theme.accentInk, detail: nil, progress: nil)
             pingButton.accessibilityLabel = L("Проверить пинг")
         }
-        subtitle.text = listSummary
+        show(subtitle: listSummary)
         let fraction = progress.total > 0 ? Double(progress.done) / Double(progress.total) : 0
         switch layout {
         case .header:
@@ -1586,7 +1590,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.badges.set(store.badges(for: subscription)[node.id] ?? [])
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
-        row.check.isHidden = !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id)
+        row.check.hide(!(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id))
         // PTLab 2.79 (the owner): the chosen server on the accent.
         // 2.82 (the owner): swiped, it and its plate deepen on the accent together.
         let chosen = Trial.cardRows && !row.check.isHidden && !row.plain
@@ -1656,53 +1660,70 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     private func sortNodes(_ subscription: Subscription, lifted: String?) -> [ServerNode] {
-        let labels = App.shared.store.labels(for: subscription)
-        var nodes = Prefs.arrangement.sorted(subscription.nodes, key: { Arrangement.server(subscription.id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name }, lifted: lifted)
-        if Prefs.sortByRecent {
-            // The latest chosen first; servers never chosen keep their order after them.
-            let pinned = Set(Prefs.arrangement.pinned)
-            let used = Dictionary(Prefs.arrangement.recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-            nodes = nodes.enumerated().sorted { left, right in
-                let lk = Arrangement.server(subscription.id, left.element.id), rk = Arrangement.server(subscription.id, right.element.id)
-                let lp = pinned.contains(lk), rp = pinned.contains(rk)
-                if lp != rp { return lp }
-                if let lifted, (lk == lifted) != (rk == lifted) { return lk == lifted }
-                let l = used[lk] ?? Int.max, r = used[rk] ?? Int.max
-                return l != r ? l < r : left.offset < right.offset
-            }.map(\.element)
-        } else if Prefs.sortByLatency {
-            let latency = App.shared.latency
-            let pinned = Set(Prefs.arrangement.pinned)
-            nodes = nodes.enumerated().sorted { left, right in
-                let lk = Arrangement.server(subscription.id, left.element.id), rk = Arrangement.server(subscription.id, right.element.id)
-                let lp = pinned.contains(lk), rp = pinned.contains(rk)
-                if lp != rp { return lp }
-                if let lifted, (lk == lifted) != (rk == lifted) { return lk == lifted }
-                let l = latency.entry(subscription.id, left.element.id)?.result.milliseconds ?? Int.max
-                let r = latency.entry(subscription.id, right.element.id)?.result.milliseconds ?? Int.max
-                return l != r ? l < r : left.offset < right.offset
-            }.map(\.element)
+        let labels = App.shared.store.labels(for: subscription), arrangement = Prefs.arrangement
+        let nodes = arrangement.sorted(subscription.nodes, key: { Arrangement.server(subscription.id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name }, lifted: lifted)
+        /// The pinned ones, the lifted one, then by the figure; those that have none keep their order after them.
+        /// (Worked out once for each server, not for each two that are compared.)
+        func ordered(by figure: (_ key: String, _ node: ServerNode) -> Int?) -> [ServerNode] {
+            let pinned = Set(arrangement.pinned)
+            return nodes.enumerated().map { place, node in
+                let key = Arrangement.server(subscription.id, node.id)
+                return (node: node, pinned: pinned.contains(key), lifted: key == lifted, figure: figure(key, node) ?? Int.max, place: place)
+            }.sorted { left, right in
+                if left.pinned != right.pinned { return left.pinned }
+                if left.lifted != right.lifted { return left.lifted }
+                return left.figure != right.figure ? left.figure < right.figure : left.place < right.place
+            }.map(\.node)
         }
-        return nodes
+        if Prefs.sortByRecent {
+            // The latest chosen first.
+            let used = Dictionary(arrangement.recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+            return ordered { key, _ in used[key] }
+        }
+        guard Prefs.sortByLatency else { return nodes }
+        let latency = App.shared.latency
+        return ordered { _, node in latency.entry(subscription.id, node.id)?.result.milliseconds }
     }
 
     /// «46 GB of 50 GB · 18 days»: the provider's figures in one line, if any.
+    ///
+    /// 5.0 (PTLab 3.40's log: these lines were at work in the panel's opening and in the choice of a server): kept until
+    /// the figures or the day are others. Each is asked for three times at any change of anything.
     static func headLine(_ subscription: Subscription) -> String? {
-        let line = [trafficText(subscription.info), expiryText(subscription.info)].compactMap { $0 }.joined(separator: " · ")
-        return line.isEmpty ? nil : line
+        let info = subscription.info, now = Date(), zone = TimeZone.current
+        if let kept = lines[subscription.id], kept.info == info, kept.code == Language.code, kept.zone == zone, kept.from <= now, now < kept.until {
+            return kept.text
+        }
+        let text = [trafficText(info), expiryText(info, now: now)].compactMap { $0 }.joined(separator: " · ")
+        let calendar = Calendar.current
+        let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let ends = info.expiresAt.flatMap { $0 > now ? $0 : nil }
+        let line = Line(info: info, code: Language.code, zone: zone, from: now, until: min(midnight, ends ?? midnight), text: text.isEmpty ? nil : text)
+        lines[subscription.id] = line
+        return line.text
     }
 
-    /// The quickest answered server of a subscription.
+    private struct Line {
+        let info: SubscriptionInfo, code: String, zone: TimeZone, from: Date, until: Date, text: String?
+    }
+
+    private static var lines: [Int64: Line] = [:]
+
+    /// The quickest answered server of a subscription; looked for again once a ping or the servers are others.
     static func bestPing(_ subscription: Subscription) -> Int? {
+        let latency = App.shared.latency
+        if let kept = quickest[subscription.id], kept.results == latency.edition, kept.nodes == subscription.nodes { return kept.best }
         var best: Int?
         for node in subscription.nodes {
-            if case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result, value > 0 {
+            if case let .delay(value)? = latency.entry(subscription.id, node.id)?.result, value > 0 {
                 best = min(best ?? value, value)
             }
         }
+        quickest[subscription.id] = (latency.edition, subscription.nodes, best)
         return best
     }
 
+    private static var quickest: [Int64: (results: Int, nodes: [ServerNode], best: Int?)] = [:]
 
     private func reload() {
         let library = App.shared.library
@@ -1724,18 +1745,16 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 guard !shown.isEmpty else { return nil }
                 found.insert(subscription.id)
             }
+            // 2.90 («strip»): the traffic is in the head already.
+            let inHead = Trial.servers == .strip
             var section = ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
                                                  tags: tags, selected: selected,
-                                                 traffic: Self.trafficText(subscription.info), expiry: Self.expiryText(subscription.info),
+                                                 traffic: inHead ? nil : Self.trafficText(subscription.info), expiry: inHead ? nil : Self.expiryText(subscription.info),
                                                  note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
             // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
             if Trial.ring { section.share = Self.trafficShare(subscription.info) }
-            // 2.90 («strip»): the traffic is in the head already; 2.92: the head as tall as it needs.
-            if Trial.servers == .strip {
-                section.traffic = nil
-                section.expiry = nil
-                section.head = SubscriptionHeaderView.stripHead(share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
-            }
+            // 2.92: the head as tall as it needs.
+            if inHead { section.head = SubscriptionHeaderView.stripHead(share: Self.trafficShare(subscription.info), line: Self.headLine(subscription)) }
             if Trial.servers != .off { section.accent = Trial.tint(subscription.id) }
             return section
         }
@@ -2024,6 +2043,7 @@ final class PillButton: UIControl {
     required init?(coder _: NSCoder) { fatalError() }
 
     private var symbol = ""
+    private var filled: UIColor?
 
     func show(symbol: String, title: String, tint: UIColor, detail text: String?, progress value: Double?) {
         if symbol != self.symbol {
@@ -2033,8 +2053,11 @@ final class PillButton: UIControl {
         if icon.tintColor != tint { icon.tintColor = tint }
         if label.text != title { label.text = title }
         if detail.text != text { detail.text = text }
-        detail.isHidden = text == nil
-        fill.backgroundColor = tint.withAlphaComponent(0.14)
+        detail.hide(text == nil)
+        if filled != tint {
+            filled = tint
+            fill.backgroundColor = tint.withAlphaComponent(0.14)
+        }
         let was = progress
         progress = value
         // The fill follows the test; it does not jump back when a new one starts.

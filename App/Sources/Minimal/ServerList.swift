@@ -1636,14 +1636,15 @@ final class SubscriptionHeaderView: SwipeRow {
 
     func showSummary(_ text: String, tint: UIColor, share: CGFloat?, line: String?) {
         if summary.text != text { summary.text = text }
-        summary.isHidden = text.isEmpty
+        summary.hide(text.isEmpty)
         dot.backgroundColor = tint
         fill.show(tint)
         if Trial.servers == .tinted { count.textColor = tint }
-        self.share = share
-        track.isHidden = share == nil
+        track.hide(share == nil)
         if meterLine.text != line { meterLine.text = line }
-        meterLine.isHidden = line == nil
+        meterLine.hide(line == nil)
+        guard share != self.share else { return }
+        self.share = share
         setNeedsLayout()
     }
 
@@ -1673,8 +1674,7 @@ final class SubscriptionHeaderView: SwipeRow {
     /// there, it does not open — so the name keeps its width.
     func setMark(_ selected: Bool?) {
         SelectionMark.apply(selected, to: mark)
-        chevron.isHidden = selected != nil
-        if Trial.servers == .tinted { chevron.isHidden = true }
+        chevron.hide(selected != nil || Trial.servers == .tinted)
         if count.superview != nil { headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count) }
     }
 
@@ -1899,11 +1899,12 @@ enum SelectionMark {
     static func apply(_ selected: Bool?, to view: UIImageView) {
         let small = CGAffineTransform(scaleX: 0.5, y: 0.5)
         guard let selected else {
-            if !view.isHidden {
-                UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut, .overrideInheritedDuration, .overrideInheritedCurve]) {
-                    view.alpha = 0
-                    view.transform = small
-                }
+            // 5.0: hidden once more on the way into «Порядок серверов» and out of it, the circles of the next
+            // selection lay over the flags (`hide`).
+            guard !view.isHidden else { return }
+            UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .curveEaseOut, .overrideInheritedDuration, .overrideInheritedCurve]) {
+                view.alpha = 0
+                view.transform = small
             }
             view.isHidden = true
             return
@@ -1914,7 +1915,7 @@ enum SelectionMark {
                 view.transform = small
             }
         }
-        view.isHidden = false
+        view.hide(false)
         view.alpha = 1
         view.transform = .identity
         view.image = UIImage(systemName: selected ? "checkmark.circle.fill" : "circle", withConfiguration: UIImage.SymbolConfiguration(textStyle: .title3))
@@ -3057,12 +3058,16 @@ final class ServerListView: UIScrollView {
     /// The same subscriptions and servers in another order (3.3 beta 3: the
     /// connected server rises and goes back, a connected subscription rises).
     static func isReorder(_ old: [Section], _ new: [Section]) -> Bool {
-        guard old.count == new.count, old.map(\.id) != new.map(\.id) || zip(old, new).contains(where: { $0.nodes != $1.nodes }) else { return false }
+        guard old.count == new.count else { return false }
+        var moved = old.map(\.id) != new.map(\.id)
         let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return new.allSatisfy { section in
-            guard let previous = before[section.id] else { return false }
-            return previous.standalone == section.standalone && previous.nodes.count == section.nodes.count && Set(previous.nodes) == Set(section.nodes)
+        for section in new {
+            guard let previous = before[section.id], previous.standalone == section.standalone, previous.nodes.count == section.nodes.count else { return false }
+            guard previous.nodes != section.nodes else { continue }
+            guard Arrangement.isReordered(previous.nodes, section.nodes) else { return false }
+            moved = true
         }
+        return moved
     }
 
     /// New content; open subscriptions stay open. 3.3 beta 3: when only the order
@@ -3099,13 +3104,13 @@ final class ServerListView: UIScrollView {
         // the next one from its current point, not from where it was going.
         func shown(_ view: UIView) -> CGFloat { view.layer.presentation()?.frame.minY ?? view.frame.minY }
         let oldSurfaceY = surfaces.mapValues { shown($0) }
-        var oldRowY: [String: CGFloat] = [:]
-        if reorder {
-            for section in sections where !section.standalone {
-                let top = rowsTop(section) + 3
-                for (index, node) in section.nodes.enumerated() { oldRowY[Self.key(section.id, node)] = top + CGFloat(index) * Self.rowPitch }
-            }
-            for (key, row) in rows { oldRowY[key] = shown(row) }
+        let oldRowY = reorder ? rows.mapValues { shown($0) } : [:]
+        let before = sections
+        // Where a server stood that comes into sight now. (Of all the servers a dozen are asked about.)
+        func place(_ row: ServerRowView) -> CGFloat? {
+            guard let section = before.first(where: { $0.id == row.key.subscription }), !section.standalone,
+                  let index = section.nodes.firstIndex(of: row.key.node) else { return nil }
+            return rowsTop(section) + 3 + CGFloat(index) * Self.rowPitch
         }
         sections = next
         let ids = Set(next.map(\.id))
@@ -3153,7 +3158,7 @@ final class ServerListView: UIScrollView {
         }
         for (key, row) in rows {
             row.layer.removeAllAnimations()
-            if let y = oldRowY[key], y != row.frame.minY { row.frame.origin.y = y }
+            if let y = oldRowY[key] ?? place(row), y != row.frame.minY { row.frame.origin.y = y }
         }
         // PTLab 3.28 (the owner: a pinned subscription jumped up and bounced): subscriptions
         // glide without the bounce, the one going furthest over the others.

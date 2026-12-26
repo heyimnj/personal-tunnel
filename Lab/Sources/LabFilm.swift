@@ -327,10 +327,15 @@ enum LabFilm {
             await scene("\(theme): fetched", 0.6) { app.refreshing.value.remove(europe.id) }
             await scene("\(theme): order", 1.6) { panel.labOrder() }
             await scene("\(theme): no order", 1.4) { panel.labOrder() }
-            await scene("\(theme): selection") {
+            func select() {
                 let actions = list.actionsForRow?(europe.id, europe.nodes[0].id) ?? []
                 if actions.count > 1 { actions[1].handler() }
             }
+            await scene("\(theme): selection") { select() }
+            await scene("\(theme): two selected", 0.8) { list.onSelect?(europe.id, europe.nodes[1].id) }
+            await scene("\(theme): no selection", 1) { panel.labEndSelection() }
+            await scene("\(theme): another chosen", 1) { list.onSelect?(europe.id, europe.nodes[theme == "dark" ? 1 : 2].id) }
+            await scene("\(theme): selection again") { select() }
             panel.dismiss(animated: true)
             await pause(1)
             await ready()

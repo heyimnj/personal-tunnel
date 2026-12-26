@@ -484,7 +484,9 @@ struct LatencyProgress: Equatable {
 /// Keeps ping results and runs tests. Results reach the lists in batches.
 final class LatencyService {
     /// Key: `subscriptionID:tag`.
-    private(set) var results: [String: LatencyEntry] = [:]
+    private(set) var results: [String: LatencyEntry] = [:] { didSet { edition += 1 } }
+    /// Another one with every result that comes or goes.
+    private(set) var edition = 0
     /// 3.6.21 (the owner: analytics showed «timeout» instead of the delay): the
     /// last answer of each server, kept when a later test fails.
     /// 3.6.24 (the owner: after a launch the delay tile stayed empty until a new

@@ -901,25 +901,28 @@ final class MinimalConnectionView: UIView {
 
     private func showServer() {
         let library = App.shared.library
+        // Set again, the same text would be laid out and drawn once more.
+        func show(name text: String, flag emoji: String?) {
+            if name.text != text { name.text = text }
+            if flag.text != emoji { flag.text = emoji }
+            flag.hide(emoji == nil)
+            mark.hide(emoji != nil)
+        }
         guard let subscription = library.activeSubscription, let node = library.activeNode else {
-            name.text = L("Выбрать сервер")
-            flag.isHidden = true
-            mark.isHidden = false
+            show(name: L("Выбрать сервер"), flag: nil)
             mark.image = UIImage(systemName: "plus.circle.fill")
             mark.tintColor = Theme.accentInk
             showDelay()
             return
         }
         let label = App.shared.store.label(of: node, in: subscription)
-        name.text = Prefs.autoSelect ? L("Автовыбор") : label.text
-        let emoji = Theme.flag(label.countryCode)
-        flag.text = emoji
-        flag.isHidden = emoji == nil
+        show(name: Prefs.autoSelect ? L("Автовыбор") : label.text, flag: Theme.flag(label.countryCode))
         // No flag: 3.6.7 (the owner) the mark of a server whose country is
         // unknown (the app's mark is on the connection button now).
-        mark.isHidden = emoji != nil
-        mark.image = MinimalIcons.unplaced(26)
-        mark.tintColor = .label
+        if !mark.isHidden {
+            mark.image = MinimalIcons.unplaced(26)
+            mark.tintColor = .label
+        }
         showDelay()
     }
 
@@ -943,7 +946,7 @@ final class MinimalConnectionView: UIView {
         }
         guard delay.text != text else { return }
         delay.text = text
-        delay.isHidden = text == nil
+        delay.hide(text == nil)
     }
 }
 

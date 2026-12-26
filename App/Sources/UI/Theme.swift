@@ -515,6 +515,12 @@ final class ControlGlassView: UIView {
 }
 
 extension UIView {
+    /// For what stands in a `UIStackView`: it is told of a change only. iOS counts what is hidden once more within an
+    /// animation, though it was hidden already: shown again, it gets no room in the stack.
+    func hide(_ hidden: Bool) {
+        if isHidden != hidden { isHidden = hidden }
+    }
+
     func pin(to other: UIView, insets: UIEdgeInsets = .zero) {
         translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
