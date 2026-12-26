@@ -16,20 +16,20 @@ on:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
       film:
-        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем"
+        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем"
         default: "no"
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","profile","ways","log"]'), inputs.film) && inputs.film || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: ${{ !contains(fromJSON('["yes","scenes","profile","ways","log"]'), inputs.film) }}
+    if: ${{ !contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -114,7 +114,7 @@ jobs:
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
   film:
     name: Запись обводки в симуляторе
-    if: ${{ contains(fromJSON('["yes","scenes","profile","ways","log"]'), inputs.film) }}
+    if: ${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 40
     steps:
@@ -178,7 +178,7 @@ jobs:
           sleep 20
 
       - name: Запись
-        if: inputs.film == 'yes' || inputs.film == 'scenes'
+        if: inputs.film == 'yes' || inputs.film == 'scenes' || inputs.film == 'parts'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
@@ -191,7 +191,7 @@ jobs:
           done
           sleep 5
           xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
-            -personal.appearance modern -personal.language ru -film yes > build/film.log 2>&1 &
+            -personal.appearance modern -personal.language ru -film ${{ inputs.film == 'parts' && 'parts' || 'yes' }} > build/film.log 2>&1 &
           LAUNCH=$!
           for _ in $(seq 1 150); do
             if grep -q 'FILM: done' build/film.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
@@ -206,7 +206,7 @@ jobs:
 
       # PTLab 3.38: чем занят главный поток на каждом шаге (Lab/Sources/LabProfile.swift); без записи экрана.
       - name: Замер главного потока
-        if: inputs.film != 'scenes'
+        if: inputs.film != 'scenes' && inputs.film != 'parts'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"

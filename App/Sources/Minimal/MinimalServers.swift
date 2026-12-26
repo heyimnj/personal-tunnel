@@ -363,8 +363,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     #if LAB
-    /// For `LabFilm`, which has no fingers: «Порядок серверов»; and what of the panel's own is not as it was made.
-    func labOrder() { beginOrdering() }
+    /// For `LabFilm`, which has no fingers: «Порядок серверов», and out of it; and what of the panel's own is not as it was made.
+    func labOrder() { if ordering { endOrdering() } else { beginOrdering() } }
     var labList: ServerListView { list }
     var labState: String {
         let typing = search.isFirstResponder ? " (being typed in)" : ""

@@ -58,6 +58,7 @@ enum LabFilm {
             case "profile": await measure(window)
             case "ways": await ways(window)
             case "log": await log(window)
+            case "parts": await parts(window)
             default: await run(window)
             }
         }
@@ -268,6 +269,69 @@ enum LabFilm {
             panel.dismiss(animated: true)
             await pause(0.5)
         }
+    }
+
+    /// PTLab 3.40: what of the panel is made only once it is asked for, asked for one after the other, a second each: a card
+    /// swiped aside, a ping, a server of no country, a subscription fetched again, the order's tools, a held card.
+    @MainActor
+    private static func parts(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController, let europe = subscription(9), let small = subscription(4) else { exit(1) }
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if app.tunnel.state.value != .disconnected {
+            app.tunnel.stop()
+            await pause(1)
+        }
+        Prefs.serversLayout = "bottom"
+        func open() -> (MinimalServersViewController, ServerListView)? {
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { return nil }
+            root.present(panel, animated: true)
+            return (panel, panel.labList)
+        }
+        func scene(_ name: String, _ time: Double = 1.2, _ act: () -> Void) async {
+            caption.show(name, from: CACurrentMediaTime())
+            act()
+            await pause(time)
+        }
+        for theme in ["dark", "light"] {
+            Prefs.theme = theme
+            Prefs.expandedSubscriptions = []
+            await pause(1)
+            await ready()
+            guard let (panel, list) = open() else { exit(1) }
+            await pause(0.6)
+            await scene("\(theme): head swiped at once") { list.labHead(europe.id)?.labSwipe(true) }
+            await scene("\(theme): and back", 0.8) { list.labHead(europe.id)?.labSwipe(false) }
+            await scene("\(theme): opened") { list.onToggle?(europe.id) }
+            await scene("\(theme): server swiped") { list.row(for: europe.id, node: europe.nodes[1].id)?.labSwipe(true) }
+            await scene("\(theme): open head swiped") { list.labHead(europe.id)?.labSwipe(true) }
+            await scene("\(theme): and back, too", 0.8) { list.labHead(europe.id)?.labSwipe(false) }
+            await scene("\(theme): ping", 2.5) { app.ping(nodes: europe.nodes.map { (europe, $0) }) }
+            await scene("\(theme): fetched again") { app.refreshing.value.insert(europe.id) }
+            await scene("\(theme): fetched", 0.6) { app.refreshing.value.remove(europe.id) }
+            await scene("\(theme): order", 1.6) { panel.labOrder() }
+            await scene("\(theme): no order", 1.4) { panel.labOrder() }
+            await scene("\(theme): selection") {
+                let actions = list.actionsForRow?(europe.id, europe.nodes[0].id) ?? []
+                if actions.count > 1 { actions[1].handler() }
+            }
+            panel.dismiss(animated: true)
+            await pause(1)
+            await ready()
+            guard let (_, once) = open() else { exit(1) }
+            await pause(0.6)
+            await scene("\(theme): server swiped at once") { once.row(for: europe.id, node: europe.nodes[2].id)?.labSwipe(true) }
+            await scene("\(theme): closed", 0.8) { once.onToggle?(europe.id) }
+            await scene("\(theme): long names") { once.onToggle?(small.id) }
+            await scene("\(theme): held", 1.6) {
+                guard let card = once.row(for: small.id, node: small.nodes[0].id)?.card else { return }
+                once.onHold?(small.id, small.nodes[0].id, card.convert(CGPoint(x: 60, y: 30), to: once), (view: card as UIView, rect: card.bounds, lift: card.bounds)) {}
+            }
+            root.dismiss(animated: true)
+            await pause(1)
+        }
+        print("FILM: done")
+        exit(0)
     }
 
     /// As the owner goes: connects at home, opens the panel, watches the outline, opens and closes subscriptions, goes

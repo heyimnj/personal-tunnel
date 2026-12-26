@@ -645,6 +645,17 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         }
     }
 
+    #if LAB
+    /// For `LabFilm`, which has no fingers: swiped aside, as by a flick, or back.
+    func labSwipe(_ out: Bool) {
+        guard out else { close(animated: true); return }
+        putRail()
+        if railStale { rebuildRail() }
+        onOpen?(self)
+        set(offset: -railWidth, animated: true, velocity: -900)
+    }
+    #endif
+
     var isOpen: Bool { offset < -1 || (spring.isRunning && spring.target < -1) }
     /// In the finger's hand, or on its way after it.
     var isMoving: Bool { panning || spring.isRunning }
@@ -3984,6 +3995,7 @@ final class ServerListView: UIScrollView {
     #if LAB
     /// For `LabFilm`: the accent is on its way round a subscription.
     var flows: Bool { passage != nil }
+    func labHead(_ id: Int64) -> SwipeRow? { surfaces[id]?.header }
     /// It takes the list along, as a finger would.
     var labScrolls = false
     #endif
