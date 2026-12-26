@@ -18,6 +18,7 @@ enum Prefs {
 
     /// What was read once is read anew: the settings themselves may have been changed past this enum (a copy restored).
     private static func forget() {
+        settle()
         arrangementKept = nil
         Theme.forget()
     }
@@ -300,11 +301,18 @@ enum Prefs {
         }
         set {
             arrangementKept = newValue
-            defaults.set(newValue.encoded, forKey: Arrangement.defaultsKey)
+            // 5.0 (PTLab 3.40's log: a frame came late as another server was chosen): put into words and written off
+            // the main thread, which waited for the system's answer. What is kept above is what everyone reads.
+            writing.async { defaults.set(newValue.encoded, forKey: Arrangement.defaultsKey) }
         }
     }
 
     private static var arrangementKept: Arrangement?
+    /// One after another, the last one last.
+    private static let writing = DispatchQueue(label: "personaltunnel.settings", qos: .userInitiated)
+
+    /// What is still being written is there: before the settings are read, or changed, past this enum.
+    static func settle() { writing.sync {} }
 
     static var favorites: Set<String> {
         get { Set(defaults.stringArray(forKey: "vpndirect.favorite.servers") ?? []) }
@@ -453,7 +461,7 @@ enum Prefs {
     /// «Автовыбор» instead of the manually chosen server.
     static var autoSelect: Bool {
         get { bool("pt.autoSelect", false) }
-        set { defaults.set(newValue, forKey: "pt.autoSelect") }
+        set { if newValue != autoSelect { defaults.set(newValue, forKey: "pt.autoSelect") } }
     }
 
     /// «Подробный журнал»: the core logs every level (one line per packet at TRACE).
@@ -567,6 +575,7 @@ enum Prefs {
     /// «Удалить все данные»: what belongs to the servers and subscriptions. The
     /// interface and network switches stay.
     static func eraseServerData() {
+        settle()
         for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }

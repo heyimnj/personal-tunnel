@@ -74,13 +74,15 @@ public struct Arrangement: Codable, Equatable, Sendable {
     /// is connected to, only while it is); then the raised subscriptions (latest
     /// connection first); then by name or by manual rank; then as given.
     public func sorted<T>(_ items: [T], key: (T) -> String, name: (T) -> String, lifted: String? = nil) -> [T] {
-        let pins = Dictionary(pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-        let ranks = Dictionary(manual.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
-        let rises = Dictionary(raised.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        // 5.0: one look-up for each item, not one in every list: a key's normal form is worked out for each.
+        var told: [String: Rank] = [:]
+        for (index, own) in pinned.enumerated().reversed() { told[own, default: Rank()].pin = index }
+        for (index, own) in raised.enumerated().reversed() { told[own, default: Rank()].rise = index }
+        if !byName { for (index, own) in manual.enumerated().reversed() { told[own, default: Rank()].hand = index } }
         let places = items.enumerated().map { index, item -> Place in
-            let own = key(item)
-            return Place(index: index, pin: pins[own] ?? .max, isLifted: own == lifted, rise: rises[own] ?? .max,
-                         rank: byName ? 0 : ranks[own] ?? .max, name: byName ? name(item) : "")
+            let own = key(item), rank = told[own] ?? Rank()
+            return Place(index: index, pin: rank.pin, isLifted: own == lifted, rise: rank.rise,
+                         rank: byName ? 0 : rank.hand, name: byName ? name(item) : "")
         }
         return places.sorted { left, right in
             if left.pin != right.pin { return left.pin < right.pin }
@@ -93,6 +95,43 @@ public struct Arrangement: Codable, Equatable, Sendable {
             if left.rank != right.rank { return left.rank < right.rank }
             return left.index < right.index
         }.map { items[$0.index] }
+    }
+
+    /// The same items in another order. 5.0 (PTLab 3.40's log): choosing a server turned both lists of all the
+    /// subscriptions' servers into sets, a normal form worked out for every name with an emoji in it. What is the
+    /// same at both ends is left out (one server on its way up leaves little between them), and the rest is told by its bytes.
+    public static func isReordered(_ old: [String], _ new: [String]) -> Bool {
+        guard old.count == new.count, let first = old.indices.first(where: { old[$0] != new[$0] }),
+              let last = old.indices.last(where: { old[$0] != new[$0] }) else { return false }
+        var many: [Bytes: Int] = [:]
+        many.reserveCapacity(last - first + 1)
+        for item in old[first ... last] { many[Bytes(text: item), default: 0] += 1 }
+        for item in new[first ... last] {
+            guard let left = many[Bytes(text: item)], left > 0 else { return false }
+            many[Bytes(text: item)] = left - 1
+        }
+        return true
+    }
+
+    /// Text looked up by its bytes, not by its normal form.
+    private struct Bytes: Hashable {
+        let text: String
+
+        static func == (left: Bytes, right: Bytes) -> Bool {
+            left.text.utf8.count == right.text.utf8.count && left.text.utf8.elementsEqual(right.text.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            var text = text
+            text.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+        }
+    }
+
+    /// A key's places in the three lists, where it is in them.
+    private struct Rank {
+        var pin = Int.max
+        var rise = Int.max
+        var hand = Int.max
     }
 
     /// What an item's place is told by. 4.1: worked out once for each, not at every comparison: some thousand

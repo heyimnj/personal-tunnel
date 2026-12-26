@@ -330,6 +330,32 @@ final class ArrangementRaiseTests: XCTestCase {
         }
     }
 
+    /// 5.0: the lists tell a changed order from other servers: the same ones, each as often as before.
+    func testAnotherOrderOfTheSameServers() {
+        let flags = ["🇩🇪", "🇪🇪", "🇫🇮"]
+        let servers = (0 ..< 40).map { "\(flags[$0 % 3]) ⚡️ Германия, Франкфурт №\($0)" }
+        XCTAssertFalse(Arrangement.isReordered([], []))
+        XCTAssertFalse(Arrangement.isReordered(servers, servers))
+        var next = servers
+        next.insert(next.remove(at: 17), at: 0)
+        XCTAssertTrue(Arrangement.isReordered(servers, next))
+        next.insert(next.remove(at: 39), at: 5)
+        XCTAssertTrue(Arrangement.isReordered(servers, next))
+        XCTAssertTrue(Arrangement.isReordered(servers, servers.reversed()))
+        // One more, one fewer, another one.
+        XCTAssertFalse(Arrangement.isReordered(servers, servers + ["new"]))
+        XCTAssertFalse(Arrangement.isReordered(servers, Array(servers.dropLast())))
+        next[30] = "new"
+        XCTAssertFalse(Arrangement.isReordered(servers, next))
+        // One of them twice in place of another.
+        next = servers
+        next[3] = next[9]
+        XCTAssertFalse(Arrangement.isReordered(servers, next))
+        XCTAssertFalse(Arrangement.isReordered(next, servers))
+        XCTAssertTrue(Arrangement.isReordered(["a", "a", "b"], ["a", "b", "a"]))
+        XCTAssertFalse(Arrangement.isReordered(["a", "a", "b"], ["a", "b", "b"]))
+    }
+
     func testPinnedOnesTakeTheOrderSetByHand() {
         var arrangement = Arrangement()
         let servers = ["a", "b", "c", "d"]

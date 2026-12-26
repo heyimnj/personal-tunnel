@@ -1387,6 +1387,7 @@ final class BackupViewController: FormViewController {
 
     static func export(from host: UIViewController) {
         // 3.7 beta 6 (the owner): the settings go into the copy too (`SettingsBackup`).
+        Prefs.settle()
         guard let library = try? JSONEncoder().encode(App.shared.library),
               let data = try? SettingsBackup.pack(library: library, settings: SettingsBackup.settings(from: Prefs.defaults.dictionaryRepresentation())) else { return }
         let formatter = DateFormatter()
@@ -1416,6 +1417,7 @@ final class BackupViewController: FormViewController {
                 alert.addAction(UIAlertAction(title: L("Восстановить"), style: .destructive) { _ in
                     App.shared.store.update { $0 = library }
                     if let settings {
+                        Prefs.settle()
                         for (key, value) in settings { Prefs.defaults.set(value, forKey: key) }
                         Language.apply()
                         Prefs.appearanceChanged.fire()
