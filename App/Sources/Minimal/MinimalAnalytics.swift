@@ -1677,18 +1677,23 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         if firstPending { DispatchQueue.main.asyncAfter(deadline: .now() + (visible ? 0 : 1.5)) { [weak self] in self?.flush() } }
     }
 
-    /// PTLab 3.38 (the owner: the connect button lags a little): unseen, the page is not drawn before this moment.
-    /// The button has something to show, or the servers' panel has only just gone from over it.
+    /// PTLab 3.38 (the owner: the connect button lags a little; their video: two pictures late while «Connecting…»):
+    /// unseen, the page is not drawn while the button shows the VPN coming up or going down, nor while the servers are
+    /// open over Home (nobody comes here from them), nor for a moment after either.
+    private var mayDrawUnseen: Bool {
+        !App.shared.tunnel.state.value.isBusy && !MinimalServersViewController.shown.value && CACurrentMediaTime() >= quiet
+    }
+
     private var quiet: CFTimeInterval = 0
 
     private func holdOff(_ time: CFTimeInterval) { quiet = max(quiet, CACurrentMediaTime() + time) }
 
     /// A finger came down on Home (3.5.14): what came since the last turn is drawn
     /// now, before the page starts to move, so it slides in with today's figures.
-    /// PTLab 3.38: `onControl`, a press more likely than a swipe: the button answers first, unless there is
-    /// nothing on the page yet.
+    /// PTLab 3.38: `onControl`, a press more likely than a swipe: the button answers first, unless the page has
+    /// nothing of this session yet.
     func aboutToShow(onControl: Bool) {
-        guard !visible, !onControl || firstPending else { return }
+        guard !visible, !onControl || firstPending && App.shared.tunnel.state.value == .connected else { return }
         flush(asked: true)
     }
 
@@ -1741,8 +1746,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// next second's turn does. `force`: the session clock is due too. `asked`: the page is wanted in a moment.
     private func flush(force: Bool = false, asked: Bool = false) {
         guard !moving, !listMoving, behind || force else { return }
-        // PTLab 3.38: nor while the servers are open over Home: nobody comes here from them.
-        guard visible || asked || !MinimalServersViewController.shown.value && CACurrentMediaTime() >= quiet else { return }
+        guard visible || asked || mayDrawUnseen else { return }
         behind = false
         refresh()
         if App.shared.core.status.value != nil, App.shared.tunnel.connectedSince.value != nil { firstPending = false }
