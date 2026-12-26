@@ -26,6 +26,11 @@ enum LabData {
         guard !UserDefaults.standard.bool(forKey: seededKey) else { return }
         UserDefaults.standard.set(true, forKey: seededKey)
         guard store.library.value.subscriptions.isEmpty else { return }
+        seedExamples(store)
+    }
+
+    /// «Европа» and «Мир»: a few servers each, some of them with no country in the name.
+    static func seedExamples(_ store: LibraryStore) {
         let uuid = "00000000-0000-4000-8000-00000000000"
         func vless(_ n: Int, _ host: String, _ name: String) -> String {
             "vless://\(uuid)\(n)@\(host).example.com:443?encryption=none&security=tls&type=ws&host=\(host).example.com&path=%2Fws&sni=\(host).example.com#\(name)"

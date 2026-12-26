@@ -276,8 +276,24 @@ enum LabFilm {
     @MainActor
     private static func parts(_ window: UIWindow) async {
         await pause(2.5)
-        guard let root = window.rootViewController, let europe = subscription(9), let small = subscription(4) else { exit(1) }
         let app = App.shared, caption = LabFilmCaption(in: window)
+        // A new install of the lab goes without them: it has the bulk ones.
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        app.store.update { library in
+            guard var europe = library.subscriptions.first(where: { $0.nodes.count == 9 }) else { return }
+            let gb: Int64 = 1_073_741_824
+            europe.info.downloadBytes = 41 * gb
+            europe.info.totalBytes = 50 * gb
+            europe.info.expiresAt = Date().addingTimeInterval(18 * 86400)
+            europe.info.announcement = "Серверы обновляются каждый день. Если что-то не работает, сначала обновите подписку."
+            library.replace(europe)
+            library.subscriptions.removeAll { $0.id == europe.id }
+            library.subscriptions.insert(europe, at: 0)
+        }
+        guard let root = window.rootViewController, let europe = subscription(9), let small = subscription(4) else {
+            print("FILM: no subscriptions")
+            exit(1)
+        }
         if app.tunnel.state.value != .disconnected {
             app.tunnel.stop()
             await pause(1)

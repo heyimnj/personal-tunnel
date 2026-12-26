@@ -16,20 +16,23 @@ on:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
       film:
-        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем"
+        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем; compare — тот же путь у двух версий по очереди на одной машине"
         default: "no"
+      base:
+        description: "Для compare: коммит, с которым сравнить"
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) && inputs.film || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log","compare"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: ${{ !contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) }}
+    if: ${{ !contains(fromJSON('["yes","scenes","parts","profile","ways","log","compare"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -114,12 +117,20 @@ jobs:
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
   film:
     name: Запись обводки в симуляторе
-    if: ${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log"]'), inputs.film) }}
+    if: ${{ contains(fromJSON('["yes","scenes","parts","profile","ways","log","compare"]'), inputs.film) }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
+
+      # PTLab 3.40: машины CI разнятся в скорости вдвое-втрое и сами по себе неровны: две версии сравнимы только на одной.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: inputs.film == 'compare'
+        with:
+          ref: ${{ inputs.base }}
+          path: build/base
           persist-credentials: false
 
       - name: Xcode
@@ -148,6 +159,18 @@ jobs:
           echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
           cd Lab && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Версия для сравнения
+        if: inputs.film == 'compare'
+        run: |
+          set -euo pipefail
+          (cd build/base/Lab && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate)
+          xcodebuild -project build/base/Lab/PTLab.xcodeproj -scheme PTLab \
+            -configuration Release -destination "platform=iOS Simulator,id=${{ steps.phone.outputs.udid }}" \
+            -derivedDataPath build/BaseData \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES \
+            build > build/xcodebuild-base.log 2>&1 || { grep -E "error: " build/xcodebuild-base.log | head -20; exit 1; }
 
       - name: Компиляция
         run: |
@@ -206,7 +229,7 @@ jobs:
 
       # PTLab 3.38: чем занят главный поток на каждом шаге (Lab/Sources/LabProfile.swift); без записи экрана.
       - name: Замер главного потока
-        if: inputs.film != 'scenes' && inputs.film != 'parts'
+        if: inputs.film != 'scenes' && inputs.film != 'parts' && inputs.film != 'compare'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
@@ -220,6 +243,32 @@ jobs:
           grep -c 'PROFILE:' build/profile.log
           grep -q 'FILM: done' build/profile.log
 
+      # Первый проход не в счёт: симулятор после запуска ещё занят своим.
+      - name: Сравнение
+        if: inputs.film == 'compare'
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.phone.outputs.udid }}"
+          turn=0
+          for which in head base head head base base head; do
+            data=DerivedData; [ "$which" = base ] && data=BaseData
+            log="build/compare-$turn-$which.log"
+            xcrun simctl install "$UDID" "build/$data/Build/Products/Release-iphonesimulator/PTLab.app"
+            sleep 4
+            xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
+              -personal.appearance modern -personal.language ru -film log > "$log" 2>&1 &
+            LAUNCH=$!
+            for _ in $(seq 1 100); do
+              if grep -q 'FILM: done' "$log" || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
+              sleep 2
+            done
+            xcrun simctl terminate "$UDID" com.personaltunnelapp.lab > /dev/null 2>&1 || true
+            wait "$LAUNCH" 2>/dev/null || true
+            echo "$turn $which: $(grep -c 'PROFILE:' "$log" || true)"
+            turn=$((turn + 1))
+          done
+          [ "$(grep -l 'FILM: done' build/compare-*.log | wc -l)" -ge 5 ]
+
       - name: Выложить запись
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -230,6 +279,7 @@ jobs:
             build/film.log
             build/profile.log
             build/record.log
-            build/xcodebuild.log
+            build/compare-*.log
+            build/xcodebuild*.log
           if-no-files-found: ignore
           retention-days: 7
