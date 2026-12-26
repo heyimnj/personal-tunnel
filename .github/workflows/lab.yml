@@ -2,6 +2,9 @@ name: Lab
 
 # PTLab — весь клиент без ядра и VPN (Lab/ + исходники App/ с флагом LAB). Собирается при изменениях
 # Lab, приложения и TunnelCore — так в Lab всегда текущий клиент.
+# По имени запуска видно, что он делает: несколько замеров и записей идут одновременно.
+run-name: PTLab ${{ inputs.film || 'no' }} ${{ inputs.runner || 'macos-26' }}
+
 on:
   push:
     branches: [main, "claude/**"]
