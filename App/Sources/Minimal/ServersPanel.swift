@@ -40,10 +40,14 @@ final class ServersPanel: NSObject {
     func take() -> MinimalServersViewController {
         let panel = ready ?? MinimalServersViewController()
         ready = nil
+        out = panel
         pieces = 0
         taken = CACurrentMediaTime()
         return panel
     }
+
+    /// The one that has been taken. It comes back: no second one is made meanwhile.
+    private weak var out: MinimalServersViewController?
 
     private var taken: CFTimeInterval = 0
     /// It has just been asked for: nothing else is to be done in the same moment.
@@ -52,6 +56,7 @@ final class ServersPanel: NSObject {
     /// It has been closed.
     func put(back panel: MinimalServersViewController, again: Int = 3) {
         guard spare, ready == nil, panel.look == look else {
+            if out === panel { out = nil }
             panel.leave()
             return
         }
@@ -62,6 +67,7 @@ final class ServersPanel: NSObject {
             return
         }
         ready = panel
+        out = nil
         wake()
     }
 
@@ -140,7 +146,7 @@ final class ServersPanel: NSObject {
             return
         }
         // What the panel shows stands still as well.
-        guard home.isCalm, !App.shared.latency.progress.value.running, App.shared.refreshing.value.isEmpty else {
+        guard out == nil, home.isCalm, !App.shared.latency.progress.value.running, App.shared.refreshing.value.isEmpty else {
             tries += 1
             looking = tries < 20
             if looking { look(after: min(1.5, 0.15 * Double(tries))) }
