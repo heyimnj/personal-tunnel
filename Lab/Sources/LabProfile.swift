@@ -161,7 +161,7 @@ final class LabProfile {
         }
         var lines: [String] = []
         for (index, name) in names.enumerated() {
-            var all = 0.0, waits = 0.0, behind: [String: Double] = [:], calls: [String: Double] = [:], system: [String: Double] = [:]
+            var all = 0.0, waits = 0.0, behind: [String: Double] = [:], calls: [String: Double] = [:], system: [String: Double] = [:], ends: [String: Double] = [:]
             let longest = turns[index].max { $0.time < $1.time }
             for sample in 0 ..< room.taken.pointee where room.parts[sample] == index {
                 let time = room.times[sample] * 1000
@@ -171,6 +171,7 @@ final class LabProfile {
                 }
                 if stack.contains(where: { $0.name.contains("wait_for_synchronize") || $0.name.contains("send_message") }) { waits += time; continue }
                 all += time
+                if let end = stack.first { ends[end.own ?? end.name, default: 0] += time }
                 var seen = Set<String>(), inner = ""
                 for (step, place) in stack.enumerated() {
                     guard let own = place.own, own != "main", own != "" else { continue }
@@ -196,6 +197,7 @@ final class LabProfile {
             top("own ", behind, 26)
             top("call", calls, 16)
             top("sys ", system, 14, below: all * 0.9)
+            top("end ", ends, 14)
             guard let longest, longest.time > 0.016 else { continue }
             let stacks = (0 ..< room.taken.pointee).filter { room.turns[$0] == longest.turn }.map { sample in
                 ((0 ..< room.counts[sample]).reversed().map { step -> String in
