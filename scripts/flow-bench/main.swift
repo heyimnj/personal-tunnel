@@ -147,12 +147,21 @@ func faults(in run: Case) -> [String] {
             let gone = to - was.way.moved(from, to: now.way)
             if gone < -0.6 || gone > 3 * own + edge + 1 { fault(time, "what is soft of its \(what) goes \(points(gone))") }
         }
+        // PTLab 3.40: the marker's ends come out and go back without a jump, and the upper one is out as the front is there: the
+        // line never stands wide beside the marker's thin tip.
+        let long = AccentFlow.width + now.way.corner + AccentFlow.Train.veil, line = now.ends[now.ends.count - 1].at
+        for (what, from, to) in [("lower", was.reach.low, now.reach.low), ("upper", was.reach.high, now.reach.high)] where abs(to - from) > own + 1 {
+            if what == "lower", !was.way.whole || !now.way.whole || line <= 0 { continue }
+            fault(time, "the marker's \(what) end jumps \(points(to - from))")
+        }
+        if was.way.head, now.way.head, now.ends[0].at >= now.way.tip, now.reach.high < min(long, now.way.round - line) - 1.5 { fault(time, "the marker's upper end is out \(points(now.reach.high)) only") }
         let change = abs(painted(now) - painted(was))
         if change > 3 * own + 2 * edge + 4 { fault(time, "\(points(change)) of the accent at once") }
         if was.depth > 0, now.depth < was.depth - 0.5, now.way.lower - now.depth > 1 { fault(time, "the accent goes back up the marker") }
         let rear = now.ends[now.ends.count - 1].at
         if rear > 0, now.ends[0].at < now.way.tip, now.ends[0].at - rear < 60 { fault(time, "only \(points(now.ends[0].at - rear)) of it left") }
     }
+    if let last, last.reach.low > 0.1 || last.reach.high > 0.1 { fault(time, "the marker's ends are still out") }
     let took = (ended ?? .infinity) - run.connect
     if took < 0.8 || took > 3 { faults.append("  took \(took) s") }
     if told != 1, run.scrolled < 74 { faults.append("  the traffic bar was told \(told) times") }
