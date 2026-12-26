@@ -466,6 +466,15 @@ enum LabFilm {
                     await part("log: opens \(name)", 0.9) { list.onToggle?(id) }
                     await part("log: closes \(name)", 0.9) { list.onToggle?(id) }
                 }
+                // Another server with the VPN on: one of another subscription, of the same one, and two taps in a row.
+                await part("log: opens 500 to choose", 1.2) { list.onToggle?(huge.id) }
+                await part("log: chooses a server of 500", 2.4) { list.onSelect?(huge.id, huge.nodes[4].id) }
+                await part("log: chooses another one", 2.4) { list.onSelect?(huge.id, huge.nodes[7].id) }
+                await part("log: chooses two in a row", 2.4) {
+                    list.onSelect?(huge.id, huge.nodes[2].id)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { list.onSelect?(huge.id, huge.nodes[5].id) }
+                }
+                await part("log: closes 500 after them", 0.9) { list.onToggle?(huge.id) }
             }
             await part("log \(round): the panel closes, disconnects 0.8 s later", 2.6) {
                 home.dismiss(animated: true)
