@@ -473,7 +473,8 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// symbols for the first time, and the drop jumped. The second swipe was smooth.
     private func warmPlate() {
         plate.place(CGRect(x: rail.bounds.width - railWidth, y: 0, width: railWidth, height: contentHeight), radius: tileRadius)
-        plate.alpha = 0.012
+        // PTLab 3.39 (the owner's screenshot): 0.012 was three shades of 255, and on a dark card the symbols showed.
+        plate.alpha = 0.0025
         plate.isUserInteractionEnabled = false
         plate.layoutIfNeeded()
         // A few frames later, unless a swipe has taken the plate meanwhile.
@@ -1632,23 +1633,29 @@ final class SubscriptionHeaderView: SwipeRow {
 /// uncovered and covered again by a subscription's moving edge; the tags keep their full height
 /// (`room`) and their place meanwhile, as the servers do. The bar itself was the scroll view: each
 /// frame of an opening and a closing gave it another height, and Auto Layout squeezed every tag anew.
+///
+/// PTLab 3.39 (the owner's screenshot: a subscription opened for the first time right after the accent had run
+/// round it had its tags in one heap, without their plates): 3.38 added the buttons one at a time, and Auto Layout
+/// had seen the first of them before the rest were there. What a tag's place is now follows from the tags alone:
+/// they are measured and placed at once, whoever asks and whenever. As wide as the widest of them, as before.
 final class FilterBar: UIView {
     var onPick: ((String?) -> Void)?
-    // Never without height: Auto Layout would have no room for the tags' margins.
-    private let strip = UIScrollView(frame: CGRect(x: 0, y: 0, width: 320, height: 40))
-    private let stack = UIStackView(.horizontal, spacing: 6, alignment: .center, [])
+    private let strip = UIScrollView()
+    private var tags: [FilterTag] = []
     private var shown: (tags: [String], selected: Set<String>) = ([], [])
-    /// How many of its buttons are there: «Все», then the tags.
-    private var built = 0
-    /// They have been laid out and drawn once.
-    var isLaidOut = false
+    /// One tag's size: the widest one's.
+    private var size: CGSize = .zero
+    private static let gap: CGFloat = 6
     /// The height the tags are laid out for, however little of the bar there is to see.
     var room: CGFloat = 40 {
-        didSet { if room != oldValue { setNeedsLayout() } }
+        didSet { if room != oldValue { place() } }
     }
     var contentInset: UIEdgeInsets {
         get { strip.contentInset }
-        set { strip.contentInset = newValue }
+        set {
+            strip.contentInset = newValue
+            strip.contentOffset.x = -newValue.left
+        }
     }
 
     override init(frame: CGRect) {
@@ -1657,17 +1664,8 @@ final class FilterBar: UIView {
         strip.showsHorizontalScrollIndicator = false
         strip.alwaysBounceHorizontal = true
         strip.contentInsetAdjustmentBehavior = .never
-        strip.contentInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
         addSubview(strip)
-        strip.addSubview(stack)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: strip.contentLayoutGuide.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: strip.contentLayoutGuide.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: strip.contentLayoutGuide.topAnchor, constant: 4),
-            stack.bottomAnchor.constraint(equalTo: strip.contentLayoutGuide.bottomAnchor, constant: -4),
-            stack.heightAnchor.constraint(equalTo: strip.frameLayoutGuide.heightAnchor, constant: -8),
-        ])
+        contentInset = UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
     }
 
     @available(*, unavailable)
@@ -1675,46 +1673,101 @@ final class FilterBar: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        place()
+    }
+
+    func shows(tags: [String], selected: Set<String>) -> Bool { tags == shown.tags && selected == shown.selected }
+
+    func show(tags names: [String], selected: Set<String>) {
+        guard !shows(tags: names, selected: selected) else { return }
+        let new = names != shown.tags || tags.isEmpty
+        shown = (names, selected)
+        if new {
+            let titles = [L("Все")] + names
+            while tags.count > titles.count { tags.removeLast().removeFromSuperview() }
+            while tags.count < titles.count {
+                let tag = FilterTag()
+                tag.addTarget(self, action: #selector(picked(_:)), for: .touchUpInside)
+                strip.addSubview(tag)
+                tags.append(tag)
+            }
+            let font = Theme.font(14, .semibold)
+            for (tag, title) in zip(tags, titles) { tag.show(title, font) }
+            size = CGSize(width: (tags.map(\.width).max() ?? 0) + 24, height: FilterTag.pixel(font.lineHeight) + 12)
+            place()
+            strip.contentOffset.x = -strip.contentInset.left
+        }
+        for (index, tag) in tags.enumerated() { tag.isOn = index == 0 ? selected.isEmpty : selected.contains(names[index - 1]) }
+    }
+
+    /// Everything of it is where it belongs, however much of the bar there is.
+    private func place() {
         let whole = CGRect(x: 0, y: 0, width: bounds.width, height: max(room, bounds.height))
         if strip.frame != whole { strip.frame = whole }
+        let y = FilterTag.pixel((whole.height - size.height) / 2)
+        for (index, tag) in tags.enumerated() {
+            let frame = CGRect(origin: CGPoint(x: CGFloat(index) * (size.width + Self.gap), y: y), size: size)
+            if tag.frame != frame { tag.frame = frame }
+        }
+        let content = CGSize(width: max(0, CGFloat(tags.count) * (size.width + Self.gap) - Self.gap), height: whole.height)
+        if strip.contentSize != content { strip.contentSize = content }
     }
 
-    func show(tags: [String], selected: Set<String>) { while build(tags: tags, selected: selected) {} }
+    @objc private func picked(_ tag: FilterTag) {
+        guard let index = tags.firstIndex(where: { $0 === tag }) else { return }
+        onPick?(index == 0 ? nil : shown.tags[index - 1])
+    }
+}
 
-    /// One more button of what is to be shown; false: all of them are there. (PTLab 3.38, the owner's log: all at
-    /// once took two frames.)
-    func build(tags: [String], selected: Set<String>) -> Bool {
-        if tags != shown.tags || selected != shown.selected {
-            shown = (tags, selected)
-            built = 0
-            isLaidOut = false
-            stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        }
-        guard !tags.isEmpty, built <= tags.count else { return false }
-        let tag = built == 0 ? nil : tags[built - 1]
-        stack.addArrangedSubview(chip(tag ?? L("Все"), on: tag.map(selected.contains) ?? selected.isEmpty) { [weak self] in self?.onPick?(tag) })
-        built += 1
-        return true
+/// One tag of the filters: its name on a capsule, in the accent when it is chosen.
+private final class FilterTag: UIControl {
+    private let name = UILabel()
+    /// The name's own width.
+    private(set) var width: CGFloat = 0
+
+    var isOn = false {
+        didSet { if isOn != oldValue { colour() } }
     }
 
-    private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> UIView {
-        let button = UIButton(type: .system)
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = title
-        configuration.cornerStyle = .capsule
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-        configuration.baseBackgroundColor = on ? Theme.accent : UIColor.label.withAlphaComponent(0.06)
-        configuration.baseForegroundColor = on ? Theme.onAccent : .label
-        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var attributes = attributes
-            attributes.font = Theme.font(14, .semibold)
-            return attributes
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        name.textAlignment = .center
+        addSubview(name)
+        isAccessibilityElement = true
+        colour()
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    static func pixel(_ value: CGFloat) -> CGFloat { (value * UIScreen.main.scale).rounded() / UIScreen.main.scale }
+
+    func show(_ title: String, _ font: UIFont) {
+        name.font = font
+        name.text = title
+        accessibilityLabel = title
+        width = ceil((title as NSString).size(withAttributes: [.font: font]).width * UIScreen.main.scale) / UIScreen.main.scale
+    }
+
+    private func colour() {
+        backgroundColor = isOn ? Theme.accent : UIColor.label.withAlphaComponent(0.06)
+        name.textColor = isOn ? Theme.onAccent : .label
+        accessibilityTraits = isOn ? [.button, .selected] : .button
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        name.frame = bounds
+        layer.cornerRadius = bounds.height / 2
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            guard isHighlighted != oldValue else { return }
+            UIView.animate(withDuration: isHighlighted ? 0.08 : 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.alpha = self.isHighlighted ? 0.6 : 1
+            }
         }
-        button.configuration = configuration
-        button.addAction(UIAction { _ in
-            action()
-        }, for: .touchUpInside)
-        return button
     }
 }
 
@@ -3745,15 +3798,12 @@ final class ServerListView: UIScrollView {
         // sized as the layout sizes it.
         for section in sections where !section.standalone && !isOpen(section.id) {
             guard let surface = surfaces[section.id] else { continue }
-            if !section.tags.isEmpty {
-                if surface.filters.build(tags: section.tags, selected: section.selected) { return .work }
-                if !surface.filters.isLaidOut {
-                    surface.filters.isLaidOut = true
-                    surface.filters.frame.size = CGSize(width: width, height: 0)
-                    surface.filters.layoutIfNeeded()
-                    draw(surface.filters)
-                    return .work
-                }
+            if !section.tags.isEmpty, !surface.filters.shows(tags: section.tags, selected: section.selected) {
+                surface.filters.show(tags: section.tags, selected: section.selected)
+                surface.filters.frame.size = CGSize(width: width, height: 0)
+                surface.filters.layoutIfNeeded()
+                draw(surface.filters)
+                return .work
             }
             if section.hasNote, surface.note.text != section.note {
                 surface.note.text = section.note

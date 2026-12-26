@@ -35,12 +35,15 @@ import UIKit
 /// frames the picture has a single row, drawn for each. Once the card stands, the rest of
 /// the run is drawn ahead again.
 ///
-/// PTLab 3.38 (the owner: one sees where the line meets the marker, they are not of one width; and neither the line's
-/// end nor all of it is to be thinner for that). The marker is as wide as the line only along its side and thins out
-/// to nothing round the corners, so it is the marker's end that comes to the line: it swells to
-/// the line's width before the line leaves it or comes in, and thins out again once all of that has
-/// passed (`Train.swell`). And it goes round the card's corners as something with a weight does (the owner: wooden, at the
+/// PTLab 3.38: it goes round the card's corners as something with a weight does (the owner: wooden, at the
 /// corners most of all): slower, closer together, and is off again behind them (`Bends`).
+///
+/// PTLab 3.39 (the owner: one sees where the line meets the marker, they are not of one width; neither the line's
+/// end nor all of it is to be thinner for that; and 3.38's marker, whose ends swelled for the line, was as plain to see).
+/// The marker is as wide as the line only along its side and thins out to nothing round the corners. It stays
+/// as it is, and the line slides out of its side and back into it, along those corners, as wide there
+/// as everywhere. Both its ends come past them as a long gradient, no shorter than the marker takes to thin
+/// out (`Train.veils`): as the one goes, the other comes, and there is no place at which one meets the other.
 final class AccentFlow: NSObject {
     /// Over the card, of its shape by itself. The card's marker is to be hidden meanwhile: it
     /// is drawn here.
@@ -52,7 +55,7 @@ final class AccentFlow: NSObject {
     private let seen: () -> ClosedRange<CGFloat>
     /// The marker as it was, for the accent to come into; the rest of the rim.
     private let ground = CALayer(), rim = CALayer()
-    /// The shape of the rim. Of the marker: its side, and its upper and its lower end.
+    /// The shape of the rim. Of the marker: its side, and its upper and its lower end, as `SurfaceView.edgePath` has them.
     private let frame = CALayer(), side = CALayer(), tips = [CAShapeLayer(), CAShapeLayer()]
     /// The corners of both and what lies between them: at the card's upper end, at its lower one.
     private let highs = [CALayer(), CALayer()], lows = [CALayer(), CALayer()]
@@ -84,6 +87,7 @@ final class AccentFlow: NSObject {
         side.backgroundColor = accent
         marker.addSublayer(side)
         for tip in tips {
+            tip.path = Self.tip(radius)
             tip.fillColor = accent
             tip.bounds = CGRect(x: 0, y: 0, width: radius + Self.width, height: radius + Self.joint)
             tip.anchorPoint = .zero
@@ -131,19 +135,15 @@ final class AccentFlow: NSObject {
     /// So much of its side belongs to an end of the marker too: no seam is to be seen between them.
     private static let joint: CGFloat = 4
 
-    /// The marker's upper end (turned over, its lower one). `swell` 0: as `SurfaceView.edgePath` has it, the card's
-    /// corner and the same 4 pt further in, thinning out to nothing; 1: as wide as its side to the very end, and that is
-    /// round. Of the same parts for each, so that Core Animation can go from one to another.
-    private static func tip(_ radius: CGFloat, swell: CGFloat) -> CGPath {
-        let path = CGMutablePath(), arc: CGFloat = 0.5522847, end = radius + width, wide = width * swell, half = wide / 2, inner = radius - wide
+    /// The marker's upper end (turned over, its lower one): the card's corner and the same 4 pt further in, thinning out
+    /// to nothing.
+    private static func tip(_ radius: CGFloat) -> CGPath {
+        let path = CGMutablePath(), arc = radius * (1 - 0.5522847)
         path.move(to: CGPoint(x: 0, y: radius + joint))
         path.addLine(to: CGPoint(x: 0, y: radius))
-        path.addCurve(to: CGPoint(x: radius, y: 0), control1: CGPoint(x: 0, y: radius * (1 - arc)), control2: CGPoint(x: radius * (1 - arc), y: 0))
-        path.addLine(to: CGPoint(x: end - half, y: 0))
-        path.addCurve(to: CGPoint(x: end, y: half), control1: CGPoint(x: end - half * (1 - arc), y: 0), control2: CGPoint(x: end, y: half * (1 - arc)))
-        path.addCurve(to: CGPoint(x: end - half, y: wide), control1: CGPoint(x: end, y: half * (1 + arc)), control2: CGPoint(x: end - half * (1 - arc), y: wide))
-        path.addLine(to: CGPoint(x: end - wide, y: wide))
-        path.addCurve(to: CGPoint(x: width, y: radius), control1: CGPoint(x: end - wide - inner * arc, y: wide), control2: CGPoint(x: width, y: radius - inner * arc))
+        path.addCurve(to: CGPoint(x: radius, y: 0), control1: CGPoint(x: 0, y: arc), control2: CGPoint(x: arc, y: 0))
+        path.addLine(to: CGPoint(x: radius + width, y: 0))
+        path.addCurve(to: CGPoint(x: width, y: radius), control1: CGPoint(x: width + arc, y: 0), control2: CGPoint(x: width, y: arc))
         path.addLine(to: CGPoint(x: width, y: radius + joint))
         path.closeSubpath()
         return path
@@ -281,13 +281,13 @@ final class AccentFlow: NSObject {
         /// `all`, `tip`: as the train counts the way, from its start.
         init(_ way: Way, all: CGFloat, tip: CGFloat, screen: CGFloat) {
             // A closed card's 875 pt; a longer way takes longer, though not in proportion.
-            let time = min(1.95, max(1.1, 1.35 * ((way.all - way.corner) / 875).squareRoot())), run = 0.9 * time
+            let time = min(2, max(1.15, 1.4 * ((way.all - way.corner) / 875).squareRoot())), run = 0.9 * time
             speed = all / run / 0.78
             self.start = 0.16 * run
             stop = 0.14 * run * speed
             // On a screen that shows every other moment of it only, larger.
             size = speed / 750 * (screen < 100 ? 1.35 : 1)
-            opening = min(240 * size, tip * 0.35)
+            opening = min(150 * size, tip * 0.22)
             closing = min(340 * size, tip * 0.45)
             wait = 0.3 * all
             ramp = 0.216 * time
@@ -308,8 +308,8 @@ final class AccentFlow: NSObject {
         }
     }
 
-    /// Short bits in front, longer and longer ones behind them and a line last. The gaps open as it leaves the
-    /// marker, the shortest bits a little ahead of the rest, and close before it comes to the marker again:
+    /// Short bits in front, longer and longer ones behind them and a line last. Out of the marker comes one line, and
+    /// a gap opens in it here and there as it gets away, in front first; they close before it comes to the marker again:
     /// the long ones catch up, and one line goes in. The end of the line leaves the marker later and
     /// follows all the way.
     ///
@@ -318,8 +318,9 @@ final class AccentFlow: NSObject {
     private struct Train {
         /// Where an end is, and over what width it is spread.
         typealias End = (at: CGFloat, width: CGFloat)
-        /// How far the marker's lower and its upper end are from their own width to the line's, 0 … 1.
-        typealias Swell = (low: CGFloat, high: CGFloat)
+        /// Over how much of the way the front comes up to its full strength behind its edge, and the line's end before its own.
+        typealias Veils = (front: CGFloat, rear: CGFloat)
+        typealias Look = (ends: [End], veils: Veils)
 
         /// From the front: a bit, and the gap behind it at its widest.
         private static let bits: [(long: CGFloat, gap: CGFloat)] = [(8, 17), (13, 16), (21, 14), (34, 12), (55, 9)]
@@ -328,9 +329,8 @@ final class AccentFlow: NSObject {
         /// No end is sharper than this.
         private static let softest: CGFloat = 3
 
-        /// Before the line sets off, for so long, the marker's end swells; so long it takes to come to its width, and to
-        /// be thin again.
-        private static let gather: CGFloat = 0.1, swelling: CGFloat = 0.17, thinning: CGFloat = 0.28
+        /// The longest of `Veils`, at the marker's ends; and how far from them it is gone.
+        private static let veil: CGFloat = 40, clear: CGFloat = 90
 
         private(set) var way: Way
         private var bends: Bends, pace: Pace
@@ -345,25 +345,22 @@ final class AccentFlow: NSObject {
         private var evens: [CGFloat] = []
         /// The bits' from the first one's front on, the line's front, the line's end.
         private(set) var ends: [End] = []
-        private(set) var swell: Swell = (0, 0)
-        /// Since when the line is out of the marker's lower end, and in at its upper one.
-        private var past: (low: CGFloat, high: CGFloat) = (0, 0)
-        /// It comes out of the marker's end, not from under the screen's.
-        private let leaves: Bool
+        private(set) var veils: Veils = (0, 0)
+        /// All that is to be seen of it.
+        var look: Look { (ends, veils) }
 
         init(_ way: Way) {
             self.way = way
-            leaves = way.whole
             bends = Bends(way)
-            // Along the marker's corner nothing of it is to be seen yet, nor along a bottom that is out of sight.
-            start = way.whole ? way.corner - Self.softest : way.bottom
+            // Where the marker is as wide as it is itself; or from under the screen's end.
+            start = way.whole ? 0 : way.bottom
             screen = ProcessInfo.processInfo.isLowPowerModeEnabled ? 60 : CGFloat(min(120, max(60, UIScreen.main.maximumFramesPerSecond)))
             pace = Pace(way, all: 1, tip: 1, screen: screen)
             front = start
-            if leaves { age = -Self.gather }
             count()
             evens = places() + [rear]
             ends = evens.map { (bends.place($0), Self.softest) }
+            veil(gone: (.infinity, .infinity))
         }
 
         /// All that is worked out from the way.
@@ -373,11 +370,12 @@ final class AccentFlow: NSObject {
             pace = Pace(way, all: all - start, tip: tip - start, screen: screen)
         }
 
-        /// All of it is in the marker; and that is as it is to stay.
-        var isRound: Bool { front >= all && rear >= into }
-        var isIn: Bool { isRound && past.high >= Self.thinning && (past.low >= Self.thinning || !leaves) }
-        /// The accent's front on the card on its way down the marker, and its speed.
-        var depth: CGFloat { ends[0].at < way.tip ? -.infinity : way.depth(ends[0].at) }
+        /// From where on it is out of the marker, or in sight.
+        private var out: CGFloat { way.whole ? way.corner + AccentFlow.width : way.bottom }
+        /// All of it is in the marker.
+        var isIn: Bool { front >= all && rear >= into }
+        /// The middle of the accent's front on the card on its way down the marker, and its speed.
+        var depth: CGFloat { ends[0].at < way.tip ? -.infinity : way.depth(ends[0].at - veils.front / 2) }
         var speed: CGFloat { ends[0].width * screen }
 
         mutating func run(for time: CFTimeInterval) {
@@ -390,7 +388,7 @@ final class AccentFlow: NSObject {
 
         mutating func step(_ time: CGFloat) {
             age += time
-            let left = all - front
+            let was = ends, left = all - front
             if left > 0.2 {
                 front = min(all, front + pace.speed * AccentFlow.ease(age / pace.start) * Pace.brake(left / pace.stop) * time)
             } else {
@@ -410,7 +408,7 @@ final class AccentFlow: NSObject {
                 ahead = even
             }
             put(places.count, rear, time)
-            tend(time)
+            veil(gone: (ends[0].at - was[0].at, ends[places.count].at - was[places.count].at))
         }
 
         private mutating func put(_ index: Int, _ even: CGFloat, _ time: CGFloat) {
@@ -423,9 +421,8 @@ final class AccentFlow: NSObject {
         private mutating func follow(_ time: CGFloat) {
             if since == 0 {
                 // Not before all in front of it has come out, and from where that can be seen.
-                let origin = way.whole ? 0 : way.bottom
-                guard front - start >= pace.wait, evens[evens.count - 2] >= origin + 10 else { return }
-                if !way.whole { rear = max(rear, origin) }
+                guard front - start >= pace.wait, evens[evens.count - 2] >= out + 10 else { return }
+                if !way.whole { rear = max(rear, way.bottom) }
             }
             since += time
             let left = into - rear
@@ -438,27 +435,27 @@ final class AccentFlow: NSObject {
             rear = min(into, rear + AccentFlow.ease(begun) * max(atMost(0.6 * pace.speed), min(wanted, atMost(1.6 * pace.speed))) * time)
         }
 
-        /// The marker's ends: they are as wide as the line by the time it leaves the one and comes to the other, and
-        /// until all of it has passed.
-        private mutating func tend(_ time: CGFloat) {
-            let rear = ends[ends.count - 1], last = rear.at - rear.width / 2 - AccentFlow.width
-            if last >= way.corner { past.low += time }
-            if last >= way.tip { past.high += time }
-            func thins(_ since: CGFloat) -> CGFloat { 1 - AccentFlow.ease(since / Self.thinning) }
-            if leaves { swell.low = AccentFlow.ease((age + Self.gather) / Self.swelling) * thins(past.low) }
-            let ahead = Self.swelling * pace.speed
-            swell.high = AccentFlow.ease((front - tip + 8 + ahead) / ahead) * thins(past.high)
+        /// Long along the marker's corners, none on the rest of the way round. Each of the two has gone so far: neither end of
+        /// what is soft ever goes back, whatever the card does.
+        private mutating func veil(gone: Veils) {
+            func long(_ at: CGFloat) -> CGFloat {
+                Self.veil * max(way.whole ? 1 - AccentFlow.ease((at - way.corner) / Self.clear) : 0, AccentFlow.ease((at - way.tip + Self.clear) / Self.clear))
+            }
+            let front = ends[0].at, rear = ends[ends.count - 1].at
+            // All of the marker is in the accent at the end; and the end of the line has not begun to go at the start.
+            veils = (min(veils.front + gone.front, long(front) * AccentFlow.ease((way.all - front) / Self.clear)),
+                     max(veils.rear - gone.rear, long(rear) * AccentFlow.ease((rear + Way.past) / way.corner)))
         }
 
         /// Where the ends belong behind the front.
         private func places() -> [CGFloat] {
-            let open = AccentFlow.ease((front - start - 20) / pace.opening) * (1 - AccentFlow.ease((front - tip + pace.closing) / pace.closing))
+            let shut = AccentFlow.ease((front - tip + pace.closing) / pace.closing)
             var places: [CGFloat] = [], place = front
             for bit in Self.bits {
                 places.append(place)
                 place -= bit.long * pace.size
                 places.append(place)
-                place -= bit.gap * pace.size * open
+                place -= bit.gap * pace.size * AccentFlow.ease((place - out) / pace.opening) * (1 - shut)
             }
             places.append(place)
             return places
@@ -478,6 +475,7 @@ final class AccentFlow: NSObject {
             front = evens[0]
             rear = evens[evens.count - 1]
             for (index, place) in places().enumerated() { slips[index] = evens[index] - place }
+            veil(gone: (0, 0))
         }
     }
 
@@ -522,7 +520,7 @@ final class AccentFlow: NSObject {
         /// Some of the way past its ends, for what is between two columns there.
         static let margin = 2
 
-        init(_ moments: [[Train.End]], _ way: Way, _ paint: Paint) {
+        init(_ moments: [Train.Look], _ way: Way, _ paint: Paint) {
             // The bottom is not in it while it is out of sight.
             let first = (way.whole ? 0 : Int(way.bottom)) - Self.margin, turning = way.whole ? paint.turning.count : 0
             let along = Int(way.round.rounded(.up)) + Self.margin - first, down = Int(way.marker.rounded(.up)) + 2 * Self.margin
@@ -539,10 +537,17 @@ final class AccentFlow: NSObject {
                 func before(_ end: Train.End, _ place: Float) -> Float {
                     max(0, min(1, (Float(end.at) - place) / Float(end.width) + 0.5))
                 }
+                /// The same end so much longer, behind it (`side` −1) or in front of it: it comes and goes softly.
+                func veiled(_ end: Train.End, _ veil: CGFloat, _ side: CGFloat) -> Train.End { (end.at + side * veil / 2, end.width + veil) }
+                func soft(_ end: Train.End, _ place: Float) -> Float {
+                    let share = before(end, place)
+                    return share * share * (3 - 2 * share)
+                }
                 func place(_ column: Int) -> Float { Float(column + first) + 0.5 }
                 func column(_ at: CGFloat) -> Int { Int(max(-1, min(CGFloat(along), at - CGFloat(first)))) }
-                for (row, ends) in moments.enumerated() {
+                for (row, (ends, veils)) in moments.enumerated() {
                     let base = row * columns, rear = ends[ends.count - 1]
+                    let front = veiled(ends[0], veils.front, -1), last = veiled(rear, veils.rear, 1)
                     var low = along, high = 0
                     for bit in stride(from: 0, to: ends.count - 1, by: 2) {
                         // The line has no end of its own but the rear one, and that is every bit's.
@@ -556,16 +561,16 @@ final class AccentFlow: NSObject {
                     }
                     if low < high {
                         for column in low ..< high {
-                            let strength = min(1, cover[column]) * (1 - before(rear, place(column)))
+                            let strength = min(1, cover[column], soft(front, place(column))) * (1 - soft(last, place(column)))
                             cover[column] = 0
                             guard strength > 0 else { continue }
                             pixels[base + column] = column < turning ? Paint.pixel(paint.turning[column], strength) : paint.shades[Int(strength * 255 + 0.5)]
                         }
                     }
-                    let filled: Train.End = (ends[0].at - way.tip, ends[0].width), full = filled.at + filled.width / 2
+                    let filled: Train.End = (front.at - way.tip, front.width), full = filled.at + filled.width / 2
                     guard full > -CGFloat(Self.margin) else { continue }
                     for column in 0 ..< min(down, Int(full) + Self.margin + 2) {
-                        pixels[base + along + column] = paint.shades[Int(before(filled, Float(column - Self.margin) + 0.5) * 255 + 0.5)]
+                        pixels[base + along + column] = paint.shades[Int(soft(filled, Float(column - Self.margin) + 0.5) * 255 + 0.5)]
                     }
                 }
             }
@@ -620,12 +625,14 @@ final class AccentFlow: NSObject {
                 add(part, from + CGFloat(slice) * long, long, CGPoint(x: centre, y: 0), CATransform3DConcat(Self.wedge(long, r, turn), CATransform3DMakeRotation(at, 0, 0, 1)), in: holder)
             }
         }
-        // The marker's own corners are not among them: it is as wide there as they are while they pass.
+        // The marker's own corners are among them, under it: it is as wide as they are only along its side.
+        turn(.bottom, 0, left, .pi, in: lows[0])
         line(.bottom, corner, left, right, r, in: lows[0])
         turn(.bottom, corner + right - left, right, .pi / 2, in: lows[0])
         add(.side, 0, nil, CGPoint(x: right + r, y: 0), CATransform3DMakeRotation(-.pi / 2, 0, 0, 1), in: rim)
         turn(.top, 0, right, 0, in: highs[0])
         line(.top, corner, right, left, -r, in: highs[0])
+        turn(.top, corner + right - left, left, -.pi / 2, in: highs[0])
         line(.tip, 0, tip, left, -r, in: highs[1])
         turn(.tip, Self.width, left, -.pi / 2, in: highs[1])
         add(.left, 0, nil, CGPoint(x: left - r, y: 0), CATransform3DMakeRotation(.pi / 2, 0, 0, 1), in: ground)
@@ -759,7 +766,7 @@ final class AccentFlow: NSObject {
         CATransaction.setDisableActions(true)
         if plays {
             plays = false
-            for layer in pieces.map(\.layer) + tips { layer.removeAnimation(forKey: "run") }
+            for piece in pieces { piece.layer.removeAnimation(forKey: "run") }
         }
         place()
         CATransaction.commit()
@@ -768,66 +775,40 @@ final class AccentFlow: NSObject {
 
     /// Where everything is at this moment, for this frame alone.
     private func draw() {
-        let picture = Picture([train.ends], train.way, paint)
+        let picture = Picture([train.look], train.way, paint)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (piece, slit) in slits(picture, at: 0) {
             piece.contents = picture.image
             piece.contentsRect = slit
         }
-        show(train.swell)
         CATransaction.commit()
     }
 
-    /// The marker's ends.
-    private func show(_ swell: Train.Swell) {
-        let radius = train.way.radius
-        if swell.high != swollen?.high { tips[0].path = Self.tip(radius, swell: swell.high) }
-        if swell.low != swollen?.low { tips[1].path = Self.tip(radius, swell: swell.low) }
-        swollen = swell
-    }
-
-    private var swollen: Train.Swell?
-
     /// The rest of the run, drawn ahead: Core Animation plays it from here on.
     private func play() {
-        var ahead = train, moments = [ahead.ends], swells = [ahead.swell]
-        while !ahead.isIn, swells.count < 1200 {
-            // The marker's end is still to thin out once all of the line is in.
-            let runs = !ahead.isRound
+        var ahead = train, moments = [ahead.look]
+        while !ahead.isIn, moments.count < 1200 {
             ahead.step(1 / Train.rate)
-            if runs { moments.append(ahead.ends) }
-            swells.append(ahead.swell)
+            moments.append(ahead.look)
         }
-        let picture = Picture(moments, train.way, paint), radius = train.way.radius
         plays = true
+        guard moments.count > 1 else { return draw() }
+        let picture = Picture(moments, train.way, paint)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        func add(_ run: CAPropertyAnimation, _ moments: Int, to layer: CALayer) {
-            guard moments > 1 else { return }
-            run.duration = Double(moments - 1) / Double(Train.rate)
-            run.beginTime = clock
-            run.fillMode = .backwards
-            run.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-            layer.add(run, forKey: "run")
-        }
         for ((piece, first), (_, last)) in zip(slits(picture, at: 0), slits(picture, at: moments.count - 1)) {
             piece.contents = picture.image
             piece.contentsRect = last
             let run = CABasicAnimation(keyPath: "contentsRect")
             run.fromValue = NSValue(cgRect: first)
             run.toValue = NSValue(cgRect: last)
-            add(run, moments.count, to: piece)
+            run.duration = Double(moments.count - 1) / Double(Train.rate)
+            run.beginTime = clock
+            run.fillMode = .backwards
+            run.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            piece.add(run, forKey: "run")
         }
-        for (tip, course) in [(tips[0], swells.map(\.high)), (tips[1], swells.map(\.low))] where !tip.isHidden && course.contains(where: { $0 != course[0] }) {
-            // Every fourth moment: the shapes between two of them are what they would be then.
-            let steps = Array(stride(from: 0, to: course.count - 1, by: 4)) + [course.count - 1]
-            let run = CAKeyframeAnimation(keyPath: "path")
-            run.values = steps.map { Self.tip(radius, swell: course[$0]) }
-            run.keyTimes = steps.map { NSNumber(value: Double($0) / Double(course.count - 1)) }
-            add(run, course.count, to: tip)
-        }
-        show(ahead.swell)
         CATransaction.commit()
     }
 

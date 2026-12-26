@@ -90,6 +90,9 @@ func spot(_ at: CGFloat, _ way: AccentFlow.Way) -> CGPoint {
     return CGPoint(x: left - r, y: way.upper + over - way.bottom)
 }
 
+/// Where its front has come up to its full strength, and where its end begins to fade.
+func soft(_ train: AccentFlow.Train) -> [CGFloat] { [train.ends[0].at - train.veils.front, train.ends[train.ends.count - 1].at + train.veils.rear] }
+
 /// How much of the way round is in the accent.
 func painted(_ train: AccentFlow.Train) -> CGFloat {
     let ends = train.ends, way = train.way, from = max(way.whole ? 0 : way.bottom, ends[ends.count - 1].at)
@@ -138,6 +141,11 @@ func faults(in run: Case) -> [String] {
             let (a, b) = (spot(from, was.way), spot(to, now.way)), far = hypot(a.x - b.x, a.y - b.y)
             if from > 0, to < now.way.round, far > max(own, 8) + edge + 1 { fault(time, "end \(index) jumps \(points(far)), the card's end moves \(points(edge))") }
             if index > 0, index < now.ends.count - 1, to > now.ends[index - 1].at + 0.01 { fault(time, "end \(index) is past the one in front") }
+        }
+        // Nor does what is soft of its front and of its end, long at the marker's corners, come or go at once.
+        for (what, from, to) in zip(["front", "end"], zip(soft(was), soft(now))).map({ ($0, $1.0, $1.1) }) where from > 0 && to < now.way.round {
+            let gone = to - was.way.moved(from, to: now.way)
+            if gone < -0.6 || gone > 3 * own + edge + 1 { fault(time, "what is soft of its \(what) goes \(points(gone))") }
         }
         let change = abs(painted(now) - painted(was))
         if change > 3 * own + 2 * edge + 4 { fault(time, "\(points(change)) of the accent at once") }
