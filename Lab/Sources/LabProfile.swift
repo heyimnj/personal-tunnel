@@ -33,7 +33,9 @@ final class LabProfile {
     }
 
     private let room = Room()
-    private var names: [String] = [], seconds: [Double] = [], turns: [[(turn: Int, time: Double)]] = []
+    private var names: [String] = [], seconds: [Double] = [], turns: [[(turn: Int, at: Double, time: Double)]] = []
+    /// Of these parts every go longer than this is said, one by one.
+    private var listed: [Int: Double] = [:]
     private var began: CFTimeInterval?, partBegan: CFTimeInterval = 0
     private var observer: CFRunLoopObserver?
 
@@ -47,7 +49,7 @@ final class LabProfile {
                 self.began = now
                 self.room.turn.pointee += 1
             } else if let began = self.began, !self.turns.isEmpty {
-                self.turns[self.turns.count - 1].append((self.room.turn.pointee, now - began))
+                self.turns[self.turns.count - 1].append((self.room.turn.pointee, began - self.partBegan, now - began))
                 self.began = nil
             }
             self.room.busy.pointee = moment == .afterWaiting
@@ -75,14 +77,15 @@ final class LabProfile {
         thread.start()
     }
 
-    /// What follows is counted under this name.
-    func part(_ name: String) {
+    /// What follows is counted under this name. `listing`: every go of it that is longer (s) is said by itself.
+    func part(_ name: String, listing: Double? = nil) {
         let now = CACurrentMediaTime()
         if !names.isEmpty { seconds.append(now - partBegan) }
         partBegan = now
         names.append(name)
         turns.append([])
         room.part.pointee = names.count - 1
+        listed[names.count - 1] = listing
     }
 
     /// The longest go of each part of this name, and all of its goes together, in milliseconds.
@@ -147,7 +150,7 @@ final class LabProfile {
         if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
         usleep(5000)
         struct Place { var own: String?, name: String }
-        var known: [UInt: Place] = [:]
+        var known: [UInt: Place] = [:], ownNames = Set<String>()
         func place(_ address: UInt) -> Place {
             if let place = known[address] { return place }
             var info = Dl_info(), place = Place(own: nil, name: "?")
@@ -157,6 +160,7 @@ final class LabProfile {
                 place = image.hasPrefix("PTLab") ? Place(own: LabStackSampler.short(symbol), name: symbol) : Place(own: nil, name: String(symbol.prefix(80)))
             }
             known[address] = place
+            if let own = place.own, own != "main", own != "" { ownNames.insert(own) }
             return place
         }
         var lines: [String] = []
@@ -198,13 +202,26 @@ final class LabProfile {
             top("call", calls, 16)
             top("sys ", system, 14, below: all * 0.9)
             top("end ", ends, 14)
-            guard let longest, longest.time > 0.016 else { continue }
-            let stacks = (0 ..< room.taken.pointee).filter { room.turns[$0] == longest.turn }.map { sample in
-                ((0 ..< room.counts[sample]).reversed().map { step -> String in
-                    let address = room.places[sample * Self.depth + step], here = place(step == 0 ? address : address - 1)
-                    return here.own ?? here.name
-                }, room.times[sample])
+            /// All that was seen of one go, from the run loop inwards.
+            func seen(_ turn: Int) -> [(names: [String], time: Double)] {
+                (0 ..< room.taken.pointee).filter { room.turns[$0] == turn }.map { sample in
+                    ((0 ..< room.counts[sample]).reversed().map { step -> String in
+                        let address = room.places[sample * Self.depth + step], here = place(step == 0 ? address : address - 1)
+                        return here.own ?? here.name
+                    }, room.times[sample])
+                }
             }
+            if let least = listed[index] {
+                for turn in turns[index] where turn.time >= least {
+                    let stacks = seen(turn.turn)
+                    var own: [String: Double] = [:]
+                    for stack in stacks { for name in Set(stack.names) where ownNames.contains(name) { own[name, default: 0] += stack.time } }
+                    let said = own.sorted { $0.value > $1.value }.prefix(7).map { String(format: "%@ %.0f", $0.key, $0.value * 1000) }
+                    lines.append(String(format: "   at %.2f s: %.1f ms; ", turn.at, turn.time * 1000) + said.joined(separator: ", ") + " | " + Self.way(stacks).suffix(7).joined(separator: " > "))
+                }
+            }
+            guard let longest, longest.time > 0.016 else { continue }
+            let stacks = seen(longest.turn)
             lines.append("   the longest: " + Self.way(stacks).suffix(22).joined(separator: " > "))
             if longest.time > 0.04 { lines += Self.tree(stacks).map { "      | " + $0 } }
         }

@@ -57,6 +57,7 @@ enum LabFilm {
             switch wanted {
             case "profile": await measure(window)
             case "ways": await ways(window)
+            case "log": await log(window)
             default: await run(window)
             }
         }
@@ -346,6 +347,53 @@ enum LabFilm {
         ServersPanel.shared.labDrop()
         await pause(6)
         print("PROFILE: with none:", memory())
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// PTLab 3.40: what the owner does for a log: the button, the panel at once, the outline, the panel closed, the button;
+    /// and then subscriptions, opened and closed. Every go of the main thread that would cost a phone a frame is said, with
+    /// its moment.
+    @MainActor
+    private static func log(_ window: UIWindow) async {
+        await pause(3)
+        guard let home = window.rootViewController, let small = subscription(4), let big = subscription(100), let huge = subscription(500) else { exit(1) }
+        let app = App.shared, least = 0.012
+        TunnelController.connectTime = 1.6
+        TunnelController.stopTime = 0.8
+        if app.tunnel.state.value != .disconnected {
+            app.tunnel.stop()
+            await pause(1.5)
+        }
+        app.select(node: small.nodes[1].id, in: small.id)
+        Prefs.expandedSubscriptions = []
+        ServersPanel.shared.labSleep()
+        await pause(1)
+        await ready()
+        let profile = LabProfile()
+        @MainActor func part(_ name: String, _ time: Double, _ act: () -> Void) async {
+            profile.part(name, listing: least)
+            act()
+            await pause(time)
+        }
+        for round in 1 ... 4 {
+            await part("log \(round): connects, the panel opens 0.4 s later", 4.4) {
+                app.toggleConnection()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { home.present(MinimalServersViewController.wrapped(), animated: true) }
+            }
+            if round == 4, let list = (home.presentedViewController as? MinimalServersViewController)?.labList {
+                for (name, id) in [("4", small.id), ("100", big.id), ("500", huge.id), ("4", small.id), ("100", big.id)] {
+                    await part("log: opens \(name)", 0.9) { list.onToggle?(id) }
+                    await part("log: closes \(name)", 0.9) { list.onToggle?(id) }
+                }
+            }
+            await part("log \(round): the panel closes, disconnects 0.8 s later", 2.6) {
+                home.dismiss(animated: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { app.toggleConnection() }
+            }
+        }
+        for line in profile.report() { print("PROFILE:", line) }
+        for line in app.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
         print("FILM: done")
         exit(0)
     }
