@@ -221,6 +221,21 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        ServersPanel.shared.home = self
+        // What the app has to do as it starts comes first.
+        ServersPanel.shared.wake(after: 1)
+    }
+
+    /// PTLab 3.39: it is what the screen shows, and nothing on it moves: there is time for something else (`ServersPanel`).
+    var isCalm: Bool {
+        guard let window = viewIfLoaded?.window, presentedViewController == nil, page == 0, !pageMoving, meter == nil,
+              pageAnimator == nil, !pageSpring.isRunning, !connection.isBusy else { return false }
+        // Beside the settings: all of it is there.
+        return abs(view.convert(view.bounds, to: window).minX) < 1
+    }
+
     /// 3.6.21: the light and the dark theme have their own backgrounds.
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
@@ -335,6 +350,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         moveEnded()
         applyAnalyticsInsets()
         applyVisibility()
+        if page == 0 { ServersPanel.shared.wake() }
     }
 
     /// The page's offset, stepped every frame (3.0.4; was a Core Animation spring,
@@ -791,6 +807,9 @@ final class MinimalConnectionView: UIView {
 
     /// The connect button or the server is there.
     func hasControl(at point: CGPoint) -> Bool { button.frame.contains(point) || capsule.frame.contains(point) }
+
+    /// The mark on the button moves, the VPN comes or goes, or a finger is on one of the two.
+    var isBusy: Bool { power.isRunning || App.shared.tunnel.state.value.isBusy || button.isTracking || capsule.isTracking }
 
     /// 1.5.0 `AnywhereControlLayout`: the group and the capsule, `12 %` of the height
     /// apart (20…100 pt), centred on the screen and kept inside the safe area.

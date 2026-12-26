@@ -1026,6 +1026,9 @@ final class ServerRowView: SwipeRow {
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
 
+    /// PTLab 3.39: it has been drawn as it is, or will be with this frame.
+    var isDrawn = false
+
     /// PTLab 3.38: what it shows, in short. Filled anew with the same, it needs neither laying out nor drawing.
     var face: Int {
         var hasher = Hasher()
@@ -2053,6 +2056,19 @@ final class SurfaceView: UIView {
         flow.done()
     }
 
+    /// PTLab 3.39: nobody sees it run any more: it is in.
+    func endFlowUnseen() {
+        guard let flow else { return }
+        self.flow = nil
+        flow.run.stop()
+        CarryLook.withoutActions {
+            flow.run.layer.removeFromSuperlayer()
+            edge.isHidden = !showsEdge
+        }
+        paintEdge()
+        flow.done()
+    }
+
     private func paintEdge() {
         // While the accent runs round, the edge — hidden, `AccentFlow` draws it — keeps its own colour.
         guard flow == nil else { return }
@@ -2722,10 +2738,14 @@ final class ServerListView: UIScrollView {
 
     /// The rows not in use that show this server are to be filled anew, one on its way into its closing
     /// subscription's head among them.
+    ///
+    /// PTLab 3.39 (the owner's log: a subscription opened just after the accent had run round it held up a frame, one server
+    /// of it filled on the way): those waiting out of sight are, at once. It is an outline and a tick to them.
     private func forget(_ live: Live?) {
         guard let live else { return }
-        let gone = leaving[live.subscription]?.parts.map(\.row) ?? []
-        for row in pool + gone where row.key.subscription == live.subscription && row.key.node == live.node { row.edition = -1 }
+        func shows(_ row: ServerRowView) -> Bool { row.key.subscription == live.subscription && row.key.node == live.node }
+        for row in pool where shows(row) && row.edition == edition { configureRow?(row, live.subscription, live.node) }
+        for part in leaving[live.subscription]?.parts ?? [] where shows(part.row) { part.row.edition = -1 }
     }
 
     /// The subscription's edge and its traffic bar.
@@ -2970,29 +2990,18 @@ final class ServerListView: UIScrollView {
             let wanted: CGFloat = !section.standalone && open.contains(section.id) ? 1 : 0
             if springs[section.id] == nil { springs[section.id] = DisclosureSpring(wanted) }
             if springs[section.id]?.target != wanted, link == nil { springs[section.id] = DisclosureSpring(wanted) }
-            if surfaces[section.id] == nil {
-                let surface = SurfaceView()
-                surface.header.tap.onTap = { [weak self] in self?.tappedHeader(section.id) }
-                surface.filters.onPick = { [weak self] tag in self?.onFilter?(section.id, tag) }
-                surface.header.onPlateWanted = { [weak self] in self?.beginLooking() }
-                surface.header.onOpen = { [weak self] row in self?.swipeStarted(row) }
-                // The head's card gives way to its buttons: the surface when the
-                // subscription is closed, the head's own card when it is open.
-                surface.header.onSlide = { [weak surface] offset in surface?.setPull(-offset) }
-                surface.header.order.onPin = { [weak self] in self?.onPin?(section.id, nil) }
-                surface.header.order.onGrip = { [weak self] press in self?.gripped(press, subscription: section.id, node: nil) }
-                surface.restingCopy = { [weak self] host in self?.restingCopy(of: section.id, in: host) }
-                insertSubview(surface, at: 0)
-                surfaces[section.id] = surface
-            }
+            if surfaces[section.id] == nil { addSurface(section.id) }
         }
         if !reorder, !unchanged {
             for (key, row) in rows { recycle(row); rows[key] = nil }
             for surface in surfaces.values { surface.layer.removeAllAnimations() }
         }
-        // Rows are built ahead, so the first frames of a disclosure only place them. Once the panel
-        // is up, they are built while nothing moves (`lookAhead`).
-        while !up, pool.count < 16 { pool.append(makeRow()) }
+        // Rows are built ahead, so the first frames of a disclosure only place them. From then on
+        // they are built while nothing moves (`lookAhead`, `prepareAway`).
+        if !stocked {
+            stocked = true
+            while pool.count < Self.first { pool.append(makeRow()) }
+        }
         reconfigureHeaders()
         if unchanged {
             reconfigureRows()
@@ -3025,6 +3034,22 @@ final class ServerListView: UIScrollView {
             for (id, frame) in surfaceTargets { self.surfaces[id]?.frame = frame }
             for (key, frame) in rowTargets { self.rows[key]?.frame = frame }
         }
+    }
+
+    private func addSurface(_ id: Int64) {
+        let surface = SurfaceView()
+        surface.header.tap.onTap = { [weak self] in self?.tappedHeader(id) }
+        surface.filters.onPick = { [weak self] tag in self?.onFilter?(id, tag) }
+        surface.header.onPlateWanted = { [weak self] in self?.beginLooking() }
+        surface.header.onOpen = { [weak self] row in self?.swipeStarted(row) }
+        // The head's card gives way to its buttons: the surface when the
+        // subscription is closed, the head's own card when it is open.
+        surface.header.onSlide = { [weak surface] offset in surface?.setPull(-offset) }
+        surface.header.order.onPin = { [weak self] in self?.onPin?(id, nil) }
+        surface.header.order.onGrip = { [weak self] press in self?.gripped(press, subscription: id, node: nil) }
+        surface.restingCopy = { [weak self] host in self?.restingCopy(of: id, in: host) }
+        insertSubview(surface, at: 0)
+        surfaces[id] = surface
     }
 
     /// Opens or closes a subscription with the spring.
@@ -3613,6 +3638,7 @@ final class ServerListView: UIScrollView {
         used.insert(key)
         if let row = rows[key] {
             if row.superview !== surface.body { surface.body.addSubview(row) }
+            if !row.isDrawn, window != nil { row.isDrawn = true }
             return row
         }
         // The one that showed this very server last, if it waits: its texts are drawn already.
@@ -3638,6 +3664,7 @@ final class ServerListView: UIScrollView {
         if row.superview !== surface.body { surface.body.addSubview(row) }
         row.alpha = 1
         row.isHidden = false
+        if window != nil { row.isDrawn = true }
         rows[key] = row
         lookAhead()
         return row
@@ -3711,7 +3738,68 @@ final class ServerListView: UIScrollView {
     }
 
     /// The panel goes.
-    func rest() { leaves = true }
+    ///
+    /// PTLab 3.39 (the owner's log: the panel closing, the connect button stood still for 20–25 ms): as a sheet comes and as it
+    /// goes, iOS goes over every view of it, and nine tenths of ours were rows that waited, hidden. They leave it
+    /// before that, and come back, as they were, once it is up again (`prepareNext`).
+    func rest() {
+        leaves = true
+        for row in pool where row.superview != nil { row.removeFromSuperview() }
+    }
+
+    /// The panel is away, to come back as it opens: nothing of it is on its way anywhere any more.
+    func settle() {
+        leaves = true
+        dropLift(animated: false)
+        settleRisen()
+        openSwipe?.close(animated: false)
+        openSwipe = nil
+        if let link {
+            link.invalidate()
+            self.link = nil
+            #if LAB
+            motion.end()
+            #endif
+        }
+        for (id, spring) in springs { springs[id] = DisclosureSpring(spring.target) }
+        travel = [:]
+        pulls = [:]
+        for id in Array(leaving.keys) { endLeaving(id) }
+        if let id = passage?.subscription {
+            surfaces[id]?.endFlowUnseen()
+            // It had not set off yet.
+            if passage != nil {
+                surfaces[id]?.setLive(true, .atOnce)
+                flowEnded(id)
+            }
+        }
+        putAway()
+        layoutList()
+        rest()
+    }
+
+    /// So many rows the list has as it is first filled.
+    private static let first = 16
+    private var stocked = false
+
+    /// PTLab 3.39: before it is first filled, what that takes, a piece at a time; false: all of it is there.
+    func stock(_ subscriptions: [Int64]) -> Bool {
+        if pool.count < Self.first {
+            pool.append(makeRow())
+        } else if let id = subscriptions.first(where: { surfaces[$0] == nil }) {
+            addSurface(id)
+        } else {
+            return false
+        }
+        return true
+    }
+
+    /// PTLab 3.39: the panel is away and Home is at rest: a piece of what the panel, once up, would see to
+    /// itself (`lookAhead`). False: there is nothing left to do.
+    func prepareAway() -> Bool {
+        guard window == nil, bounds.width > 0 else { return false }
+        return prepareSome() != .none
+    }
 
     /// It is gone, and does not come back.
     ///
@@ -3726,6 +3814,11 @@ final class ServerListView: UIScrollView {
         pool = []
         rows = [:]
     }
+
+    #if LAB
+    /// For `LabFilm`: the accent is on its way round a subscription.
+    var flows: Bool { passage != nil }
+    #endif
 
     private var up = false
     private var leaves = false
@@ -3757,15 +3850,20 @@ final class ServerListView: UIScrollView {
             } else if wait > 0 || self.isMoving {
                 self.look(after: max(0.05, wait))
             } else {
-                // Of what takes next to no time as much as goes unnoticed.
-                var piece = Piece.light
-                while piece == .light, self.pieces < 400, CACurrentMediaTime() - now < 0.0015 {
-                    piece = self.prepareNext()
-                    self.pieces += 1
-                }
-                if piece == .none || self.pieces >= 400 { self.looking = false } else { self.look(after: 0) }
+                if self.prepareSome() == .none || self.pieces >= 400 { self.looking = false } else { self.look(after: 0) }
             }
         }
+    }
+
+    /// One piece, or, of what takes next to no time, as much as goes unnoticed.
+    private func prepareSome() -> Piece {
+        let start = CACurrentMediaTime()
+        var piece = Piece.light
+        while piece == .light, CACurrentMediaTime() - start < 0.0015 {
+            piece = prepareNext()
+            pieces += 1
+        }
+        return piece
     }
 
     /// What there was to do: nothing any more; something nobody has to draw; or some work.
@@ -3777,6 +3875,8 @@ final class ServerListView: UIScrollView {
     /// One piece.
     private func prepareNext() -> Piece {
         let width = bounds.width - 2 * Self.margin
+        // The buttons of the swipes are seen to on the screen only.
+        let away = window == nil
         if let row = undrawn {
             undrawn = nil
             if pool.contains(where: { $0 === row }) {
@@ -3785,11 +3885,11 @@ final class ServerListView: UIScrollView {
                 return .work
             }
         }
-        if let row = rows.values.first(where: { $0.wantsPlate }) {
+        if !away, let row = rows.values.first(where: { $0.wantsPlate }) {
             row.preparePlate()
             return .work
         }
-        if let surface = surfaces.values.first(where: { $0.header.wantsPlate }) {
+        if !away, let surface = surfaces.values.first(where: { $0.header.wantsPlate }) {
             surface.header.preparePlate()
             return .work
         }
@@ -3824,7 +3924,7 @@ final class ServerListView: UIScrollView {
         } else {
             row = makeRow()
         }
-        let face = row.superview === surface.body && row.key == (id, next.node) ? row.face : nil
+        let face = row.isDrawn && row.key == (id, next.node) ? row.face : nil
         row.bind(id, next.node)
         if row.plain { row.plain = false }
         row.close(animated: false)
@@ -3834,15 +3934,25 @@ final class ServerListView: UIScrollView {
         row.cardInset = Self.rowInset
         row.frame = CGRect(x: 0, y: rowsTop(next.section) + 3 + CGFloat(next.index) * Self.rowPitch, width: width, height: Self.rowHeight)
         pool.append(row)
+        if !away, row.superview !== surface.body { surface.body.addSubview(row) }
         // Nothing of it has changed: it was laid out and drawn as it is.
-        if let face, face == row.face, !row.wantsPlate { return .light }
-        if row.superview !== surface.body { surface.body.addSubview(row) }
+        if let face, face == row.face, away || !row.wantsPlate { return .light }
         row.layoutIfNeeded()
-        undrawn = row
+        if away {
+            draw(row)
+            row.isHidden = true
+            row.alpha = 0
+        } else {
+            undrawn = row
+        }
         return .work
     }
 
+    /// For the first time, or anew.
     private func draw(_ view: UIView) {
+        (view as? ServerRowView)?.isDrawn = true
+        // On no screen: by hand.
+        guard window != nil else { view.drawNow(); return }
         view.isHidden = false
         view.alpha = 1
         drawing = view
@@ -3871,7 +3981,7 @@ final class ServerListView: UIScrollView {
     private func isReady(_ server: Expected) -> Bool {
         if rows[Self.key(server.section.id, server.node)] != nil { return true }
         guard let index = waiting(server.section.id, server.node) else { return false }
-        return pool[index].edition == edition
+        return pool[index].edition == edition && (window == nil || pool[index].superview != nil)
     }
 
     private func expected() -> [Expected] {

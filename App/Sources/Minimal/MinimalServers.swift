@@ -200,8 +200,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         Theme.background
     }
 
+    /// The panel, to be shown: the one that waits, as a rule (`ServersPanel`).
     static func wrapped() -> UIViewController {
-        let controller = MinimalServersViewController()
+        let controller = ServersPanel.shared.take()
         controller.modalPresentationStyle = .pageSheet
         if let sheet = controller.sheetPresentationController {
             sheet.detents = [.large()]
@@ -217,35 +218,143 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         view.tintColor = Theme.accentInk
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
-        Haptics.prepare()
         buildList()
         buildHeader()
         buildSearch()
         buildEdgeClose()
-        // Before the list is filled: a connection seen before is in the accent from the start.
-        showLive()
-        App.shared.store.library.observe(self) { [weak self] _ in
-            // First: another server chosen with the VPN on is shown in the accent from the start.
-            self?.showLive()
-            self?.reload()
-            self?.showBar()
-        }
-        App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.refresh(keys) }
-        App.shared.latency.progress.observe(self) { [weak self] in self?.show($0) }
-        App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.list.reconfigureHeaders() }
+        // Made ahead, it is filled in a piece of its own.
+        if !away { catchUp() }
+        App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.catchUp() } }
+        App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.changed { self?.refresh(keys) } }
+        App.shared.latency.progress.observe(self, fireNow: false) { [weak self] progress in self?.changed { self?.show(progress) } }
+        App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.list.reconfigureHeaders() } }
         // PTLab 3.36 (the owner's log: frames came late around connecting): a server's row tells nothing
         // of the VPN but its outline, and that is `showLive`'s; all of them were filled again here,
         // those waiting ready as well.
-        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.showLive() }
+        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.showLive() } }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
         App.shared.orderChanged.observe(self) { [weak self] in
-            guard let self else { return }
-            // First: the subscription just connected goes up once the accent has run round it. And
-            // a restart on another server that came to nothing tells of itself here only.
-            self.showLive()
-            if !self.list.putsOffOrder() { self.reload() }
+            self?.changed {
+                guard let self else { return }
+                // First: the subscription just connected goes up once the accent has run round it. And
+                // a restart on another server that came to nothing tells of itself here only.
+                self.showLive()
+                if !self.list.putsOffOrder() { self.reload() }
+            }
         }
     }
+
+    // MARK: Between two openings (`ServersPanel`)
+
+    /// What a panel is made from once and for all, as it was then.
+    let look = ServersPanel.shared.look
+    /// On no screen, and not on its way there: it waits for its next opening.
+    private var away = false
+    /// What is still to be done for that.
+    private enum Ahead: CaseIterable { case symbols, rows, view, content, layout, picture, rest }
+    private var ahead = Ahead.allCases
+    private var drawing: DrawnAhead?
+
+    /// What it shows has changed: that shows now, or, while it waits, as it is got ready or opens.
+    private func changed(_ show: () -> Void) {
+        if away { ServersPanel.shared.outOfDate(self) } else { show() }
+    }
+
+    func startAgain() {
+        ahead = Ahead.allCases
+        drawing = nil
+    }
+
+    /// Everything as it is now.
+    private func catchUp() {
+        expanded = Prefs.expandedSubscriptions
+        // First: another server chosen with the VPN on, or a connection seen before, is in the accent from the start.
+        showLive()
+        reload()
+        showBar()
+    }
+
+    /// One piece of what its opening takes. False: there is nothing left to do.
+    func getReady(for home: UIView) -> Bool {
+        guard let step = ahead.first else { return false }
+        var more = false
+        switch step {
+        case .symbols:
+            PlateButton.warmUp()
+        case .rows:
+            more = list.stock(App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }.map(\.id))
+        case .view:
+            // Drawn in the colours it is to be shown in: iOS has its own shades of them for a sheet.
+            overrideUserInterfaceStyle = home.traitCollection.userInterfaceStyle
+            if #available(iOS 17.0, *) { traitOverrides.userInterfaceLevel = .elevated }
+            guard !isViewLoaded else { break }
+            away = true
+            loadViewIfNeeded()
+            // As large as iOS makes a sheet, or nearly: there it takes its own size.
+            let top = home.window?.safeAreaInsets.top ?? 0
+            view.frame = CGRect(x: 0, y: 0, width: home.bounds.width, height: home.bounds.height - top - 10)
+        case .content:
+            catchUp()
+        case .layout:
+            if #available(iOS 17.0, *) { view.updateTraitsIfNeeded() }
+            view.layoutIfNeeded()
+        case .picture:
+            let drawing = drawing ?? DrawnAhead(view)
+            self.drawing = drawing
+            more = drawing.next()
+        case .rest:
+            more = list.prepareAway()
+        }
+        if !more { ahead.removeFirst() }
+        return true
+    }
+
+    /// Closed: it is as it was made, for the next time. False: it is still on the screen, or on it again.
+    func park() -> Bool {
+        guard viewIfLoaded?.window == nil, presentingViewController == nil, presentedViewController == nil else { return false }
+        away = true
+        closing = false
+        touchStart = .zero
+        searchOutAtTouch = false
+        headingToSearch = false
+        query = ""
+        search.resignFirstResponder()
+        search.text = nil
+        searchFound = []
+        selecting = false
+        selectedSubscriptions = []
+        selectedNodes = []
+        ordering = false
+        orderPins = []
+        barFinish?.cancel()
+        barFinish = nil
+        barSliding = false
+        barShare = nil
+        barFill.layer.removeAllAnimations()
+        barFill.alpha = 1
+        layoutBarFill()
+        for case let menu as HoldMenuView in view.subviews { menu.drop() }
+        list.ordering = false
+        list.settle()
+        startAgain()
+        return true
+    }
+
+    /// It does not come back.
+    func leave() { list.leave() }
+
+    #if LAB
+    /// For `LabFilm`, which has no fingers: «Порядок серверов»; and what of the panel's own is not as it was made.
+    func labOrder() { beginOrdering() }
+    var labState: String {
+        let typing = search.isFirstResponder ? " (being typed in)" : ""
+        let menus = view.subviews.filter { $0 is HoldMenuView }.count
+        let open = list.sections.filter { list.isOpen($0.id) }.count
+        let down = Int(list.contentOffset.y - searchHidden)
+        return ["query «\(query)»", "field «\(search.text ?? "")»\(typing)", "selecting \(selecting)", "ordering \(ordering)", "menus \(menus)", "\(down) pt down",
+                "bar «\(subtitle.text ?? "")»", "subscriptions \(list.sections.count)", "open \(open)", "the plus \(plusCloses ? "closes" : "adds")"].joined(separator: ", ")
+    }
+    #endif
 
     // MARK: Header
 
@@ -616,7 +725,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     /// ＋ to add, or (selecting) the same ＋ turned into ✕ on a quiet plate.
+    private var plusCloses = false
+
     private func setPlus(closing: Bool) {
+        guard closing != plusCloses || closing else { return }
+        plusCloses = closing
         plusButton.transform = closing ? CGAffineTransform(rotationAngle: .pi / 4) : .identity
         guard var config = plusButton.configuration else { return }
         config.baseBackgroundColor = closing ? UIColor.tertiarySystemFill : Theme.accent
@@ -830,6 +943,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         presentationController?.delegate = self
         Self.shown.set(true)
         rate.on = animated
+        Haptics.prepare()
+        guard away else { return }
+        away = false
+        drawing = nil
+        // Always: some of what it shows changes without a word (the time, a setting).
+        catchUp()
+        // At its top, the search tucked away.
+        placedSearch = false
+        view.setNeedsLayout()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -844,7 +966,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         super.viewDidDisappear(animated)
         rate.on = false
         up = false
-        if isBeingDismissed || presentingViewController == nil { list.leave() }
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        // Once iOS is done with it.
+        DispatchQueue.main.async { ServersPanel.shared.put(back: self) }
     }
 
     // MARK: What the VPN goes through
@@ -878,8 +1002,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let carrier = App.shared.carrier
         let next = carrier == nil ? nil : chosen
         let new = carrier.map { $0.since != Self.seen && Date().timeIntervalSince($0.since) < Self.fresh } ?? false
-        // The panel is on its way in: what is new waits until it is up.
-        guard up || !new else { return }
+        // The panel is on its way in: what is new waits until it is up, all in their own colours.
+        guard up || !new else {
+            list.setLive(nil, .atOnce)
+            return
+        }
         list.setLive(next, !up ? .atOnce : new ? .flow : .fade)
         Self.seen = carrier?.since
     }
@@ -1229,7 +1356,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func reloadMoved() {
         Prefs.sortByLatency = false
         Prefs.sortByRecent = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reload() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.changed { self?.reload() } }
     }
 
     private func moveFromOrder(servers tags: [String], in id: Int64) {
@@ -1415,7 +1542,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             Haptics.tap()
             App.shared.ping(node: node, in: subscription)
         }
-        list.onOrderDue = { [weak self] in self?.reload() }
+        list.onOrderDue = { [weak self] in self?.changed { self?.reload() } }
         list.onPin = { [weak self] id, tag in self?.pinFromOrder(id, tag) }
         list.isPinned = { [weak self] id, tag in self?.isPinnedInOrder(id, tag) ?? false }
         list.onMoveSubscriptions = { [weak self] ids in self?.moveFromOrder(subscriptions: ids) }
@@ -1878,11 +2005,16 @@ final class PillButton: UIControl {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    private var symbol = ""
+
     func show(symbol: String, title: String, tint: UIColor, detail text: String?, progress value: Double?) {
-        icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(17, .semibold)))
-        icon.tintColor = tint
-        label.text = title
-        detail.text = text
+        if symbol != self.symbol {
+            self.symbol = symbol
+            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: Theme.font(17, .semibold)))
+        }
+        if icon.tintColor != tint { icon.tintColor = tint }
+        if label.text != title { label.text = title }
+        if detail.text != text { detail.text = text }
         detail.isHidden = text == nil
         fill.backgroundColor = tint.withAlphaComponent(0.14)
         let was = progress
@@ -1971,11 +2103,17 @@ final class BarItem: UIButton {
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
+    private var symbol = ""
+
     func show(symbol: String, title: String, tint: UIColor) {
-        icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
-        icon.tintColor = tint
-        caption.text = title
-        caption.textColor = tint == .systemRed ? .systemRed : .secondaryLabel
+        if symbol != self.symbol {
+            self.symbol = symbol
+            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+        }
+        if icon.tintColor != tint { icon.tintColor = tint }
+        if caption.text != title { caption.text = title }
+        let ink: UIColor = tint == .systemRed ? .systemRed : .secondaryLabel
+        if caption.textColor != ink { caption.textColor = ink }
         accessibilityLabel = title
     }
 
@@ -2027,8 +2165,14 @@ final class PingDial: UIControl {
                                  startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
     }
 
+    private var symbol = ""
+
     func show(running: Bool, progress: Double) {
-        icon.image = UIImage(systemName: running ? "stop.fill" : "waveform.path.ecg", withConfiguration: UIImage.SymbolConfiguration(pointSize: running ? 13 : 17, weight: .semibold))
+        let symbol = running ? "stop.fill" : "waveform.path.ecg"
+        if symbol != self.symbol {
+            self.symbol = symbol
+            icon.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: running ? 13 : 17, weight: .semibold))
+        }
         ring.strokeEnd = running ? CGFloat(max(0, min(1, progress))) : 0
         accessibilityLabel = running ? L("Остановить проверку") : L("Проверить пинг")
     }

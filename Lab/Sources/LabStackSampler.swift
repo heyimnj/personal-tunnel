@@ -72,21 +72,48 @@ final class LabStackSampler {
         kept = (0 ..< room.taken.pointee).map { index in (0 ..< room.counts[index]).map { room.frames[index * Self.depth + $0] } }
     }
 
+    /// PTLab 3.39: all along a long go, not only as it begins (the panel's opening was seen for thirty of its
+    /// hundred milliseconds): out of room, every second look is dropped, and from then on it looks half as often.
     private static func look(_ room: Room, _ turn: Int) {
+        var last = 0.0, step = 1, left = 0
         while room.turn.pointee == turn {
             usleep(2500)
             let began = room.began.pointee
-            guard began > 0, CACurrentMediaTime() - began > limit, room.taken.pointee < most else { continue }
+            if began != last {
+                last = began
+                step = 1
+                left = 0
+            }
+            guard began > 0, CACurrentMediaTime() - began > limit else { continue }
+            left -= 1
+            guard left <= 0 else { continue }
+            if room.taken.pointee == most { step *= 2 }
+            left = step
             take(room, began)
         }
     }
 
     private static func take(_ room: Room, _ began: Double) {
-        let index = room.taken.pointee
-        let found = room.main.stack(into: room.frames + index * depth, most: depth) { room.began.pointee == began }
+        let full = room.taken.pointee == most
+        let index = full ? most / 2 : room.taken.pointee
+        let found = room.main.stack(into: room.frames + index * depth, most: depth) {
+            guard room.began.pointee == began else { return false }
+            if full { thin(room) }
+            return true
+        }
         guard found > 0 else { return }
         room.counts[index] = found
         room.taken.pointee = index + 1
+    }
+
+    /// The main thread stands still: no memory is asked for here either.
+    private static func thin(_ room: Room) {
+        for index in 0 ..< most / 2 {
+            let from = index * 2 + 1
+            room.counts[index] = room.counts[from]
+            for place in 0 ..< room.counts[from] { room.frames[index * depth + place] = room.frames[from * depth + place] }
+        }
+        room.taken.pointee = most / 2
     }
 
     // MARK: Names

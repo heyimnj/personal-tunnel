@@ -675,6 +675,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         guard pager.bounds.width > 0 else { return }
         page = Int((pager.contentOffset.x / pager.bounds.width).rounded())
         setNeedsStatusBarAppearanceUpdate()
+        if page == 0 { ServersPanel.shared.wake() }
     }
 }
 

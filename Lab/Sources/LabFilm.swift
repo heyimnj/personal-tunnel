@@ -112,9 +112,96 @@ enum LabFilm {
                 await pause(0.5)
             }
         }
+        panel.dismiss(animated: true)
+        await pause(1.5)
+        if let root = window.rootViewController { await asTheOwnerDoes(root, caption) }
         for line in App.shared.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
         print("FILM: done")
         exit(0)
+    }
+
+    /// The panel waits with all it needs (`ServersPanel`).
+    @MainActor
+    @discardableResult
+    private static func ready() async -> Bool {
+        let start = CACurrentMediaTime()
+        while !ServersPanel.shared.isReady, CACurrentMediaTime() - start < 12 { await pause(0.05) }
+        print("FILM: the panel is \(ServersPanel.shared.isReady ? "ready" : "NOT ready") after \(String(format: "%.1f", CACurrentMediaTime() - start)) s")
+        return ServersPanel.shared.isReady
+    }
+
+    /// PTLab 3.39: in the owner's own colours and layout. The panel is opened while the VPN comes up, and a subscription
+    /// as soon as the accent has run round it (their video: its tags lay over each other). Then it is closed in
+    /// the middle of this and that, and opened again: there is one panel now, and it has to open as ever.
+    @MainActor
+    private static func asTheOwnerDoes(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        let app = App.shared
+        guard let small = subscription(4), let big = subscription(100) else { return }
+        Prefs.theme = "dark"
+        Prefs.serversLayout = "bottom"
+        await pause(1)
+        func open() -> (MinimalServersViewController, ServerListView)? {
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { return nil }
+            LabProbe.opening(panel) { root.present(panel, animated: true) }
+            return view(ServerListView.self, in: panel.view).map { (panel, $0) }
+        }
+        for wait in [0.05, 0.3, 0.8] {
+            app.tunnel.stop()
+            await pause(0.5)
+            Prefs.expandedSubscriptions = []
+            app.select(node: small.nodes[1].id, in: small.id)
+            await pause(0.3)
+            await ready()
+            caption.show("owner, opens \(wait) after", from: CACurrentMediaTime() + lead)
+            app.connect()
+            guard let (panel, list) = open() else { return }
+            await pause(1.2)
+            while list.flows { await pause(0.01) }
+            await pause(wait)
+            list.onToggle?(small.id)
+            await pause(1.5)
+            panel.dismiss(animated: true)
+            await pause(1)
+        }
+        let ways: [(String, (MinimalServersViewController, ServerListView) -> Void)] = [
+            ("nothing", { _, _ in }),
+            ("search", { panel, _ in
+                guard let field = view(UISearchTextField.self, in: panel.view) else { return }
+                field.becomeFirstResponder()
+                field.text = String(app.store.label(of: big.nodes[0], in: big).text.prefix(3))
+                field.sendActions(for: .editingChanged)
+            }),
+            ("selection", { _, list in
+                let actions = list.actionsForRow?(small.id, small.nodes[0].id) ?? []
+                if actions.count > 1 { actions[1].handler() }
+            }),
+            ("order", { panel, _ in panel.labOrder() }),
+            ("menu", { _, list in
+                guard let card = list.row(for: small.id, node: small.nodes[0].id)?.card else { return }
+                list.onHold?(small.id, small.nodes[0].id, card.convert(CGPoint(x: 60, y: 30), to: list), (view: card as UIView, rect: card.bounds, lift: card.bounds)) {}
+            }),
+            ("scrolled", { _, list in
+                list.onToggle?(big.id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { list.setContentOffset(CGPoint(x: 0, y: 2500), animated: false) }
+            }),
+        ]
+        for (name, act) in ways {
+            await ready()
+            guard let (panel, list) = open() else { return }
+            caption.show("closes in \(name)", from: CACurrentMediaTime())
+            await pause(1)
+            act(panel, list)
+            await pause(1)
+            print("FILM: \(name), before:", panel.labState)
+            panel.dismiss(animated: true)
+            await pause(1.2)
+            guard let (again, _) = open() else { return }
+            caption.show("again after \(name)", from: CACurrentMediaTime())
+            await pause(1.2)
+            print("FILM: \(name), after\(again === panel ? "" : " (another panel)"):", again.labState)
+            again.dismiss(animated: true)
+            await pause(0.9)
+        }
     }
 
     /// As the owner goes: connects at home, opens the panel, watches the outline, opens and closes subscriptions, goes
@@ -133,6 +220,7 @@ enum LabFilm {
         }
         app.select(node: small.nodes[1].id, in: small.id)
         await pause(1)
+        await ready()
         let profile = LabProfile()
         @MainActor func part(_ name: String, _ time: Double, _ act: () -> Void = {}) async {
             profile.part(name)
@@ -140,7 +228,10 @@ enum LabFilm {
             await pause(time)
             print("PROFILE: \(name): the VPN is \(app.tunnel.state.value) then")
         }
-        func open() { home.present(MinimalServersViewController.wrapped(), animated: true) }
+        func open() {
+            let panel = MinimalServersViewController.wrapped()
+            LabProbe.opening(panel) { home.present(panel, animated: true) }
+        }
         await part("home, nothing happens", 1.5)
         await part("home: connecting", 1) { app.toggleConnection() }
         await part("home: connected", 1.5)
@@ -161,15 +252,22 @@ enum LabFilm {
                 await part("after \(name)", 1.5)
             }
             await part("another subscription's server chosen", 2) { app.select(node: big.nodes[2].id, in: big.id) }
-            await part("panel closes", 0.8) { panel.dismiss(animated: true) }
+            await part("opens 500 to scroll", 1.5) { list.onToggle?(huge.id) }
+            await part("scrolls 500", 2) { LabScroll.go(list, speed: 2500, for: 1.8) }
+            await part("scrolls 500, fast", 2) { LabScroll.go(list, speed: 9000, for: 1.8) }
+            await part("comes back up", 1) { list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false) }
+            await part("closes 500 after it", 1.5) { list.onToggle?(huge.id) }
+            await part("panel closes", 0.8) { LabProbe.closing(panel) { panel.dismiss(animated: true) } }
         }
         await inPanel()
         await part("home: after the panel", 1.5)
-        print("PROFILE: the closed panel is \(closed == nil ? "gone" : "still there"), its list \(closedList == nil ? "gone" : "still there")")
+        print("PROFILE: the closed panel is \(closed == nil ? "gone" : closed === ServersPanel.shared.waiting ? "waiting" : "still there"), its list \(closedList == nil ? "gone" : "there")")
         await part("home: disconnects", 1.5) { app.toggleConnection() }
         await part("home: connects", 2.5) { app.toggleConnection() }
         await part("panel opens again", 0.9) { open() }
         await part("the outline again", 2)
+        await part("panel closes again", 1.5) { if let panel = home.presentedViewController { LabProbe.closing(panel) { panel.dismiss(animated: true) } } }
+        await part("and opens at once", 1.5) { open() }
         for line in profile.report() { print("PROFILE:", line) }
         print("FILM: done")
         exit(0)
@@ -185,6 +283,108 @@ enum LabFilm {
             if let found = view(kind, in: next) { return found }
         }
         return nil
+    }
+}
+
+/// PTLab 3.39: what iOS does to the panel's views, and to Home's under it, as the panel comes and goes: whether what
+/// was drawn ahead is drawn once more, and who is told of another tint.
+private final class LabProbe: UIView {
+    private var colours = 0, tints = 0
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colours += 1 }
+    }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        tints += 1
+    }
+
+    private static func place(in view: UIView?) -> LabProbe? {
+        guard let view else { return nil }
+        if let probe = view.subviews.lazy.compactMap({ $0 as? LabProbe }).first {
+            (probe.colours, probe.tints) = (0, 0)
+            return probe
+        }
+        let probe = LabProbe()
+        probe.isUserInteractionEnabled = false
+        view.insertSubview(probe, at: 0)
+        (probe.colours, probe.tints) = (0, 0)
+        return probe
+    }
+
+    static func opening(_ panel: UIViewController, _ act: () -> Void) {
+        let waited = panel.viewIfLoaded != nil, size = panel.viewIfLoaded?.bounds.size ?? .zero
+        let before = waited ? words(panel.view) : "not made"
+        let inside = place(in: panel.viewIfLoaded)
+        let outside = place(in: ServersPanel.shared.home?.viewIfLoaded)
+        let start = CACurrentMediaTime()
+        act()
+        let time = CACurrentMediaTime() - start
+        print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms, \(size) then \(panel.view.bounds.size), in a window \(panel.view.window != nil);",
+              "before: \(before); after: \(words(panel.view)); under it: \(words(panel.view.superview))")
+        say("opened", panel, inside, outside)
+    }
+
+    static func closing(_ panel: UIViewController, _ act: () -> Void) {
+        let inside = place(in: panel.view), outside = place(in: ServersPanel.shared.home?.viewIfLoaded)
+        let start = CACurrentMediaTime()
+        act()
+        print("PROBE: closes in \(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000)) ms, \(words(panel.view))")
+        say("closed", panel, inside, outside)
+    }
+
+    private static func say(_ what: String, _ panel: UIViewController, _ inside: LabProbe?, _ outside: LabProbe?) {
+        for time in [0.0, 0.25, 0.75] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + time) {
+                print("PROBE: \(what) \(time) s ago: the panel's colours \(inside?.colours ?? -1), tints \(inside?.tints ?? -1); Home's colours \(outside?.colours ?? -1), tints \(outside?.tints ?? -1)")
+            }
+        }
+    }
+
+    private static func words(_ root: UIView?) -> String {
+        guard let root else { return "nothing" }
+        var views = 0, images = 0, labels = 0, undrawn = 0, scales = Set<CGFloat>()
+        func look(_ view: UIView, _ shown: Bool) {
+            views += 1
+            let shown = shown && !view.isHidden
+            if view is UIImageView { images += 1 }
+            if shown, let label = view as? UILabel, label.text?.isEmpty == false, label.bounds.width > 0 {
+                labels += 1
+                if label.layer.needsDisplay() { undrawn += 1 }
+                scales.insert(label.layer.contentsScale)
+            }
+            for next in view.subviews { look(next, shown) }
+        }
+        look(root, true)
+        let traits = root.traitCollection
+        return "\(views) views, \(images) images, \(labels) labels, \(undrawn) of them undrawn, scales \(scales.sorted()), style \(traits.userInterfaceStyle.rawValue), level \(traits.userInterfaceLevel.rawValue)"
+    }
+}
+
+/// Takes a list along as a flick does, so many points a second.
+private final class LabScroll: NSObject {
+    private weak var list: UIScrollView?
+    private let speed: CGFloat, end: CFTimeInterval
+
+    static func go(_ list: UIScrollView, speed: CGFloat, for time: CFTimeInterval) {
+        let scroll = LabScroll(list, speed: speed, end: CACurrentMediaTime() + time)
+        let link = CADisplayLink(target: scroll, selector: #selector(tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+    }
+
+    private init(_ list: UIScrollView, speed: CGFloat, end: CFTimeInterval) {
+        self.list = list
+        self.speed = speed
+        self.end = end
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let list, link.targetTimestamp < end else { link.invalidate(); return }
+        let step = min(1 / 30, link.targetTimestamp - link.timestamp)
+        list.contentOffset.y = min(list.contentSize.height - list.bounds.height, list.contentOffset.y + speed * step)
     }
 }
 

@@ -712,7 +712,8 @@ final class TimelineBarsView: UIView {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        setNeedsDisplay()
+        // PTLab 3.39: not for any change: they were drawn anew each time a sheet came or went.
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) || traitCollection.displayScale != previous?.displayScale { setNeedsDisplay() }
     }
 
     override func draw(_: CGRect) {
@@ -820,7 +821,8 @@ final class HourBarsView: UIView, BackdropTinted {
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
-        setNeedsDisplay()
+        // PTLab 3.39: not for any change: they were drawn anew each time a sheet came or went.
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previous) || traitCollection.displayScale != previous?.displayScale { setNeedsDisplay() }
     }
 
     override func draw(_: CGRect) {

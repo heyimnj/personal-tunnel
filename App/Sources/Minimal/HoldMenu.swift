@@ -635,6 +635,16 @@ final class HoldMenuView: UIView {
 
     override func accessibilityPerformEscape() -> Bool { close(then: nil); return true }
 
+    /// PTLab 3.39: what it stands in has gone from under it (a sheet can be pulled away with its menu open).
+    func drop() {
+        if !leaving { onDismiss?() }
+        leaving = true
+        for running in animators where running.state == .active { running.stopAnimation(true) }
+        animators = []
+        hiddenRow?.isHidden = false
+        removeFromSuperview()
+    }
+
     /// Drains back into the row and fades; the chosen action runs once the menu is gone.
     private func close(then action: (() -> Void)?) {
         guard !leaving else { return }

@@ -448,6 +448,9 @@ final class TunnelGlyph: UIView {
         return lights.contains { !$0.p.settled || !$0.alive.settled || $0.running }
     }
 
+    /// PTLab 3.39: it is drawn anew with every frame.
+    var isRunning: Bool { link != nil }
+
     private func runIfMoving() {
         guard window != nil, moving, link == nil else { return }
         let link = CADisplayLink(target: TunnelGlyphTicker(self), selector: #selector(TunnelGlyphTicker.tick(_:)))

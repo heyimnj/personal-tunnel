@@ -849,7 +849,7 @@ final class AccentFlow: NSObject {
     private let motion = LabMotionLog(L("Обводка подписки"))
     #endif
 
-    private func stop() {
+    func stop() {
         guard let pulse else { return }
         pulse.invalidate()
         self.pulse = nil
