@@ -5,8 +5,13 @@ import UIKit
 /// `lab.yml` with «film» starts PTLab with `-film` in the iOS Simulator of the build machine and records its
 /// screen: it connects, and opens and closes subscriptions at set moments of the accent's way round. No phone is
 /// needed to see whether that runs on. Started in any other way PTLab does none of this.
+///
+/// PTLab 3.38: with `-film profile` nothing is filmed: what the main thread does in each part of a set course of taps
+/// is counted instead (`LabProfile`).
 enum LabFilm {
-    static var isWanted: Bool { ProcessInfo.processInfo.arguments.contains("-film") }
+    private static var wanted: String? {
+        UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["film"] as? String
+    }
 
     /// How the subscription stands as the VPN connects, and when its head is tapped, seconds from then on.
     private struct Take {
@@ -46,8 +51,10 @@ enum LabFilm {
     }
 
     static func start(in window: UIWindow) {
-        guard isWanted else { return }
-        Task { @MainActor in await run(window) }
+        guard let wanted else { return }
+        Task { @MainActor in
+            if wanted == "profile" { await measure(window) } else { await run(window) }
+        }
     }
 
     /// From the start to the pretend connection.
@@ -106,6 +113,50 @@ enum LabFilm {
             }
         }
         for line in App.shared.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// As the owner goes: connects at home, opens the panel, watches the outline, opens and closes subscriptions, goes
+    /// home again and presses the button.
+    @MainActor
+    private static func measure(_ window: UIWindow) async {
+        await pause(3)
+        guard let home = window.rootViewController, let small = subscription(4), let big = subscription(100), let huge = subscription(500) else { exit(1) }
+        let app = App.shared
+        TunnelController.connectTime = 1
+        TunnelController.stopTime = 0.3
+        app.select(node: small.nodes[1].id, in: small.id)
+        await pause(1)
+        let profile = LabProfile()
+        @MainActor func part(_ name: String, _ time: Double, _ act: () -> Void = {}) async {
+            profile.part(name)
+            act()
+            await pause(time)
+        }
+        func open() { home.present(MinimalServersViewController.wrapped(), animated: true) }
+        await part("home, nothing happens", 1.5)
+        await part("home: connecting", 1) { app.toggleConnection() }
+        await part("home: connected", 1.5)
+        await part("panel opens", 0.9) { open() }
+        await part("the outline goes round", 2)
+        await part("after the outline", 2.5)
+        guard let panel = home.presentedViewController, let list = view(ServerListView.self, in: panel.view) else { exit(1) }
+        for (name, id) in [("4", small.id), ("100", big.id), ("500", huge.id)] {
+            for time in ["", ", again"] {
+                await part("opens \(name)\(time)", 1) { list.onToggle?(id) }
+                await part("closes \(name)\(time)", 1) { list.onToggle?(id) }
+            }
+            await part("after \(name)", 1.5)
+        }
+        await part("another subscription's server chosen", 2) { app.select(node: big.nodes[2].id, in: big.id) }
+        await part("panel closes", 0.8) { panel.dismiss(animated: true) }
+        await part("home: after the panel", 1.5)
+        await part("home: disconnects", 1.5) { app.toggleConnection() }
+        await part("home: connects", 2.5) { app.toggleConnection() }
+        await part("panel opens again", 0.9) { open() }
+        await part("the outline again", 2)
+        for line in profile.report() { print("PROFILE:", line) }
         print("FILM: done")
         exit(0)
     }

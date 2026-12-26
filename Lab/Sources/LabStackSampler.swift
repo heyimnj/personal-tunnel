@@ -21,18 +21,13 @@ final class LabStackSampler {
         let taken = UnsafeMutablePointer<Int>.allocate(capacity: 1)
         let counts = UnsafeMutablePointer<Int>.allocate(capacity: LabStackSampler.most)
         let frames = UnsafeMutablePointer<UInt>.allocate(capacity: LabStackSampler.most * LabStackSampler.depth)
-        /// The main thread and where its stack is.
-        let thread: thread_act_t
-        let low: UInt, high: UInt
+        let main = LabThread()
 
         /// On the main thread.
         init() {
             began.pointee = 0
             turn.pointee = 0
             taken.pointee = 0
-            thread = mach_thread_self()
-            high = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
-            low = high - UInt(pthread_get_stacksize_np(pthread_self()))
         }
     }
 
@@ -86,53 +81,12 @@ final class LabStackSampler {
         }
     }
 
-    /// Nothing in here may wait for the main thread or ask for memory: it stands still, perhaps in the middle of that.
     private static func take(_ room: Room, _ began: Double) {
-        guard thread_suspend(room.thread) == KERN_SUCCESS else { return }
-        defer { thread_resume(room.thread) }
-        guard room.began.pointee == began else { return }
-        #if arch(arm64)
-        var state = arm_thread_state64_t()
-        let flavour = thread_state_flavor_t(ARM_THREAD_STATE64)
-        #else
-        var state = x86_thread_state64_t()
-        let flavour = thread_state_flavor_t(x86_THREAD_STATE64)
-        #endif
-        let size = MemoryLayout.size(ofValue: state) / MemoryLayout<natural_t>.size
-        var count = mach_msg_type_number_t(size)
-        let answer = withUnsafeMutablePointer(to: &state) {
-            $0.withMemoryRebound(to: natural_t.self, capacity: size) { thread_get_state(room.thread, flavour, $0, &count) }
-        }
-        guard answer == KERN_SUCCESS else { return }
-        #if arch(arm64)
-        var frame = UInt(state.__fp)
-        let place = UInt(state.__pc)
-        #else
-        var frame = UInt(state.__rbp)
-        let place = UInt(state.__rip)
-        #endif
-        let out = room.frames + room.taken.pointee * depth
-        out[0] = place
-        var found = 1
-        while found < depth, frame >= room.low, frame < room.high - 16, frame & 7 == 0, let pair = UnsafePointer<UInt>(bitPattern: frame) {
-            // A system framework's return addresses are signed in the bits above.
-            let back = pair[1] & address
-            guard back != 0 else { break }
-            out[found] = back
-            found += 1
-            guard pair[0] > frame else { break }
-            frame = pair[0]
-        }
-        room.counts[room.taken.pointee] = found
-        room.taken.pointee += 1
-    }
-
-    private static var address: UInt {
-        #if targetEnvironment(simulator)
-        0x7FFF_FFFF_FFFF
-        #else
-        0x7F_FFFF_FFFF
-        #endif
+        let index = room.taken.pointee
+        let found = room.main.stack(into: room.frames + index * depth, most: depth) { room.began.pointee == began }
+        guard found > 0 else { return }
+        room.counts[index] = found
+        room.taken.pointee = index + 1
     }
 
     // MARK: Names
@@ -172,7 +126,7 @@ final class LabStackSampler {
     }
 
     /// «$s5PTLab14ServerListViewC4tickyy…» → «ServerListView.tick».
-    private static func short(_ symbol: String) -> String {
+    static func short(_ symbol: String) -> String {
         guard symbol.hasPrefix("$s") || symbol.hasPrefix("_$s") else { return String(symbol.prefix(60)) }
         var words: [String] = [], rest = Substring(symbol.drop { $0 != "s" }.dropFirst())
         while words.count < 4, let first = rest.firstIndex(where: \.isNumber) {
@@ -184,5 +138,65 @@ final class LabStackSampler {
             rest = rest.dropFirst(length)
         }
         return words.dropFirst().prefix(2).joined(separator: ".")
+    }
+}
+
+/// The thread it is made on, for another one to look where it is.
+struct LabThread {
+    private let thread: thread_act_t
+    private let low: UInt, high: UInt
+
+    init() {
+        thread = mach_thread_self()
+        high = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        low = high - UInt(pthread_get_stacksize_np(pthread_self()))
+    }
+
+    /// Its return addresses, the innermost first; how many. 0: `still` it was not.
+    ///
+    /// Nothing in here may wait for that thread or ask for memory: it stands still, perhaps in the middle of that.
+    func stack(into out: UnsafeMutablePointer<UInt>, most: Int, still: () -> Bool) -> Int {
+        guard thread_suspend(thread) == KERN_SUCCESS else { return 0 }
+        defer { thread_resume(thread) }
+        guard still() else { return 0 }
+        #if arch(arm64)
+        var state = arm_thread_state64_t()
+        let flavour = thread_state_flavor_t(ARM_THREAD_STATE64)
+        #else
+        var state = x86_thread_state64_t()
+        let flavour = thread_state_flavor_t(x86_THREAD_STATE64)
+        #endif
+        let size = MemoryLayout.size(ofValue: state) / MemoryLayout<natural_t>.size
+        var count = mach_msg_type_number_t(size)
+        let answer = withUnsafeMutablePointer(to: &state) {
+            $0.withMemoryRebound(to: natural_t.self, capacity: size) { thread_get_state(thread, flavour, $0, &count) }
+        }
+        guard answer == KERN_SUCCESS else { return 0 }
+        #if arch(arm64)
+        var frame = UInt(state.__fp)
+        out[0] = UInt(state.__pc) & Self.address
+        #else
+        var frame = UInt(state.__rbp)
+        out[0] = UInt(state.__rip)
+        #endif
+        var found = 1
+        while found < most, frame >= low, frame < high - 16, frame & 7 == 0, let pair = UnsafePointer<UInt>(bitPattern: frame) {
+            // A system framework's return addresses are signed in the bits above.
+            let back = pair[1] & Self.address
+            guard back != 0 else { break }
+            out[found] = back
+            found += 1
+            guard pair[0] > frame else { break }
+            frame = pair[0]
+        }
+        return found
+    }
+
+    private static var address: UInt {
+        #if targetEnvironment(simulator)
+        0x7FFF_FFFF_FFFF
+        #else
+        0x7F_FFFF_FFFF
+        #endif
     }
 }

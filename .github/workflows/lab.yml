@@ -193,6 +193,21 @@ jobs:
           ls -l build
           grep -q 'FILM: done' build/film.log
 
+      # PTLab 3.38: чем занят главный поток на каждом шаге (Lab/Sources/LabProfile.swift); без записи экрана.
+      - name: Замер главного потока
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.phone.outputs.udid }}"
+          xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
+            -personal.appearance modern -personal.language ru -film profile > build/profile.log 2>&1 &
+          LAUNCH=$!
+          for _ in $(seq 1 60); do
+            if grep -q 'FILM: done' build/profile.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          grep -c 'PROFILE:' build/profile.log
+          grep -q 'FILM: done' build/profile.log
+
       - name: Выложить запись
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -201,6 +216,7 @@ jobs:
           path: |
             build/film.mp4
             build/film.log
+            build/profile.log
             build/record.log
             build/xcodebuild.log
           if-no-files-found: ignore
