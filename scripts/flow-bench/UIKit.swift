@@ -44,6 +44,16 @@ public class CGPath {
     public init(roundedRect: CGRect, cornerWidth: CGFloat, cornerHeight: CGFloat, transform: UnsafePointer<Int>?) {}
 }
 
+public final class CGMutablePath: CGPath {
+    /// Everything it is given, in turn.
+    public private(set) var points: [CGPoint] = []
+    public override init() { super.init() }
+    public func move(to point: CGPoint) { points.append(point) }
+    public func addLine(to point: CGPoint) { points.append(point) }
+    public func addCurve(to point: CGPoint, control1: CGPoint, control2: CGPoint) { points += [control1, control2, point] }
+    public func closeSubpath() {}
+}
+
 public enum CGPathFillRule { case evenOdd }
 public final class CGContext { public func addPath(_: CGPath) {}; public func fillPath(using: CGPathFillRule) {} }
 public typealias CFData = Data
@@ -88,10 +98,11 @@ public struct CATransform3D {
 public let CATransform3DIdentity = CATransform3D()
 public func CATransform3DConcat(_ one: CATransform3D, _: CATransform3D) -> CATransform3D { one }
 public func CATransform3DMakeRotation(_: CGFloat, _: CGFloat, _: CGFloat, _: CGFloat) -> CATransform3D { CATransform3D() }
+public func CATransform3DMakeScale(_: CGFloat, _: CGFloat, _: CGFloat) -> CATransform3D { CATransform3D() }
 public func CATransform3DMakeTranslation(_: CGFloat, _: CGFloat, _: CGFloat) -> CATransform3D { CATransform3D() }
 
 public class CALayer {
-    public var bounds = CGRect.zero, position = CGPoint.zero, transform = CATransform3DIdentity
+    public var bounds = CGRect.zero, position = CGPoint.zero, anchorPoint = CGPoint(x: 0.5, y: 0.5), transform = CATransform3DIdentity
     public var frame: CGRect {
         get { CGRect(x: position.x - bounds.width / 2, y: position.y - bounds.height / 2, width: bounds.width, height: bounds.height) }
         set { bounds.size = newValue.size; position = CGPoint(x: newValue.midX, y: newValue.midY) }
@@ -122,10 +133,9 @@ public class CAAnimation {
     public var preferredFrameRateRange = CAFrameRateRange(minimum: 0, maximum: 0, preferred: 0)
 }
 
-public final class CABasicAnimation: CAAnimation {
-    public var fromValue: Any?, toValue: Any?
-    public init(keyPath: String?) {}
-}
+public class CAPropertyAnimation: CAAnimation { public init(keyPath: String?) {} }
+public final class CABasicAnimation: CAPropertyAnimation { public var fromValue: Any?, toValue: Any? }
+public final class CAKeyframeAnimation: CAPropertyAnimation { public var values: [Any]?, keyTimes: [NSNumber]? }
 
 public enum CATransaction {
     public static func begin() {}

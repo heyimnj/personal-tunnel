@@ -21,4 +21,8 @@ sed -E -e 's/@objc private func/func/' -e 's/CADisplayLink\(target: self, select
 } > "$OUT/Spring.swift"
 cp main.swift "$OUT/main.swift"
 swiftc -O -swift-version 5 "$OUT"/{AccentFlow,Spring,main}.swift -I "$OUT" -L "$OUT" -lUIKit -Xlinker -rpath -Xlinker "$OUT" -o "$OUT/flow"
-"$OUT/flow"
+parts=$(nproc)
+for part in $(seq 0 $((parts - 1))); do "$OUT/flow" "$part" "$parts" > "$OUT/$part.txt" & done
+wait
+grep -hv ' runs, ' "$OUT"/*.txt || true
+awk '/ runs, / { runs += $1; failed += $3 } END { print runs " runs, " failed " with faults"; exit failed || !runs }' "$OUT"/*.txt

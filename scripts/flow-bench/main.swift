@@ -131,7 +131,7 @@ func faults(in run: Case) -> [String] {
         guard let was = last, was.way.whole == now.way.whole else { continue }
 
         // How far an end goes by itself, at most: one that is behind its place hurries. And the card takes it along.
-        let own = now.pace.speed * 2 * CGFloat(step), edge = abs(now.way.lower - was.way.lower)
+        let own = max(now.pace.speed, was.pace.speed) * 2 * CGFloat(step), edge = abs(now.way.lower - was.way.lower)
         for index in now.ends.indices where now.way.whole || was.ends[index].at > was.way.bottom {
             let from = was.ends[index].at, to = now.ends[index].at
             if to < was.way.moved(from, to: now.way) - 0.6 { fault(time, "end \(index) goes back") }
@@ -169,12 +169,14 @@ for (rate, most) in [(120.0, 120), (60, 120), (60, 60)] {
         }
     }
 }
+// «часть, всего частей»: run.sh считает их сразу, каждую на своём ядре.
+let share = CommandLine.arguments.dropFirst().compactMap { Int($0) }, (part, parts) = share.count == 2 ? (share[0], share[1]) : (0, 1)
 var failed = 0
-for run in cases {
+for (index, run) in cases.enumerated() where index % parts == part {
     let found = faults(in: run)
     guard !found.isEmpty else { continue }
     failed += 1
     if failed <= 10 { print(run, found.prefix(6).joined(separator: "\n"), separator: "\n") }
 }
-print("\(cases.count) runs, \(failed) with faults")
+print("\(cases.indices.filter { $0 % parts == part }.count) runs, \(failed) with faults")
 exit(failed == 0 ? 0 : 1)

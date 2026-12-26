@@ -1306,6 +1306,86 @@ final class TrafficRing: UIView {
     }
 }
 
+/// The used part of a subscription's traffic bar.
+final class TrafficFill: UIView {
+    override class var layerClass: AnyClass { CAGradientLayer.self }
+    private var paint: CAGradientLayer? { layer as? CAGradientLayer }
+    /// How soft the new colour's front is.
+    private static let soft: CGFloat = 40
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.cornerRadius = 2
+        paint?.startPoint = CGPoint(x: 0, y: 0.5)
+        paint?.endPoint = CGPoint(x: 1, y: 0.5)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    /// Another colour, at once. (The same one again leaves the way to it alone.)
+    func show(_ colour: UIColor) {
+        let old = layer.backgroundColor
+        backgroundColor = colour
+        if layer.backgroundColor != old { finish() }
+    }
+
+    /// `change` gives it another colour. PTLab 3.38 (the owner: as the VPN connects it only changed its colour, and it is to
+    /// be painted smoothly from left to right): `wipes` — the accent, down the marker to the bar's height by then,
+    /// goes on along it; otherwise all of it changes where it is.
+    func turn(wipes: Bool, over time: CFTimeInterval, _ change: () -> Void) {
+        let old = layer.presentation()?.backgroundColor ?? layer.backgroundColor
+        // Turned back on its way: what is painted already is.
+        let half = paint?.colors as? [CGColor], painted = half == nil ? nil : (layer.presentation() as? CAGradientLayer)?.locations
+        change()
+        guard let new = layer.backgroundColor, window != nil, bounds.width > 1 else { return }
+        if let half, let painted {
+            guard new != half[0] else { return }
+            paint?.locations = painted
+            run("colors", from: half, to: [new, new], over: time)
+        } else if wipes, let old, old != new {
+            let soft = Double(Self.soft / bounds.width)
+            paint?.colors = [new, old]
+            run("locations", from: [-soft, 0.0], to: [1.0, 1 + soft], over: 0.32 + 0.26 * Double(min(1, bounds.width / 320)))
+        } else {
+            layer.easeColour("backgroundColor", from: old, to: new, over: time)
+        }
+    }
+
+    private func run(_ path: String, from: [Any], to: [Any], over time: CFTimeInterval) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        turns += 1
+        let turn = turns
+        // Plain again once it is there: its colour follows the theme by itself.
+        CATransaction.setCompletionBlock { [weak self] in
+            if let self, self.turns == turn { self.finish() }
+        }
+        let run = CABasicAnimation(keyPath: path)
+        run.fromValue = from
+        run.toValue = to
+        run.duration = time
+        run.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 0.1, 0.3, 1)
+        run.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        paint?.setValue(to, forKey: path)
+        paint?.add(run, forKey: "turn")
+        CATransaction.commit()
+    }
+
+    private var turns = 0
+
+    private func finish() {
+        guard paint?.colors != nil else { return }
+        turns += 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        paint?.removeAnimation(forKey: "turn")
+        paint?.colors = nil
+        paint?.locations = nil
+        CATransaction.commit()
+    }
+}
+
 /// The head of a subscription: name, pin, refresh spinner, server count, chevron.
 final class SubscriptionHeaderView: SwipeRow {
     let tap = TapControl()
@@ -1377,7 +1457,6 @@ final class SubscriptionHeaderView: SwipeRow {
             track.layer.cornerRadius = 2
             track.backgroundColor = UIColor.label.withAlphaComponent(0.08)
             track.isUserInteractionEnabled = false
-            fill.layer.cornerRadius = 2
             track.addSubview(fill)
             meterLine.isUserInteractionEnabled = false
             meterLine.lineBreakMode = .byTruncatingTail
@@ -1442,7 +1521,7 @@ final class SubscriptionHeaderView: SwipeRow {
     let summary = UILabel(font: Theme.font(13), color: .secondaryLabel)
     private let dot = UIView()
     private let track = UIView()
-    private let fill = UIView()
+    private let fill = TrafficFill()
     private let meterLine = UILabel(font: Theme.font(12), color: .secondaryLabel)
     private var share: CGFloat?
 
@@ -1450,7 +1529,7 @@ final class SubscriptionHeaderView: SwipeRow {
         if summary.text != text { summary.text = text }
         summary.isHidden = text.isEmpty
         dot.backgroundColor = tint
-        fill.backgroundColor = tint
+        fill.show(tint)
         if Trial.servers == .tinted { count.textColor = tint }
         self.share = share
         track.isHidden = share == nil
@@ -1507,11 +1586,10 @@ final class SubscriptionHeaderView: SwipeRow {
     /// The traffic bar's place in the subscription.
     var barFrame: CGRect { convert(track.bounds, from: track) }
 
-    /// PTLab 3.32: `change` gives the traffic bar another colour (`showSummary`); it is seen going there.
-    func easeBar(over time: CFTimeInterval, _ change: () -> Void) {
-        let old = fill.layer.presentation()?.backgroundColor ?? fill.layer.backgroundColor
-        change()
-        fill.layer.easeColour("backgroundColor", from: old, to: fill.layer.backgroundColor, over: time)
+    /// PTLab 3.32: `change` gives the traffic bar another colour (`showSummary`); it is seen going there, or coming in
+    /// from the left.
+    func turnBar(wipes: Bool, over time: CFTimeInterval, _ change: () -> Void) {
+        fill.turn(wipes: wipes, over: time, change)
     }
 
     /// `alpha`: the open head's own card (0 hides it); `clipped`: the head keeps
@@ -2577,16 +2655,17 @@ final class ServerListView: UIScrollView {
         surface.setLive(on, turn)
         switch turn {
         case .atOnce: configureHeader?(surface.header, id)
-        case .fade: turnBar(id, over: 0.45)
+        case .fade: turnBar(id)
         // As the accent comes past it.
         case .flow: break
         }
     }
 
-    /// The traffic bar goes over to the colour it is to have now.
-    private func turnBar(_ id: Int64, over time: CFTimeInterval) {
+    /// The traffic bar goes over to the colour it is to have now: the accent comes along it from the left, and goes from
+    /// all of it at once.
+    private func turnBar(_ id: Int64, over time: CFTimeInterval = 0.45) {
         guard let header = surfaces[id]?.header else { return }
-        header.easeBar(over: time) { configureHeader?(header, id) }
+        header.turnBar(wipes: isBarLit(id), over: time) { configureHeader?(header, id) }
     }
 
     /// The outline of the server the VPN goes through does.
@@ -2623,10 +2702,10 @@ final class ServerListView: UIScrollView {
         }
         passage?.runs = true
         func beside(_ frame: CGRect) -> ClosedRange<CGFloat> { frame.minY - 8 ... frame.maxY + 8 }
-        let bar: SurfaceView.Pass = ({ [weak surface] in surface.map { beside($0.header.barFrame) } }, { [weak self] time in
+        let bar: SurfaceView.Pass = ({ [weak surface] in surface.map { beside($0.header.barFrame) } }, { [weak self] _ in
             guard let self, self.passage?.subscription == id, self.passage?.bar == true else { return }
             self.passage?.bar = false
-            self.turnBar(id, over: max(0.22, time))
+            self.turnBar(id)
         })
         let server: SurfaceView.Pass = ({ [weak self] in
             // Not there while the subscription is closed.
@@ -2649,7 +2728,7 @@ final class ServerListView: UIScrollView {
     private func flowEnded(_ id: Int64) {
         guard let last = passage, last.subscription == id else { return }
         passage = nil
-        if last.bar { turnBar(id, over: 0.45) }
+        if last.bar { turnBar(id) }
         if last.server { turnServer(over: 0.45) }
         reorderSoon()
     }
