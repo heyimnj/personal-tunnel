@@ -1454,7 +1454,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             row.restColor = filled ? tint : ServerRowView.white
             row.tileColor = filled ? SurfaceView.blend(tint, .black, 0.18, traits: row.traitCollection) : SurfaceView.container
             row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
-            let lit = list.live == ServerListView.Live(subscription: subscription.id, node: node.id)
+            let lit = list.isLit(subscription.id, node.id)
             row.card.layer.borderColor = (lit ? SurfaceView.liveColour : tint).resolvedColor(with: list.traitCollection).cgColor
             let ink: UIColor = filled ? .white : .label
             if row.name.textColor != ink { row.name.textColor = ink }

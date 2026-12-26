@@ -490,6 +490,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// place of the system's blur and dimming (`TopVeil`).
     func veilTop() { veilTop(dressed: dressed) }
 
+    /// PTLab 3.37 (the owner, on the info of a server and of a subscription: what comes first stands too
+    /// far under the title): iOS leaves 35 pt above a group, the first one too; there it is 10 now.
+    func raiseTop() { tableView.contentInset.top = -25 }
+
     override func numberOfSections(in _: UITableView) -> Int { sections.count }
     override func tableView(_: UITableView, numberOfRowsInSection section: Int) -> Int { sections[section].rows.count }
     override func tableView(_: UITableView, titleForHeaderInSection section: Int) -> String? { sections[section].header }

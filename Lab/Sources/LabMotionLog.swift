@@ -5,9 +5,13 @@ import UIKit
 /// screen's. Counted: the frames the app was called for, those of them that came later than
 /// a 120 Hz screen's next one, and the longest the app was at work in one go, with all that it sends to the
 /// screen. PTLab 3.36: whatever it was at work on, and what that was: a frame came late around connecting,
-/// and the log did not say why.
+/// and the log did not say why. PTLab 3.37 (the owner: is it 120 Hz?): the rate the screen went at; and the accent on
+/// its way round a subscription (`AccentFlow`) has a line of its own.
 final class LabMotionLog {
+    private let name: String
     private var frames = 0
+    /// How long the screen gave each frame, all of them together.
+    private var given: CFTimeInterval = 0
     private var late = 0
     private var last: CFTimeInterval = 0
     /// When the app went to work; nil: it waits.
@@ -21,7 +25,8 @@ final class LabMotionLog {
     /// What the longest one was busy with.
     private var cause = ""
 
-    init() {
+    init(_ name: String) {
+        self.name = name
         let app = App.shared
         app.tunnel.state.observe(self, fireNow: false) { [weak self] state in self?.happened("VPN \(state)") }
         app.orderChanged.observe(self) { [weak self] in self?.happened("order") }
@@ -35,6 +40,7 @@ final class LabMotionLog {
 
     func begin() {
         frames = 0
+        given = 0
         late = 0
         longest = 0
         cause = ""
@@ -62,6 +68,7 @@ final class LabMotionLog {
     func frame(_ link: CADisplayLink) {
         if frames > 0, link.timestamp - last > 0.0125 { late += 1 }
         frames += 1
+        given += link.targetTimestamp - link.timestamp
         last = link.timestamp
     }
 
@@ -77,7 +84,7 @@ final class LabMotionLog {
         stop()
         guard frames > 10 else { return }
         let why = longest > 1.0 / 120 && !cause.isEmpty ? " (\(cause))" : ""
-        App.shared.core.note(Lf("[lab] Список серверов: %@ кадров, опоздало %@, самый долгий занял %@ мс",
-                                "\(frames)", "\(late)", String(format: "%.1f", longest * 1000)) + why, level: 4)
+        App.shared.core.note(Lf("[lab] %@: %@ кадров, экран %@ Гц, опоздало %@, самый долгий занял %@ мс", name,
+                                "\(frames)", String(format: "%.0f", Double(frames) / max(0.001, given)), "\(late)", String(format: "%.1f", longest * 1000)) + why, level: 4)
     }
 }

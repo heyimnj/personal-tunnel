@@ -15,6 +15,7 @@ final class SubscriptionInfoViewController: FormViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         veilTop()
+        raiseTop()
         navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
     }
 

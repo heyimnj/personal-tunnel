@@ -22,6 +22,7 @@ final class ServerInspectorViewController: FormViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         veilTop()
+        raiseTop()
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in
             guard let self, keys.contains(LatencyService.key(self.subscriptionID, self.tag)) else { return }
