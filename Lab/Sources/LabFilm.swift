@@ -8,7 +8,7 @@ import UIKit
 /// needed to see whether that runs on. Started in any other way PTLab does none of this.
 ///
 /// PTLab 3.38: with `-film profile` nothing is filmed: what the main thread does in each part of a set course of taps
-/// is counted instead (`LabProfile`).
+/// is counted instead (`LabProfile`). PTLab 3.39: with `-film ways` only the servers' panel opens and closes, in several ways.
 enum LabFilm {
     private static var wanted: String? {
         UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["film"] as? String
@@ -54,7 +54,11 @@ enum LabFilm {
     static func start(in window: UIWindow) {
         guard let wanted else { return }
         Task { @MainActor in
-            if wanted == "profile" { await measure(window) } else { await run(window) }
+            switch wanted {
+            case "profile": await measure(window)
+            case "ways": await ways(window)
+            default: await run(window)
+            }
         }
     }
 
@@ -74,13 +78,10 @@ enum LabFilm {
             short.info.announcement = "Серверы обновляются каждый день. Если что-то не работает, сначала обновите подписку, потом напишите в поддержку."
             library.replace(short)
         }
-        let panel = MinimalServersViewController.wrapped()
+        guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { exit(1) }
         window.rootViewController?.present(panel, animated: false)
         await pause(2)
-        guard let list = view(ServerListView.self, in: panel.view) else {
-            print("FILM: no list")
-            exit(1)
-        }
+        let list = panel.labList
         TunnelController.connectTime = lead
         TunnelController.stopTime = 0.2
         let caption = LabFilmCaption(in: window)
@@ -144,7 +145,7 @@ enum LabFilm {
         func open() -> (MinimalServersViewController, ServerListView)? {
             guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { return nil }
             LabProbe.opening(panel) { root.present(panel, animated: true) }
-            return view(ServerListView.self, in: panel.view).map { (panel, $0) }
+            return (panel, panel.labList)
         }
         for wait in [0.05, 0.3, 0.8] {
             app.tunnel.stop()
@@ -266,7 +267,7 @@ enum LabFilm {
         }
         func open() {
             let panel = MinimalServersViewController.wrapped()
-            LabProbe.opening(panel) { home.present(panel, animated: true) }
+            if let panel = panel as? MinimalServersViewController { LabProbe.opening(panel) { home.present(panel, animated: true) } }
         }
         await part("home, nothing happens", 1.5)
         await part("home: connecting", 1) { app.toggleConnection() }
@@ -278,7 +279,8 @@ enum LabFilm {
         weak var closedList: UIView?
         // On its own: what it holds of the panel goes with it.
         @MainActor func inPanel() async {
-            guard let panel = home.presentedViewController, let list = view(ServerListView.self, in: panel.view) else { exit(1) }
+            guard let panel = home.presentedViewController as? MinimalServersViewController else { exit(1) }
+            let list = panel.labList
             (closed, closedList) = (panel, list)
             for (name, id) in [("4", small.id), ("100", big.id), ("500", huge.id)] {
                 for time in ["", ", again"] {
@@ -302,7 +304,9 @@ enum LabFilm {
         await part("home: connects", 2.5) { app.toggleConnection() }
         await part("panel opens again", 0.9) { open() }
         await part("the outline again", 2)
-        await part("panel closes again", 1.5) { if let panel = home.presentedViewController { LabProbe.closing(panel) { panel.dismiss(animated: true) } } }
+        await part("panel closes again", 1.5) {
+            if let panel = home.presentedViewController as? MinimalServersViewController { LabProbe.closing(panel) { panel.dismiss(animated: true) } }
+        }
         await part("and opens at once", 1.5) { open() }
         for line in profile.report() { print("PROFILE:", line) }
         home.dismiss(animated: false)
@@ -313,6 +317,79 @@ enum LabFilm {
         print("PROFILE: with none:", memory())
         print("FILM: done")
         exit(0)
+    }
+
+    /// PTLab 3.39: iOS's own part in the panel's coming and going, and over which views it goes: the same a few times over,
+    /// in several ways.
+    @MainActor
+    private static func ways(_ window: UIWindow) async {
+        await pause(3)
+        guard let root = window.rootViewController, let home = page("MinimalHomeViewController", in: root),
+              let analytics = home.children.first?.view, let settings = page("MinimalSettingsViewController", in: root)?.navigationController?.view else { exit(1) }
+        Prefs.expandedSubscriptions = []
+        await ready()
+        print("WAYS: under the panel: \(LabProbe.count(root.view)) views, of them Home \(LabProbe.count(home.view)), analytics \(LabProbe.count(analytics)), settings \(LabProbe.count(settings))")
+        let places = [(analytics, analytics.superview), (settings, settings.superview)]
+        /// `quiet`: whose colours iOS is not to dim, `gone`: the pages beside Home are in no window, `thin`: nor are the rows that wait.
+        func set(_ stage: UIView?, quiet: (stage: Bool, pages: Bool), gone: Bool) {
+            stage?.tintAdjustmentMode = quiet.stage ? .normal : .automatic
+            for (page, place) in places {
+                page.tintAdjustmentMode = quiet.pages ? .normal : .automatic
+                if gone { page.removeFromSuperview() } else if page.superview == nil { place?.addSubview(page) }
+            }
+        }
+        let ways: [(name: String, stage: Bool, pages: Bool, gone: Bool, thin: Bool)] = [
+            ("as it is", false, false, false, false),
+            ("quiet", true, false, false, false),
+            ("quiet, pages too", true, true, false, false),
+            ("quiet, no pages", true, true, true, false),
+            ("quiet, no pages, thin", true, true, true, true),
+        ]
+        let profile = LabProfile()
+        @MainActor func once(_ name: String, _ round: Int) async {
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { exit(1) }
+            let say = round == 0
+            profile.part("opens, \(name)")
+            if say { LabProbe.opening(panel) { home.present(panel, animated: true) } } else { home.present(panel, animated: true) }
+            await pause(1.1)
+            profile.part("open, \(name)")
+            await pause(0.4)
+            profile.part("closes, \(name)")
+            if say { LabProbe.closing(panel) { panel.dismiss(animated: true) } } else { panel.dismiss(animated: true) }
+            await pause(1.1)
+            profile.part("closed, \(name)")
+            await pause(0.4)
+        }
+        for round in 0 ..< 5 {
+            for way in ways {
+                await ready()
+                set(ServersPanel.shared.waiting?.labStage, quiet: (way.stage, way.pages), gone: way.gone)
+                if way.thin { ServersPanel.shared.waiting?.labList.thinOut() }
+                await pause(0.1)
+                await once(way.name, round)
+            }
+        }
+        // As it was before: closed, it is in no window.
+        set(nil, quiet: (false, false), gone: false)
+        ServersPanel.shared.labWings(false)
+        for round in 0 ..< 4 {
+            await ready()
+            await once("no wings", round)
+        }
+        for name in ways.map(\.name) + ["no wings"] {
+            for what in ["opens", "closes"] {
+                let goes = profile.longest("\(what), \(name)").map { String(format: "%.0f of %.0f", $0.longest, $0.all) }
+                print("WAYS: \(what), \(name): \(goes.joined(separator: ", ")) ms")
+            }
+        }
+        for line in profile.report() { print("PROFILE:", line) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    private static func page(_ name: String, in root: UIViewController) -> UIViewController? {
+        if String(describing: type(of: root)) == name { return root }
+        return root.children.lazy.compactMap { page(name, in: $0) }.first
     }
 
     /// What the app holds: all of it, as iOS counts it, and what of that is views and the like (not their pictures).
@@ -332,7 +409,7 @@ enum LabFilm {
         try? await Task.sleep(nanoseconds: UInt64(time * 1_000_000_000))
     }
 
-    private static func view<Kind: UIView>(_ kind: Kind.Type, in root: UIView) -> Kind? {
+    fileprivate static func view<Kind: UIView>(_ kind: Kind.Type, in root: UIView) -> Kind? {
         if let found = root as? Kind { return found }
         for next in root.subviews {
             if let found = view(kind, in: next) { return found }
@@ -345,11 +422,27 @@ enum LabFilm {
 /// was drawn ahead is drawn once more, and who is told of another tint.
 private final class LabProbe: UIView {
     private var colours = 0, tints = 0
+    /// Each change of its traits, by what it was.
+    private var changes: [String] = []
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         if traitCollection.hasDifferentColorAppearance(comparedTo: previous) { colours += 1 }
+        func parts(_ traits: UITraitCollection?) -> Set<String> {
+            Set((traits?.description.split(separator: ";").last ?? "").split(separator: ",").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " >")) })
+        }
+        let old = parts(previous), new = parts(traitCollection)
+        changes.append(old.subtracting(new).sorted().joined(separator: ", ") + " → " + new.subtracting(old).sorted().joined(separator: ", "))
     }
+
+    private func clear() -> LabProbe {
+        (colours, tints, changes) = (0, 0, [])
+        return self
+    }
+
+    private var said: String { "tints \(tints), colours \(colours), traits \(changes.count)" + (changes.isEmpty ? "" : " (\(changes.joined(separator: " | ")))") }
+
+    static func count(_ view: UIView) -> Int { view.subviews.reduce(1) { $0 + count($1) } }
 
     override func tintColorDidChange() {
         super.tintColorDidChange()
@@ -358,42 +451,47 @@ private final class LabProbe: UIView {
 
     private static func place(in view: UIView?) -> LabProbe? {
         guard let view else { return nil }
-        if let probe = view.subviews.lazy.compactMap({ $0 as? LabProbe }).first {
-            (probe.colours, probe.tints) = (0, 0)
-            return probe
-        }
+        if let probe = view.subviews.lazy.compactMap({ $0 as? LabProbe }).first { return probe.clear() }
         let probe = LabProbe()
         probe.isUserInteractionEnabled = false
         view.insertSubview(probe, at: 0)
-        (probe.colours, probe.tints) = (0, 0)
-        return probe
+        return probe.clear()
     }
 
-    static func opening(_ panel: UIViewController, _ act: () -> Void) {
-        let waited = panel.viewIfLoaded != nil, size = panel.viewIfLoaded?.bounds.size ?? .zero
-        let before = waited ? words(panel.view) : "not made"
-        let inside = place(in: panel.viewIfLoaded)
-        let outside = place(in: ServersPanel.shared.home?.viewIfLoaded)
+    /// Of what the panel shows, of Home and of the page under that.
+    private static func all(_ panel: MinimalServersViewController) -> [(String, LabProbe)] {
+        let home = ServersPanel.shared.home
+        return [("the panel's", panel.isViewLoaded ? panel.labStage : nil), ("Home's", home?.viewIfLoaded), ("the page's under it", home?.children.first?.viewIfLoaded)]
+            .compactMap { name, view in place(in: view).map { (name, $0) } }
+    }
+
+    static func opening(_ panel: MinimalServersViewController, _ act: () -> Void) {
+        let waited = panel.isViewLoaded, frame = panel.labStage.convert(panel.labStage.bounds, to: nil)
+        let before = waited ? words(panel.labStage) : "not made"
+        let probes = all(panel)
         let start = CACurrentMediaTime()
         act()
         let time = CACurrentMediaTime() - start
-        print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms, \(size) then \(panel.view.bounds.size), in a window \(panel.view.window != nil);",
-              "before: \(before); after: \(words(panel.view)); under it: \(words(panel.view.superview))")
-        say("opened", panel, inside, outside)
+        print("PROBE: opens\(waited ? "" : " unprepared") in \(String(format: "%.0f", time * 1000)) ms; it was: \(before), at \(frame)")
+        say("opened", panel, probes)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+            print("PROBE: open: \(words(panel.labStage)), at \(panel.labStage.convert(panel.labStage.bounds, to: nil))")
+        }
     }
 
-    static func closing(_ panel: UIViewController, _ act: () -> Void) {
-        let inside = place(in: panel.view), outside = place(in: ServersPanel.shared.home?.viewIfLoaded)
+    static func closing(_ panel: MinimalServersViewController, _ act: () -> Void) {
+        let probes = all(panel)
         let start = CACurrentMediaTime()
         act()
-        print("PROBE: closes in \(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000)) ms, \(words(panel.view))")
-        say("closed", panel, inside, outside)
+        print("PROBE: closes in \(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000)) ms, \(words(panel.labStage))")
+        say("closed", panel, probes)
     }
 
-    private static func say(_ what: String, _ panel: UIViewController, _ inside: LabProbe?, _ outside: LabProbe?) {
-        for time in [0.0, 0.25, 0.75] {
+    private static func say(_ what: String, _ panel: MinimalServersViewController, _ probes: [(String, LabProbe)]) {
+        for time in [0.1, 0.35, 0.75] {
             DispatchQueue.main.asyncAfter(deadline: .now() + time) {
-                print("PROBE: \(what) \(time) s ago: the panel's colours \(inside?.colours ?? -1), tints \(inside?.tints ?? -1); Home's colours \(outside?.colours ?? -1), tints \(outside?.tints ?? -1)")
+                let place = panel.labStage.superview === panel.view ? "in the sheet" : "in the wings", window = panel.view.window != nil
+                print("PROBE: \(what) \(time) s ago, it is \(place), the sheet in a window \(window);", probes.map { "\($0.0) \($0.1.said)" }.joined(separator: "; "))
             }
         }
     }
@@ -428,6 +526,7 @@ private final class LabScroll: NSObject {
         let link = CADisplayLink(target: scroll, selector: #selector(tick(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
+        (list as? ServerListView)?.labScrolls = true
     }
 
     private init(_ list: UIScrollView, speed: CGFloat, end: CFTimeInterval) {
@@ -437,7 +536,11 @@ private final class LabScroll: NSObject {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
-        guard let list, link.targetTimestamp < end else { link.invalidate(); return }
+        guard let list, link.targetTimestamp < end else {
+            (list as? ServerListView)?.labScrolls = false
+            link.invalidate()
+            return
+        }
         let step = min(1 / 30, link.targetTimestamp - link.timestamp)
         list.contentOffset.y = min(list.contentSize.height - list.bounds.height, list.contentOffset.y + speed * step)
     }

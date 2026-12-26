@@ -85,6 +85,11 @@ final class LabProfile {
         room.part.pointee = names.count - 1
     }
 
+    /// The longest go of each part of this name, and all of its goes together, in milliseconds.
+    func longest(_ name: String) -> [(longest: Double, all: Double)] {
+        zip(names, turns).filter { $0.0 == name }.map { (($0.1.map(\.time).max() ?? 0) * 1000, $0.1.reduce(0) { $0 + $1.time } * 1000) }
+    }
+
     /// Where most of the time went, from the run loop inwards, and what it comes apart into there.
     private static func way(_ stacks: [(names: [String], time: Double)]) -> [String] {
         let all = stacks.reduce(0) { $0 + $1.time }

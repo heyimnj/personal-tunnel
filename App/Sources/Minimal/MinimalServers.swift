@@ -218,6 +218,16 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         super.viewDidLoad()
         view.backgroundColor = MinimalServersViewController.page
         view.tintColor = Theme.accentInk
+        stage.tintColor = Theme.accentInk
+        stage.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        stage.onLayout = { [weak self] in self?.layoutStage() }
+        stage.onTraits = { [weak self] in self?.paintSearch() }
+        // First: each of its parts comes into the window by itself.
+        if !away || !ServersPanel.shared.stand(stage) {
+            stage.frame = view.bounds
+            view.addSubview(stage)
+        }
+        rate.onFrame = { [weak self] in self?.goOff() }
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
         buildList()
@@ -252,6 +262,26 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     let look = ServersPanel.shared.look
     /// On no screen, and not on its way there: it waits for its next opening.
     private var away = false
+    /// All that it shows. While the panel is closed, that stands out of sight in the app's window all the same
+    /// (`ServersPanel.stand`), and comes into the sheet once iOS has that in its place.
+    private let stage = PanelStage()
+
+    private func comeOn() {
+        if stage.superview !== view {
+            stage.frame = view.bounds
+            view.insertSubview(stage, at: 0)
+        }
+        list.isAway = false
+    }
+
+    /// Closing, and out of sight already: before iOS takes the sheet out of the window.
+    private func goOff() {
+        guard isBeingDismissed, stage.superview === view, let window = view.window,
+              let sheet = view.layer.presentation(), let screen = window.layer.presentation(),
+              sheet.convert(CGPoint.zero, to: screen).y >= screen.bounds.maxY else { return }
+        search.resignFirstResponder()
+        if ServersPanel.shared.stand(stage) { list.isAway = true }
+    }
     /// What is still to be done for that.
     private enum Ahead: CaseIterable { case symbols, rows, view, content, layout, picture, rest }
     private var ahead = Ahead.allCases
@@ -277,7 +307,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     /// One piece of what its opening takes. False: there is nothing left to do.
-    func getReady(for home: UIView) -> Bool {
+    func getReady() -> Bool {
         guard let step = ahead.first else { return false }
         var more = false
         switch step {
@@ -286,22 +316,19 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         case .rows:
             more = list.stock(App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }.map(\.id))
         case .view:
-            // Drawn in the colours it is to be shown in: iOS has its own shades of them for a sheet.
-            overrideUserInterfaceStyle = home.traitCollection.userInterfaceStyle
-            if #available(iOS 17.0, *) { traitOverrides.userInterfaceLevel = .elevated }
-            guard !isViewLoaded else { break }
-            away = true
-            loadViewIfNeeded()
-            // As large as iOS makes a sheet, or nearly: there it takes its own size.
-            let top = home.window?.safeAreaInsets.top ?? 0
-            view.frame = CGRect(x: 0, y: 0, width: home.bounds.width, height: home.bounds.height - top - 10)
+            if !isViewLoaded {
+                away = true
+                list.isAway = true
+                loadViewIfNeeded()
+            }
+            ServersPanel.shared.stand(stage)
         case .content:
             catchUp()
         case .layout:
-            if #available(iOS 17.0, *) { view.updateTraitsIfNeeded() }
-            view.layoutIfNeeded()
+            if #available(iOS 17.0, *) { stage.updateTraitsIfNeeded() }
+            stage.layoutIfNeeded()
         case .picture:
-            let drawing = drawing ?? DrawnAhead(view)
+            let drawing = drawing ?? DrawnAhead(stage)
             self.drawing = drawing
             more = drawing.next()
         case .rest:
@@ -315,7 +342,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     func park() -> Bool {
         guard viewIfLoaded?.window == nil, presentingViewController == nil, presentedViewController == nil else { return false }
         away = true
-        overrideUserInterfaceStyle = ServersPanel.shared.style
+        if stage.superview === view {
+            // iOS took it out of the window with the sheet (one that fades out never leaves the screen).
+            list.isAway = true
+            list.thinOut()
+        }
+        ServersPanel.shared.stand(stage)
         closing = false
         touchStart = .zero
         searchOutAtTouch = false
@@ -344,12 +376,12 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     /// It does not come back.
-    func leave() { list.leave() }
+    func leave() { list.leave(with: stage) }
 
     /// It waits on: all but what was drawn of it.
     func giveUpPictures() {
-        guard let view = viewIfLoaded else { return }
-        DrawnAhead.undo(view)
+        guard isViewLoaded else { return }
+        DrawnAhead.undo(stage)
         list.giveUpPictures()
         startAgain()
     }
@@ -357,6 +389,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     #if LAB
     /// For `LabFilm`, which has no fingers: «Порядок серверов»; and what of the panel's own is not as it was made.
     func labOrder() { beginOrdering() }
+    var labStage: UIView { stage }
+    var labList: ServerListView { list }
     var labState: String {
         let typing = search.isFirstResponder ? " (being typed in)" : ""
         let menus = view.subviews.filter { $0 is HoldMenuView }.count
@@ -381,7 +415,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func addBar() -> UIView {
         let bar = UIView()
         bar.backgroundColor = MinimalServersViewController.page
-        view.addSubview(bar)
+        stage.addSubview(bar)
         bar.translatesAutoresizingMaskIntoConstraints = false
         let grabber = UIView()
         grabber.backgroundColor = UIColor.label.withAlphaComponent(0.22)
@@ -393,8 +427,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         grabber.translatesAutoresizingMaskIntoConstraints = false
         bar.addSubview(grabber)
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: view.topAnchor), bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: barHeight),
+            bar.topAnchor.constraint(equalTo: stage.topAnchor), bar.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: stage.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: barHeight),
             grabber.topAnchor.constraint(equalTo: bar.topAnchor, constant: 7), grabber.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             grabber.widthAnchor.constraint(equalToConstant: 36), grabber.heightAnchor.constraint(equalToConstant: 5),
         ])
@@ -469,14 +503,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         panel.contentView.addSubview(barFill)
         panel.contentView.addSubview(row)
         row.pin(to: panel.contentView, insets: UIEdgeInsets(top: 0, left: 6, bottom: 0, right: 6))
-        view.addSubview(panel)
+        stage.addSubview(panel)
         animatedBar = panel
         stylePlus(size: 58)
-        view.addSubview(plusButton)
+        stage.addSubview(plusButton)
         panel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            panel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16), panel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            panel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8), panel.heightAnchor.constraint(equalToConstant: 66),
+            panel.leadingAnchor.constraint(equalTo: stage.leadingAnchor, constant: 16), panel.trailingAnchor.constraint(equalTo: stage.trailingAnchor, constant: -16),
+            panel.bottomAnchor.constraint(equalTo: stage.safeAreaLayoutGuide.bottomAnchor, constant: -8), panel.heightAnchor.constraint(equalToConstant: 66),
             plusButton.centerXAnchor.constraint(equalTo: panel.centerXAnchor), plusButton.centerYAnchor.constraint(equalTo: panel.centerYAnchor),
         ])
         list.contentInset.bottom = 66 + 20
@@ -586,7 +620,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let bar = UIView()
         // The page's own tone, so the first card does not run into the bar.
         bar.backgroundColor = MinimalServersViewController.page
-        view.addSubview(bar)
+        stage.addSubview(bar)
         animatedBar = bar
         bar.translatesAutoresizingMaskIntoConstraints = false
         // The sheet closes with a pull down (and the edge swipe): a grabber says so,
@@ -631,8 +665,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             bar.addSubview(item)
         }
         NSLayoutConstraint.activate([
-            bar.topAnchor.constraint(equalTo: view.topAnchor), bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: barHeight),
+            bar.topAnchor.constraint(equalTo: stage.topAnchor), bar.leadingAnchor.constraint(equalTo: stage.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: stage.trailingAnchor), bar.heightAnchor.constraint(equalToConstant: barHeight),
             grabber.topAnchor.constraint(equalTo: bar.topAnchor, constant: 7), grabber.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             grabber.widthAnchor.constraint(equalToConstant: 36), grabber.heightAnchor.constraint(equalToConstant: 5),
             title.topAnchor.constraint(equalTo: bar.topAnchor, constant: 24), title.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 20),
@@ -937,10 +971,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         reload()
     }
 
-    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
-        super.traitCollectionDidChange(previous)
-        search.layer.borderColor = Self.searchEdge.resolvedColor(with: traitCollection).cgColor
-    }
+    private func paintSearch() { search.layer.borderColor = Self.searchEdge.resolvedColor(with: stage.traitCollection).cgColor }
 
     /// 3.5 beta 4: the sheet is on screen (or on its way): Home's server capsule
     /// turns its chevron down while it is.
@@ -962,12 +993,19 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         catchUp()
         // At its top, the search tucked away.
         placedSearch = false
-        view.setNeedsLayout()
+        stage.setNeedsLayout()
+    }
+
+    /// The sheet is in the window by now, and as large as it is to be.
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        comeOn()
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         rate.on = false
+        ServersPanel.shared.opened(view)
         // From now on it follows the system's theme by itself.
         if overrideUserInterfaceStyle != Theme.userInterfaceStyle { overrideUserInterfaceStyle = Theme.userInterfaceStyle }
         list.prewarm()
@@ -1027,6 +1065,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         rate.on = animated
+        // Pulled down by a finger: from where that lets go.
+        transitionCoordinator?.notifyWhenInteractionChanges { [weak self] _ in
+            self?.rate.on = false
+            self?.rate.on = true
+        }
         list.rest()
         if isBeingDismissed || presentingViewController == nil { Self.shown.set(false) }
     }
@@ -1036,14 +1079,13 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         Self.shown.set(true)
     }
 
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
+    private func layoutStage() {
         layoutBarFill()
         if layout == .header {
             search.frame = CGRect(x: ServerListView.margin, y: 4, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: Self.searchFieldHeight)
         }
-        // Each frame of a subscription on its way open comes here: changed, it is seen to in `traitCollectionDidChange`.
-        if !placedSearch { search.layer.borderColor = Self.searchEdge.resolvedColor(with: traitCollection).cgColor }
+        // Each frame of a subscription on its way open comes here: changed, it is seen to by itself (`onTraits`).
+        if !placedSearch { paintSearch() }
         if !placedSearch, list.bounds.height > 0 {
             placedSearch = true
             list.layoutIfNeeded()
@@ -1473,9 +1515,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     // MARK: List
 
     private func buildList() {
-        list.frame = view.bounds
+        list.frame = stage.bounds
         list.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(list)
+        stage.addSubview(list)
         list.configureHeader = { [weak self] header, id in
             guard let subscription = App.shared.library.subscription(id) else { return }
             // PTLab 3.34: its size first, and once: the mock-ups' one came after everything else, and the
@@ -2087,6 +2129,22 @@ final class SolidCapsule: UIView {
         super.layoutSubviews()
         layer.cornerRadius = bounds.height / 2
         contentView.layer.cornerRadius = bounds.height / 2
+    }
+}
+
+/// All that the panel shows (`MinimalServersViewController.stage`).
+final class PanelStage: UIView {
+    var onLayout: (() -> Void)?
+    var onTraits: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        onTraits?()
     }
 }
 

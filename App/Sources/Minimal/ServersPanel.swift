@@ -12,7 +12,17 @@ final class ServersPanel: NSObject {
     /// It waits for its next opening.
     private var ready: MinimalServersViewController?
     /// While this is what the screen shows and nothing on it moves, there is time.
-    weak var home: MinimalHomeViewController?
+    weak var home: MinimalHomeViewController? {
+        didSet { if let window = home?.viewIfLoaded?.window { self.window = window } }
+    }
+
+    /// All that the closed panel shows stands here: in the app's window, under everything, hidden. As a view comes into a
+    /// window and as it leaves it, iOS goes over every one in it, and the panel has close to a thousand: that came
+    /// between the tap and the sheet's first frame. From one place in the window to another they go as one.
+    private let wings = UIView()
+    private weak var window: UIWindow?
+    /// Where the sheet stood when it was last open.
+    private var place = CGRect.zero
     /// Goes up with all that a panel is made from once and for all (the theme, the accent, the font, the language, the
     /// layout, the size of the text): one made before that does not come back.
     private(set) var look = 0
@@ -25,6 +35,11 @@ final class ServersPanel: NSObject {
 
     override private init() {
         super.init()
+        wings.isHidden = true
+        wings.isUserInteractionEnabled = false
+        wings.accessibilityElementsHidden = true
+        // Drawn in the colours it is to be shown in: iOS has its own shades of them for a sheet.
+        if #available(iOS 17.0, *) { wings.traitOverrides.userInterfaceLevel = .elevated }
         Prefs.appearanceChanged.observe(self) { [weak self] in self?.renew() }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(renew), name: UIContentSizeCategory.didChangeNotification, object: nil)
@@ -35,6 +50,34 @@ final class ServersPanel: NSObject {
 
     /// The theme the panel is to be shown in, where the app follows the system's.
     var style: UIUserInterfaceStyle { home?.viewIfLoaded?.traitCollection.userInterfaceStyle ?? .unspecified }
+
+    /// The panel is open.
+    func opened(_ sheet: UIView) {
+        guard let window = sheet.window else { return }
+        self.window = window
+        place = sheet.convert(sheet.bounds, to: window)
+    }
+
+    /// What a panel shows goes to the wings, or is there already: in the theme and as large as it is to be shown.
+    /// False: there is no window yet.
+    @discardableResult
+    func stand(_ stage: UIView) -> Bool {
+        guard let window else { return false }
+        #if LAB
+        if !hasWings { return false }
+        #endif
+        if wings.superview !== window { window.insertSubview(wings, at: 0) }
+        let screen = window.bounds, top = window.safeAreaInsets.top
+        // As large as iOS makes a sheet: there it takes its own size.
+        let frame = place.maxY == screen.maxY && place.width == screen.width ? place : CGRect(x: 0, y: top, width: screen.width, height: screen.height - top)
+        if wings.frame != frame { wings.frame = frame }
+        if wings.overrideUserInterfaceStyle != style { wings.overrideUserInterfaceStyle = style }
+        guard stage.superview !== wings else { return true }
+        for other in wings.subviews { other.removeFromSuperview() }
+        stage.frame = wings.bounds
+        wings.addSubview(stage)
+        return true
+    }
 
     /// The panel, to be shown.
     func take() -> MinimalServersViewController {
@@ -107,6 +150,13 @@ final class ServersPanel: NSObject {
         asleep()
         active()
     }
+    /// Whether the next panel is in the app's window while it is closed.
+    func labWings(_ on: Bool) {
+        hasWings = on
+        drop()
+        wake()
+    }
+    private var hasWings = true
     /// Nothing waits from now on.
     func labDrop() {
         spare = false
@@ -144,7 +194,7 @@ final class ServersPanel: NSObject {
         let panel = ready ?? MinimalServersViewController()
         ready = panel
         pieces += 1
-        if panel.getReady(for: home.view) { look(after: 0.012) } else { looking = false }
+        if panel.getReady() { look(after: 0.012) } else { looking = false }
     }
 }
 

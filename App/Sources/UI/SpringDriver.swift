@@ -12,6 +12,8 @@ extension CAFrameRateRange {
 /// has forgotten to turn it off does not cost the battery anything.
 final class FullRate {
     private var link: CADisplayLink?
+    /// Each frame meanwhile.
+    var onFrame: (() -> Void)?
 
     var on: Bool {
         get { link != nil }
@@ -37,7 +39,7 @@ final class FullRate {
         init(_ owner: FullRate) { self.owner = owner }
 
         @objc func tick(_ link: CADisplayLink) {
-            if link.timestamp > end { owner?.on = false }
+            if link.timestamp > end { owner?.on = false } else { owner?.onFrame?() }
         }
     }
 }
