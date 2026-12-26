@@ -5,8 +5,9 @@ import UIKit
 /// screen's. Counted: the frames the app was called for, those of them that came later than
 /// a 120 Hz screen's next one, and the longest the app was at work in one go, with all that it sends to the
 /// screen. PTLab 3.36: whatever it was at work on, and what that was: a frame came late around connecting,
-/// and the log did not say why. PTLab 3.37 (the owner: is it 120 Hz?): the rate the screen went at; and the accent on
-/// its way round a subscription (`AccentFlow`) has a line of its own.
+/// and the log did not say why. PTLab 3.37 (the owner: is it 120 Hz?): the rate the screen went at; the accent on
+/// its way round a subscription (`AccentFlow`) has a line of its own; and what has no name here is looked for
+/// (`LabStackSampler`).
 final class LabMotionLog {
     private let name: String
     private var frames = 0
@@ -24,6 +25,7 @@ final class LabMotionLog {
     private var events: [String] = []
     /// What the longest one was busy with.
     private var cause = ""
+    private let sampler = LabStackSampler()
 
     init(_ name: String) {
         self.name = name
@@ -44,6 +46,7 @@ final class LabMotionLog {
         late = 0
         longest = 0
         cause = ""
+        sampler.start()
         work(true)
         // After Core Animation's own (2 000 000): what the frame changed has been sent by then.
         let moments = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
@@ -56,9 +59,15 @@ final class LabMotionLog {
 
     private func work(_ on: Bool) {
         let now = CACurrentMediaTime()
-        if !on, let began, now - began > longest {
-            longest = now - began
-            cause = (events + (filled > 0 ? ["rows \(filled)"] : [])).joined(separator: ", ")
+        if on {
+            sampler.working(since: now)
+        } else {
+            let most = began.map { now - $0 > longest } ?? false
+            sampler.waits(keep: most)
+            if most, let began {
+                longest = now - began
+                cause = (events + (filled > 0 ? ["rows \(filled)"] : [])).joined(separator: ", ")
+            }
         }
         began = on ? now : nil
         filled = 0
@@ -75,15 +84,18 @@ final class LabMotionLog {
     deinit { stop() }
 
     private func stop() {
-        if let observer { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
-        observer = nil
+        guard let observer else { return }
+        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
+        self.observer = nil
+        sampler.stop()
     }
 
     func end() {
         work(false)
         stop()
         guard frames > 10 else { return }
-        let why = longest > 1.0 / 120 && !cause.isEmpty ? " (\(cause))" : ""
+        let causes = [cause, longest > 0.009 ? sampler.names : ""].filter { !$0.isEmpty }.joined(separator: "; ")
+        let why = longest > 1.0 / 120 && !causes.isEmpty ? " (\(causes))" : ""
         App.shared.core.note(Lf("[lab] %@: %@ кадров, экран %@ Гц, опоздало %@, самый долгий занял %@ мс", name,
                                 "\(frames)", String(format: "%.0f", Double(frames) / max(0.001, given)), "\(late)", String(format: "%.1f", longest * 1000)) + why, level: 4)
     }

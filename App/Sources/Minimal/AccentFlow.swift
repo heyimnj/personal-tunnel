@@ -35,7 +35,7 @@ import UIKit
 /// frames the picture has a single row, drawn for each. Once the card stands, the rest of
 /// the run is drawn ahead again.
 final class AccentFlow: NSObject {
-    /// Over the card, inside its rounded corners. The card's marker is to be hidden meanwhile: it
+    /// Over the card, of its shape by itself. The card's marker is to be hidden meanwhile: it
     /// is drawn here.
     let layer = CALayer()
 
@@ -91,7 +91,7 @@ final class AccentFlow: NSObject {
     }
 
     /// All of a card but what is further in than the marker is wide, for a card of any size: the corners as they
-    /// are, the sides between them drawn out. Outside it is square: the card's own corners cut it.
+    /// are, the sides between them drawn out.
     private static func frame(_ radius: CGFloat) -> CGImage? {
         if let last = lastFrame, last.radius == radius { return last.image }
         let all = CGRect(x: 0, y: 0, width: 2 * radius + 2, height: 2 * radius + 2), format = UIGraphicsImageRendererFormat()
@@ -100,7 +100,7 @@ final class AccentFlow: NSObject {
         format.preferredRange = .standard
         let image = UIGraphicsImageRenderer(size: all.size, format: format).image { context in
             let inner = max(0, radius - width)
-            context.cgContext.addRect(all)
+            context.cgContext.addPath(CGPath(roundedRect: all, cornerWidth: radius, cornerHeight: radius, transform: nil))
             context.cgContext.addPath(CGPath(roundedRect: all.insetBy(dx: width, dy: width), cornerWidth: inner, cornerHeight: inner, transform: nil))
             context.cgContext.fillPath(using: .evenOdd)
         }
@@ -521,13 +521,15 @@ final class AccentFlow: NSObject {
     private func place() {
         let way = train.way, tip = way.radius + Self.width, side = 2 * way.radius + 2
         let room = CGRect(x: 0, y: way.top, width: way.width, height: way.foot - way.top)
-        layer.frame = CGRect(x: 0, y: 0, width: way.width, height: way.card)
+        // (Not its frame: a swiped card takes it aside.)
+        layer.bounds = CGRect(x: 0, y: 0, width: way.width, height: way.card)
+        layer.position = CGPoint(x: way.width / 2, y: way.card / 2)
         // Both in the card's own coordinates.
         rim.frame = room
         ground.frame = CGRect(x: 0, y: room.minY, width: tip, height: room.height)
         for holder in [rim, ground] { holder.bounds.origin = CGPoint(x: 0, y: room.minY) }
         shape.frame = ground.bounds
-        shape.path = SurfaceView.edgePath(height: room.height, top: way.head ? way.radius : 0, bottom: way.whole ? way.radius : 0, outset: 0.5)
+        shape.path = SurfaceView.edgePath(height: room.height, top: way.head ? way.radius : 0, bottom: way.whole ? way.radius : 0)
         // Its corners are at the ends of the card that are on the way; at the others it has only its sides.
         let over = way.head ? 0 : side, under = way.whole ? 0 : side
         frame.frame = CGRect(x: 0, y: room.minY - over, width: room.width, height: room.height + over + under)
@@ -548,7 +550,7 @@ final class AccentFlow: NSObject {
             guard to > from, let edge = rest.sublayers?.first as? CAShapeLayer else { continue }
             rest.frame = CGRect(x: 0, y: from, width: tip, height: to - from)
             edge.frame = CGRect(x: 0, y: -from, width: tip, height: way.card)
-            edge.path = SurfaceView.edgePath(height: way.card, radius: way.radius, outset: 0.5)
+            edge.path = SurfaceView.edgePath(height: way.card, radius: way.radius)
         }
     }
 
@@ -598,6 +600,14 @@ final class AccentFlow: NSObject {
         #if LAB
         motion.begin()
         #endif
+    }
+
+    /// The card stands so far aside: it is being swiped.
+    func move(aside: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.transform = CATransform3DMakeTranslation(aside, 0, 0)
+        CATransaction.commit()
     }
 
     /// The card is this high now. What runs round it goes on from where it is.

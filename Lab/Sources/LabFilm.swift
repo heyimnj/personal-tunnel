@@ -10,30 +10,40 @@ enum LabFilm {
 
     /// How the subscription stands as the VPN connects, and when its head is tapped, seconds from then on.
     private struct Take {
-        let name: String, subscription: String
+        let name: String, count: Int
         var opened = false
         var taps: [Double] = []
+
+        init(_ name: String, _ count: Int, opened: Bool = false, taps: [Double] = []) {
+            self.name = name
+            self.count = count
+            self.opened = opened
+            self.taps = taps
+        }
     }
 
-    private static let takes: [Take] = {
-        let short = "Лаборатория · Мир", long = "Лаборатория · 100 серверов"
-        return [
-            Take(name: "closed", subscription: short),
-            Take(name: "opened", subscription: short, opened: true),
-            Take(name: "opens .10", subscription: short, taps: [0.10]),
-            Take(name: "opens .40", subscription: short, taps: [0.40]),
-            Take(name: "opens .80", subscription: short, taps: [0.80]),
-            Take(name: "closes .30", subscription: short, opened: true, taps: [0.30]),
-            Take(name: "closes .60", subscription: short, opened: true, taps: [0.60]),
-            Take(name: "closes 1.1", subscription: short, opened: true, taps: [1.10]),
-            Take(name: "to and fro", subscription: short, taps: [0.25, 0.55, 0.85, 1.15]),
-            Take(name: "while it opens", subscription: short, taps: [-0.15]),
-            Take(name: "while it closes", subscription: short, opened: true, taps: [-0.15]),
-            Take(name: "long", subscription: long, opened: true),
-            Take(name: "long, closes .50", subscription: long, opened: true, taps: [0.50]),
-            Take(name: "long, opens .30", subscription: long, taps: [0.30]),
-        ]
-    }()
+    /// The lab's subscriptions by how many servers they have: 4 are all in sight, 100 are not.
+    private static let takes = [
+        Take("closed", 4),
+        Take("opened", 4, opened: true),
+        Take("opens .10", 4, taps: [0.10]),
+        Take("opens .40", 4, taps: [0.40]),
+        Take("opens .80", 4, taps: [0.80]),
+        Take("closes .30", 4, opened: true, taps: [0.30]),
+        Take("closes .60", 4, opened: true, taps: [0.60]),
+        Take("closes 1.1", 4, opened: true, taps: [1.10]),
+        Take("to and fro", 4, taps: [0.25, 0.55, 0.85, 1.15]),
+        Take("while it opens", 4, taps: [-0.15]),
+        Take("while it closes", 4, opened: true, taps: [-0.15]),
+        Take("long", 100, opened: true),
+        Take("long, opens .30", 100, taps: [0.30]),
+        Take("long, closes .50", 100, opened: true, taps: [0.50]),
+        Take("long, closes 1.0", 100, opened: true, taps: [1.0]),
+    ]
+
+    private static func subscription(_ count: Int) -> Subscription? {
+        App.shared.library.subscriptions.first { $0.nodes.count == count }
+    }
 
     static func start(in window: UIWindow) {
         guard isWanted else { return }
@@ -46,6 +56,16 @@ enum LabFilm {
     @MainActor
     private static func run(_ window: UIWindow) async {
         await pause(2.5)
+        // With a limit it has a traffic bar, with a word of its provider's a taller head.
+        App.shared.store.update { library in
+            guard var short = library.subscriptions.first(where: { $0.nodes.count == 4 }) else { return }
+            let gb: Int64 = 1_073_741_824
+            short.info.downloadBytes = 41 * gb
+            short.info.uploadBytes = 5 * gb
+            short.info.totalBytes = 90 * gb
+            short.info.announcement = "Серверы обновляются каждый день. Если что-то не работает, сначала обновите подписку, потом напишите в поддержку."
+            library.replace(short)
+        }
         let panel = MinimalServersViewController.wrapped()
         window.rootViewController?.present(panel, animated: false)
         await pause(2)
@@ -57,7 +77,7 @@ enum LabFilm {
         TunnelController.stopTime = 0.2
         let caption = LabFilmCaption(in: window)
         for (index, take) in takes.enumerated() {
-            guard let subscription = App.shared.library.subscriptions.first(where: { $0.name == take.subscription }) else { continue }
+            guard let subscription = subscription(take.count) else { continue }
             let id = subscription.id
             if App.shared.tunnel.state.value != .disconnected {
                 App.shared.tunnel.stop()
@@ -75,7 +95,7 @@ enum LabFilm {
             }
             await pause(lead + 2.8)
         }
-        if let subscription = App.shared.library.subscriptions.first(where: { $0.name == takes[0].subscription }), let node = subscription.nodes.first {
+        if let subscription = subscription(4), let node = subscription.nodes.first {
             for page in [ServerInspectorViewController(node: node, subscription: subscription), SubscriptionInfoViewController(subscription.id)] as [UIViewController] {
                 caption.show(page is SubscriptionInfoViewController ? "info: subscription" : "info: server", from: CACurrentMediaTime())
                 let navigation = UINavigationController(rootViewController: page)

@@ -1868,9 +1868,11 @@ final class SurfaceView: UIView {
             for pass in passes { run.tell(at: pass.place, pass.told) }
             flow = (run, done)
             CarryLook.withoutActions {
-                plate.layer.insertSublayer(run.layer, above: edge)
+                // Over the filters, whose last one lay on it at the card's right side, under the servers.
+                layer.insertSublayer(run.layer, above: filters.layer)
                 edge.isHidden = true
             }
+            if plate.frame.minX != 0 { run.move(aside: plate.frame.minX) }
             run.run(after: delay) { [weak self, weak run] in
                 guard let self, let run, self.flow?.run === run else { return }
                 self.endFlow(cut: false)
@@ -2103,6 +2105,7 @@ final class SurfaceView: UIView {
         // surface's side (the list clips it at the screen's edge).
         let shift = open ? 0 : pull
         let plateFrame = CGRect(x: -shift, y: 0, width: bounds.width, height: bounds.height)
+        if plate.frame.minX != plateFrame.minX { flow?.run.move(aside: plateFrame.minX) }
         if plate.frame != plateFrame { plate.frame = plateFrame }
         let showEdge = showsEdge
         // PTLab 3.10 (the owner: swiped, the edge stood in three pieces at once — the card's
@@ -2590,10 +2593,15 @@ final class ServerListView: UIScrollView {
     private func turnServer(over time: CFTimeInterval) {
         guard let live else { return }
         forget(live)
-        if let row = rows[Self.key(live.subscription, live.node)] {
+        if let row = shownRow(live) {
             row.easeOutline(over: time) { configureRow?(row, row.key.subscription, row.key.node) }
         }
         lookAhead()
+    }
+
+    /// The server's row as it is seen, on its way into its closing subscription's head too.
+    private func shownRow(_ live: Live) -> ServerRowView? {
+        rows[Self.key(live.subscription, live.node)] ?? leaving[live.subscription]?.parts.first { $0.row.key.node == live.node }?.row
     }
 
     /// The accent sets off round the subscription that waits for it.
@@ -2623,7 +2631,7 @@ final class ServerListView: UIScrollView {
         let server: SurfaceView.Pass = ({ [weak self] in
             // Not there while the subscription is closed.
             guard let self, let live = self.live else { return nil }
-            return self.rows[Self.key(live.subscription, live.node)].map { beside($0.frame) }
+            return self.shownRow(live).map { beside($0.frame) }
         }, { [weak self] time in
             guard let self, self.passage?.subscription == id, self.passage?.server == true else { return }
             self.passage?.server = false
