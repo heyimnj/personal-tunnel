@@ -574,7 +574,8 @@ final class AccentFlow: NSObject {
 
     /// The moment `train` is at.
     private var clock: CFTimeInterval = 0
-    /// The rest of the run is drawn ahead and plays by itself; how many frames the card has stood still for.
+    /// The rest of the run is drawn ahead and plays by itself; how many frames the card has stood still for. (Nor is it
+    /// drawn ahead at the start, while the app is busy with what else the connection changes.)
     private var plays = false, still = 0
     private var done: (() -> Void)?
     /// What is beside the marker, and is to be told as the accent comes past.
@@ -590,7 +591,6 @@ final class AccentFlow: NSObject {
     func run(after delay: CFTimeInterval, done: @escaping () -> Void) {
         self.done = done
         clock = CACurrentMediaTime() + delay
-        play()
         let pulse = CADisplayLink(target: self, selector: #selector(beat(_:)))
         pulse.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         pulse.add(to: .main, forMode: .common)
@@ -671,8 +671,8 @@ final class AccentFlow: NSObject {
         // What is drawn here is on the screen between one refresh and two after `timestamp`, and what plays by
         // itself is where it belongs at that time: half-way there is no jump between them to be seen.
         let now = link.targetTimestamp + (link.targetTimestamp - link.timestamp) / 2
-        _ = follow()
-        if now > clock {
+        let turned = follow(), runs = now > clock
+        if runs {
             train.run(for: now - clock)
             clock = now
         }
@@ -687,10 +687,11 @@ final class AccentFlow: NSObject {
             let done = done
             self.done = nil
             done?()
-        } else if !plays {
-            still += 1
-            if still > 3 { play() } else { draw() }
+            return
         }
+        guard !plays else { return }
+        still += 1
+        if still > 3 { play() } else if runs || turned { draw() }
     }
 
     #if LAB
@@ -725,7 +726,7 @@ final class AccentFlow: NSObject {
 
 extension CALayer {
     /// The colour at `path` — the layer holds `new` already — is seen going there from `old`.
-    func easeColour(_ path: String, from old: CGColor?, to new: CGColor?, after delay: CFTimeInterval, over time: CFTimeInterval) {
+    func easeColour(_ path: String, from old: CGColor?, to new: CGColor?, over time: CFTimeInterval) {
         // Turned back half-way: `old` is what showed then.
         removeAnimation(forKey: "ease." + path)
         guard let old, let new, old != new else { return }
@@ -734,8 +735,6 @@ extension CALayer {
         ease.toValue = new
         ease.duration = time
         ease.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        ease.beginTime = CACurrentMediaTime() + delay
-        ease.fillMode = .backwards
         add(ease, forKey: "ease." + path)
     }
 }

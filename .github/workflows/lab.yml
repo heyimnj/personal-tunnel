@@ -15,17 +15,21 @@ on:
       runner:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
+      film:
+        description: "yes — не собирать IPA, а снять обводку подписки в симуляторе (Lab/Sources/LabFilm.swift)"
+        default: "no"
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ inputs.film == 'yes' && 'film' || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
+    if: inputs.film != 'yes'
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -103,5 +107,100 @@ jobs:
         with:
           name: lab-build-log-${{ github.run_number }}
           path: build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # PTLab 3.37 (владелец: «можешь симулировать ситуацию или как угодно»): PTLab сам подключается, открывает и
+  # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
+  film:
+    name: Запись обводки в симуляторе
+    if: inputs.film == 'yes'
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Xcode
+        run: |
+          set -euo pipefail
+          XCODE="$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Симулятор
+        id: phone
+        run: |
+          set -euo pipefail
+          UDID="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          found = [(runtime, device) for runtime, devices in json.load(sys.stdin)["devices"].items() if "iOS" in runtime for device in devices if device["name"].startswith("iPhone")]
+          found.sort(key=lambda item: ([int(part) for part in item[0].rsplit("iOS-", 1)[1].split("-")], item[1]["name"].endswith(" Pro"), item[1]["name"]))
+          print(found[-1][1]["name"], found[-1][0], file=sys.stderr)
+          print(found[-1][1]["udid"])')"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+
+      - name: Проект Xcode
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip
+          echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          cd Lab && "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Компиляция
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          set +e
+          xcodebuild -project Lab/PTLab.xcodeproj -scheme PTLab \
+            -configuration Release -destination "platform=iOS Simulator,id=${{ steps.phone.outputs.udid }}" \
+            -derivedDataPath build/DerivedData \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES \
+            build > build/xcodebuild.log 2>&1
+          status=$?
+          set -e
+          grep -E "error: " build/xcodebuild.log | grep -v "^ " | sed "s|$PWD/||" | cut -c1-260 | sort -u | head -40 || true
+          grep -E "BUILD (SUCCEEDED|FAILED)" build/xcodebuild.log || true
+          exit $status
+
+      - name: Запись
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.phone.outputs.udid }}"
+          xcrun simctl bootstatus "$UDID" -b | tail -1
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" build/DerivedData/Build/Products/Release-iphonesimulator/PTLab.app
+          sleep 20
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mp4 > build/record.log 2>&1 &
+          RECORD=$!
+          sleep 3
+          xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
+            -personal.appearance modern -personal.language ru -film yes > build/film.log 2>&1 &
+          LAUNCH=$!
+          for _ in $(seq 1 150); do
+            if grep -q 'FILM: done' build/film.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
+            sleep 2
+          done
+          sleep 1
+          kill -INT "$RECORD"
+          wait "$RECORD" || true
+          tail -60 build/film.log
+          ls -l build
+          grep -q 'FILM: done' build/film.log
+
+      - name: Выложить запись
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lab-film-${{ github.run_number }}
+          path: |
+            build/film.mp4
+            build/film.log
+            build/record.log
+            build/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7

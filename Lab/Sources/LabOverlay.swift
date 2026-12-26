@@ -5,6 +5,7 @@ import UIKit
 /// to get it out of the way.
 enum LabOverlay {
     static func install(in window: UIWindow) {
+        LabFilm.start(in: window)
         let button = LabFlaskButton(frame: CGRect(x: 0, y: window.bounds.height * 0.42, width: 34, height: 44))
         button.autoresizingMask = [.flexibleTopMargin, .flexibleBottomMargin, .flexibleRightMargin]
         button.addAction(UIAction { [weak window] _ in

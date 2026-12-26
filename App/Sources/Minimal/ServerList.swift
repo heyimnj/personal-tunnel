@@ -1012,22 +1012,15 @@ final class ServerRowView: SwipeRow {
 
     /// PTLab 3.32: `change` gives the chosen server's outline another colour (and its tick, 3.35);
     /// it is seen going there.
-    func easeOutline(after delay: CFTimeInterval, over time: CFTimeInterval, _ change: () -> Void) {
+    func easeOutline(over time: CFTimeInterval, _ change: () -> Void) {
         let old = card.layer.borderWidth > 0 ? card.layer.presentation()?.borderColor ?? card.layer.borderColor : nil
         let tick = check.tintColor
         change()
         guard let old, card.layer.borderWidth > 0 else { return }
-        card.layer.easeColour("borderColor", from: old, to: card.layer.borderColor, after: delay, over: time)
+        card.layer.easeColour("borderColor", from: old, to: card.layer.borderColor, over: time)
         let next = check.tintColor
         check.tintColor = tick
-        UIView.animate(withDuration: time, delay: delay, options: [.allowUserInteraction]) { self.check.tintColor = next }
-    }
-
-    /// What `easeOutline` has yet to show is off: `change` gives back the colours it had.
-    func dropOutline(_ change: () -> Void) {
-        card.layer.easeColour("borderColor", from: nil, to: nil, after: 0, over: 0)
-        check.layer.removeAllAnimations()
-        change()
+        UIView.animate(withDuration: time, delay: 0, options: [.allowUserInteraction]) { self.check.tintColor = next }
     }
 
     func bind(_ subscription: Int64, _ node: String) { key = (subscription, node) }
@@ -1515,10 +1508,10 @@ final class SubscriptionHeaderView: SwipeRow {
     var barFrame: CGRect { convert(track.bounds, from: track) }
 
     /// PTLab 3.32: `change` gives the traffic bar another colour (`showSummary`); it is seen going there.
-    func easeBar(after delay: CFTimeInterval, over time: CFTimeInterval, _ change: () -> Void) {
+    func easeBar(over time: CFTimeInterval, _ change: () -> Void) {
         let old = fill.layer.presentation()?.backgroundColor ?? fill.layer.backgroundColor
         change()
-        fill.layer.easeColour("backgroundColor", from: old, to: fill.layer.backgroundColor, after: delay, over: time)
+        fill.layer.easeColour("backgroundColor", from: old, to: fill.layer.backgroundColor, over: time)
     }
 
     /// `alpha`: the open head's own card (0 hides it); `clipped`: the head keeps
@@ -1840,11 +1833,12 @@ final class SurfaceView: UIView {
     /// The colour of its edge now.
     var edgeColour: UIColor? { isLive ? Self.liveColour : accent }
     private var edgeInk: CGColor? { edgeColour?.resolvedColor(with: traitCollection).cgColor }
-    /// The accent on its way round the card (`AccentFlow`), when it set off, and whom to tell of its end.
-    private var flow: (run: AccentFlow, start: CFTimeInterval, done: (Bool) -> Void)?
+    /// The accent on its way round the card (`AccentFlow`), and whom to tell of its end.
+    private var flow: (run: AccentFlow, done: () -> Void)?
     var isFlowing: Bool { flow != nil }
-    /// When it is at a height of the card on its way down the edge, from its start; nil: it is not on its way.
-    func accentReaches(_ y: CGFloat) -> CFTimeInterval? { flow?.run.reaches(y) }
+    /// Something beside the edge: where it is now, heights of the card; and whom to tell as the accent comes
+    /// past it, in so long a time.
+    typealias Pass = (place: () -> ClosedRange<CGFloat>?, told: (CFTimeInterval) -> Void)
 
     /// How the edge takes its new colour.
     enum Turn {
@@ -1852,9 +1846,8 @@ final class SurfaceView: UIView {
         /// From one colour to the other where it is.
         case fade
         /// The accent runs once round the card and into the edge; `seen`: the part of the card's
-        /// height in sight; `done`: it is in, or was cut short — true: before it came to the edge,
-        /// and the edge is in its own colour as before.
-        case flow(after: CFTimeInterval, seen: ClosedRange<CGFloat>, done: (Bool) -> Void)
+        /// height in sight, whenever it is asked for; `done`: it is in, or was cut short.
+        case flow(after: CFTimeInterval, seen: () -> ClosedRange<CGFloat>, passes: [Pass], done: () -> Void)
     }
 
     func setLive(_ live: Bool, _ turn: Turn) {
@@ -1868,11 +1861,12 @@ final class SurfaceView: UIView {
             paintEdge()
         case .fade:
             paintEdge()
-            edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.45)
-        case let .flow(delay, seen, done):
+            edge.easeColour("fillColor", from: old, to: edge.fillColor, over: 0.45)
+        case let .flow(delay, seen, passes, done):
             guard let own = accent?.resolvedColor(with: traitCollection).cgColor, let ink = edgeInk else { return }
-            let run = AccentFlow(size: plate.bounds.size, radius: edgeRadius, seen: seen, from: own, to: ink)
-            flow = (run, CACurrentMediaTime() + delay, done)
+            let run = AccentFlow(size: plate.bounds.size, radius: edgeRadius, from: own, to: ink, seen: seen)
+            for pass in passes { run.tell(at: pass.place, pass.told) }
+            flow = (run, done)
             CarryLook.withoutActions {
                 plate.layer.insertSublayer(run.layer, above: edge)
                 edge.isHidden = true
@@ -1884,23 +1878,21 @@ final class SurfaceView: UIView {
         }
     }
 
-    /// The accent is in, or the card opens, closes or is swiped meanwhile: the edge itself is in
-    /// the accent colour from here on, if the accent has come to it.
+    /// The accent is in, or the card is swiped open meanwhile, or the VPN gone: the edge itself is in
+    /// the accent colour from here on.
     private func endFlow(cut: Bool) {
         guard let flow else { return }
         self.flow = nil
-        let early = cut && CACurrentMediaTime() < flow.start + flow.run.arrival
-        if early { isLive = false }
         let old = edge.fillColor
         CarryLook.withoutActions { edge.isHidden = !showsEdge }
         paintEdge()
         if cut {
-            edge.easeColour("fillColor", from: old, to: edge.fillColor, after: 0, over: 0.2)
+            edge.easeColour("fillColor", from: old, to: edge.fillColor, over: 0.2)
             flow.run.fade()
         } else {
             flow.run.layer.removeFromSuperlayer()
         }
-        flow.done(early)
+        flow.done()
     }
 
     private func paintEdge() {
@@ -2132,7 +2124,10 @@ final class SurfaceView: UIView {
         // card and its edge are smoothed together at that one corner.
         if plate.clipsToBounds != showEdge { plate.clipsToBounds = showEdge }
         if showEdge, plate.bounds.size != edgeSize || plate.layer.cornerRadius != edgeRadius {
-            endFlow(cut: true)
+            // PTLab 3.37 (the owner: the accent is to run on while a subscription opens or closes): it
+            // goes round the card as high as that is now. Only a card of another width is another one.
+            if plate.bounds.width != edgeSize.width || plate.layer.cornerRadius != edgeRadius { endFlow(cut: true) }
+            flow?.run.fit(plate.bounds.height)
             edgeSize = plate.bounds.size
             edgeRadius = plate.layer.cornerRadius
             // 2.93 (the owner: the edge jumped as the card opened and closed, and on the thin
@@ -2488,9 +2483,18 @@ final class ServerListView: UIScrollView {
         case flow
     }
 
-    /// The subscription the accent is yet to run round: once everything stands, for a card that still opens
-    /// or closes would cut it short. `moved`: the VPN went over to it, and did not just connect.
-    private var flowDue: (id: Int64, moved: Bool)?
+    /// The accent is to run round this subscription, or does.
+    private struct Passage {
+        let subscription: Int64
+        /// On its way. Until then all there is in the subscription has its own colour.
+        var runs = false
+        /// What stands beside the edge and is still in its own colour: it takes the accent as that comes past.
+        /// The traffic bar; and the server, unless the VPN went over to it from another one.
+        var bar = true
+        var server: Bool
+    }
+
+    private var passage: Passage?
     /// The accent leaves the edge a few hundredths later (`AccentFlow`): it is ready by then.
     private static let flowWait: CFTimeInterval = 0.05
     /// The subscriptions are to change places once the accent is in.
@@ -2498,16 +2502,21 @@ final class ServerListView: UIScrollView {
     /// They may now: what the list shows is to be given again.
     var onOrderDue: (() -> Void)?
 
-    private var isFlowing: Bool { flowDue != nil || surfaces.values.contains { $0.isFlowing } }
+    /// The subscription's edge is in the accent already, or the accent is on its way round it.
+    func isLit(_ subscription: Int64) -> Bool {
+        live?.subscription == subscription && (passage?.subscription != subscription || passage?.runs == true)
+    }
 
-    /// It is in the accent already, or the accent is on its way round it.
-    func isLit(_ subscription: Int64) -> Bool { live?.subscription == subscription && flowDue?.id != subscription }
+    /// Its traffic bar.
+    func isBarLit(_ subscription: Int64) -> Bool {
+        live?.subscription == subscription && !(passage?.subscription == subscription && passage?.bar == true)
+    }
 
     /// A server of it. PTLab 3.37 (the owner: with the subscription open the server seemed to take the accent
-    /// sooner): it has its subscription's colour as long as that waits for the accent, unless the VPN
-    /// went over to it (3.34: outlined in the accent at once).
+    /// sooner): it has its subscription's colour until the accent in the edge has come down to it, unless
+    /// the VPN went over to it (3.34: outlined in the accent at once).
     func isLit(_ subscription: Int64, _ node: String) -> Bool {
-        live == Live(subscription: subscription, node: node) && (isLit(subscription) || flowDue?.moved == true)
+        live == Live(subscription: subscription, node: node) && !(passage?.subscription == subscription && passage?.server == true)
     }
 
     func setLive(_ next: Live?, _ coming: Coming) {
@@ -2519,18 +2528,22 @@ final class ServerListView: UIScrollView {
         // subscription's colour first, and in the accent only once the VPN went through it): it is
         // outlined in the accent at once.
         let moved = last != nil && next != nil
-        if last?.subscription != next?.subscription {
-            flowDue = nil
+        if last?.subscription == next?.subscription {
+            // Another server of it, with the accent on its way.
+            passage?.server = false
+        } else {
+            passage = nil
             for section in sections where section.id == last?.subscription || section.id == next?.subscription {
                 guard let surface = surfaces[section.id] else { continue }
                 let on = section.id == next?.subscription
                 if on, coming == .flow, !section.standalone, !UIAccessibility.isReduceMotionEnabled {
-                    flowDue = (section.id, moved)
+                    passage = Passage(subscription: section.id, server: !moved)
                 } else {
                     light(surface, section.id, on, coming == .atOnce ? .atOnce : .fade)
                 }
             }
-            startFlowSoon()
+            // Once all that goes on now is over: a server just connected may be on its way up its subscription.
+            if passage != nil { DispatchQueue.main.async { [weak self] in self?.startFlow() } }
             reorderSoon()
         }
         for row in rows.values {
@@ -2541,101 +2554,96 @@ final class ServerListView: UIScrollView {
                 configureRow?(row, row.key.subscription, row.key.node)
                 continue
             }
-            // One whose subscription waits for the accent keeps its colour, and takes the other with it (`startFlow`).
-            row.easeOutline(after: 0, over: 0.5) { configureRow?(row, row.key.subscription, row.key.node) }
+            row.easeOutline(over: 0.5) { configureRow?(row, row.key.subscription, row.key.node) }
         }
         forget(last)
         forget(next)
         lookAhead()
     }
 
-    /// The rows not in use that show this server are to be filled anew.
+    /// The rows not in use that show this server are to be filled anew, one on its way into its closing
+    /// subscription's head among them.
     private func forget(_ live: Live?) {
         guard let live else { return }
-        for row in pool where row.key.subscription == live.subscription && row.key.node == live.node { row.edition = -1 }
+        let gone = leaving[live.subscription]?.parts.map(\.row) ?? []
+        for row in pool + gone where row.key.subscription == live.subscription && row.key.node == live.node { row.edition = -1 }
     }
 
     /// The subscription's edge and its traffic bar.
     private func light(_ surface: SurfaceView, _ id: Int64, _ on: Bool, _ turn: SurfaceView.Turn) {
         surface.setLive(on, turn)
         switch turn {
-        case .atOnce:
-            configureHeader?(surface.header, id)
-        case .fade:
-            surface.header.easeBar(after: 0, over: 0.45) { configureHeader?(surface.header, id) }
-        case let .flow(wait, _, _):
-            let times = Self.beside(surface, surface.header.barFrame)
-            surface.header.easeBar(after: wait + times.after, over: times.over) { configureHeader?(surface.header, id) }
+        case .atOnce: configureHeader?(surface.header, id)
+        case .fade: turnBar(id, over: 0.45)
+        // As the accent comes past it.
+        case .flow: break
         }
     }
 
-    /// When the accent in the subscription's edge goes past something beside it, and for how long.
-    private static func beside(_ surface: SurfaceView, _ frame: CGRect) -> (after: CFTimeInterval, over: CFTimeInterval) {
-        guard let from = surface.accentReaches(frame.minY - 8), let to = surface.accentReaches(frame.maxY + 8) else { return (0, 0.45) }
-        return (from, max(0.22, to - from))
+    /// The traffic bar goes over to the colour it is to have now.
+    private func turnBar(_ id: Int64, over time: CFTimeInterval) {
+        guard let header = surfaces[id]?.header else { return }
+        header.easeBar(over: time) { configureHeader?(header, id) }
     }
 
-    /// Once all that goes on now is over: a server just connected may be on its way up its subscription.
-    private func startFlowSoon() {
-        guard flowDue != nil else { return }
-        DispatchQueue.main.async { [weak self] in self?.startFlow() }
-    }
-
-    /// The accent that is due sets off, unless something still moves (then the clock starts it).
-    private func startFlow() {
-        guard let due = flowDue, link == nil else { return }
-        flowDue = nil
-        defer { reorderSoon() }
-        guard let surface = surfaces[due.id] else { return }
-        // PTLab 3.37 (the owner: nothing ran round an opened subscription): its last step had given it its
-        // height, but the card in it is laid out only as the frame is shown. The accent set off
-        // round the card as it had been, and the very same frame cut it short.
-        surface.layoutIfNeeded()
-        if let seen = seenPart(of: surface) {
-            light(surface, due.id, true, .flow(after: Self.flowWait, seen: seen) { [weak self] early in self?.flowEnded(due.id, early: early, moved: due.moved) })
-            lightChosen { row in
-                let times = Self.beside(surface, row.frame)
-                return due.moved ? (0, 0) : (Self.flowWait + times.after, times.over)
-            }
-        } else {
-            light(surface, due.id, true, .fade)
-            lightChosen { _ in (0, 0.45) }
-        }
+    /// The outline of the server the VPN goes through does.
+    private func turnServer(over time: CFTimeInterval) {
+        guard let live else { return }
         forget(live)
+        if let row = rows[Self.key(live.subscription, live.node)] {
+            row.easeOutline(over: time) { configureRow?(row, row.key.subscription, row.key.node) }
+        }
         lookAhead()
     }
 
-    /// The outline of the server the VPN goes through takes the accent; `times`: when, and for how long.
-    private func lightChosen(_ times: (ServerRowView) -> (after: CFTimeInterval, over: CFTimeInterval)) {
-        guard let live, let row = rows[Self.key(live.subscription, live.node)] else { return }
-        let times = times(row)
-        row.easeOutline(after: times.after, over: times.over) { configureRow?(row, row.key.subscription, row.key.node) }
+    /// The accent sets off round the subscription that waits for it.
+    ///
+    /// PTLab 3.37: also while that opens or closes, and it runs on when it does so later (the owner:
+    /// the outline was cut short, was gone, began again). What stands beside the edge takes the
+    /// accent as it comes past, wherever it is by then.
+    private func startFlow() {
+        guard let id = passage?.subscription, passage?.runs == false else { return }
+        guard let surface = surfaces[id] else { passage = nil; return }
+        // The card in it is laid out only as the frame is shown: the accent set off round one of another height.
+        surface.layoutIfNeeded()
+        let seen = sight(of: surface)
+        guard surface.pull <= 0.5, seen.upperBound - seen.lowerBound >= 60 else {
+            // Too little of it to run round.
+            surface.setLive(true, .fade)
+            flowEnded(id)
+            return
+        }
+        passage?.runs = true
+        func beside(_ frame: CGRect) -> ClosedRange<CGFloat> { frame.minY - 8 ... frame.maxY + 8 }
+        let bar: SurfaceView.Pass = ({ [weak surface] in surface.map { beside($0.header.barFrame) } }, { [weak self] time in
+            guard let self, self.passage?.subscription == id, self.passage?.bar == true else { return }
+            self.passage?.bar = false
+            self.turnBar(id, over: max(0.22, time))
+        })
+        let server: SurfaceView.Pass = ({ [weak self] in
+            // Not there while the subscription is closed.
+            guard let self, let live = self.live else { return nil }
+            return self.rows[Self.key(live.subscription, live.node)].map { beside($0.frame) }
+        }, { [weak self] time in
+            guard let self, self.passage?.subscription == id, self.passage?.server == true else { return }
+            self.passage?.server = false
+            self.turnServer(over: max(0.22, time))
+        })
+        surface.setLive(true, .flow(after: Self.flowWait, seen: { [weak self, weak surface] in
+            guard let self, let surface else { return 0 ... 0 }
+            return self.sight(of: surface)
+        }, passes: [bar, server], done: { [weak self] in self?.flowEnded(id) }))
+        // It has no edge to run into.
+        if !surface.isFlowing { flowEnded(id) }
     }
 
-    /// `early`: the subscription opened, closed or was swiped before the accent came to its edge. It runs
-    /// again once the card stands, all of it from the start.
-    private func flowEnded(_ id: Int64, early: Bool, moved: Bool) {
-        if early, live?.subscription == id, let surface = surfaces[id] {
-            if link != nil {
-                flowDue = (id, moved)
-                // The list may be in the middle of laying itself out.
-                DispatchQueue.main.async { [weak self] in self?.dropLight(id) }
-            } else {
-                light(surface, id, true, .fade)
-                lightChosen { _ in (0, 0.45) }
-            }
-        }
+    /// The accent is in, or was cut short: what it has not come past takes it now.
+    private func flowEnded(_ id: Int64) {
+        guard let last = passage, last.subscription == id else { return }
+        passage = nil
+        if last.bar { turnBar(id, over: 0.45) }
+        if last.server { turnServer(over: 0.45) }
         reorderSoon()
-    }
-
-    /// What was to turn with the accent on its way has its own colour again.
-    private func dropLight(_ id: Int64) {
-        guard flowDue?.id == id, let surface = surfaces[id] else { return }
-        surface.header.easeBar(after: 0, over: 0.2) { configureHeader?(surface.header, id) }
-        for row in rows.values where row.key.subscription == id && row.key.node == live?.node {
-            row.dropOutline { configureRow?(row, row.key.subscription, row.key.node) }
-        }
-        forget(live)
     }
 
     /// PTLab 3.36: only the order is another one. While a subscription opens or closes it waits for that
@@ -2650,17 +2658,17 @@ final class ServerListView: UIScrollView {
     private func reorderSoon() {
         guard orderDue else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.orderDue, !self.isFlowing else { return }
+            guard let self, self.orderDue, self.passage == nil else { return }
             self.orderDue = false
             self.onOrderDue?()
         }
     }
 
-    /// What of the card is in sight, for the accent to run round; nil: too little of it, or it is swiped.
-    private func seenPart(of surface: SurfaceView) -> ClosedRange<CGFloat>? {
+    /// What of the card's height is in sight.
+    private func sight(of surface: SurfaceView) -> ClosedRange<CGFloat> {
         let top = max(0, contentOffset.y + adjustedContentInset.top - 12 - surface.frame.minY)
         let bottom = min(surface.bounds.height, contentOffset.y + bounds.height - surface.frame.minY)
-        return surface.pull <= 0.5 && bottom - top >= 60 ? top ... bottom : nil
+        return top ... max(top, bottom)
     }
 
     private(set) var sections: [Section] = []
@@ -2752,7 +2760,7 @@ final class ServerListView: UIScrollView {
         // it, not meanwhile. PTLab 3.36 (the owner's log: frames came late around connecting): nor
         // does anything change places while a subscription opens or closes — every row was taken out
         // and filled again in the middle of the motion, and all of it was in its new place at once.
-        if !ordering, link != nil || isFlowing && sections.map(\.id) != next.map(\.id), Self.isReorder(sections, next) {
+        if !ordering, link != nil || passage != nil && sections.map(\.id) != next.map(\.id), Self.isReorder(sections, next) {
             orderDue = true
             return
         }
@@ -2784,6 +2792,7 @@ final class ServerListView: UIScrollView {
         let ids = Set(next.map(\.id))
         for id in Array(surfaces.keys) where !ids.contains(id) {
             if let surface = surfaces[id], surface === risen { settleRisen() }
+            if passage?.subscription == id { passage = nil }
             endLeaving(id)
             surfaces[id]?.removeFromSuperview()
             surfaces[id] = nil
@@ -3138,7 +3147,6 @@ final class ServerListView: UIScrollView {
             #if LAB
             motion.end()
             #endif
-            startFlowSoon()
             reorderSoon()
             lookAhead()
         }
