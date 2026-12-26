@@ -346,6 +346,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// It does not come back.
     func leave() { list.leave() }
 
+    /// It waits on: all but what was drawn of it.
+    func giveUpPictures() {
+        guard let view = viewIfLoaded else { return }
+        DrawnAhead.undo(view)
+        list.giveUpPictures()
+        startAgain()
+    }
+
     #if LAB
     /// For `LabFilm`, which has no fingers: «Порядок серверов»; and what of the panel's own is not as it was made.
     func labOrder() { beginOrdering() }

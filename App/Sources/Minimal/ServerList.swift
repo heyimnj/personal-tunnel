@@ -3801,6 +3801,15 @@ final class ServerListView: UIScrollView {
         return prepareSome() != .none
     }
 
+    /// Those of the rows that stand nowhere (`DrawnAhead.undo`).
+    func giveUpPictures() {
+        for row in pool {
+            if row.superview == nil { DrawnAhead.undo(row) }
+            row.isDrawn = false
+            row.edition = -1
+        }
+    }
+
     /// It is gone, and does not come back.
     ///
     /// PTLab 3.38 (the owner: once the outline has run round, the interface lags a little, the connect button on Home

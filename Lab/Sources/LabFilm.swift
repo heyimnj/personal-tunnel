@@ -213,6 +213,13 @@ enum LabFilm {
         ]
         for (name, act) in ways {
             await ready()
+            if name == "nothing" {
+                print("FILM: with a panel that waits:", memory())
+                ServersPanel.shared.labSleep()
+                print("FILM: in the background:", memory())
+                await ready()
+                print("FILM: back again:", memory())
+            }
             guard let (panel, list) = open() else { return }
             caption.show("closes in \(name)", from: CACurrentMediaTime())
             await pause(1)

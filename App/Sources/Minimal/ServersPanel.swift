@@ -29,6 +29,7 @@ final class ServersPanel: NSObject {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(renew), name: UIContentSizeCategory.didChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(shortOfMemory), name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        center.addObserver(self, selector: #selector(asleep), name: UIApplication.didEnterBackgroundNotification, object: nil)
         center.addObserver(self, selector: #selector(active), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
@@ -88,6 +89,10 @@ final class ServersPanel: NSObject {
         ready = nil
     }
 
+    /// What was drawn takes many times what the views themselves do. In the background it is given up: the less an app
+    /// holds there, the longer iOS leaves it alone. It is drawn again, as all the rest, once the app is back.
+    @objc private func asleep() { ready?.giveUpPictures() }
+
     @objc private func active() {
         spare = true
         wake()
@@ -97,6 +102,11 @@ final class ServersPanel: NSObject {
     /// For `LabFilm`: the panel that waits, and whether there is nothing left to do for it.
     var waiting: MinimalServersViewController? { ready }
     var isReady: Bool { ready != nil && !looking }
+    /// To the background and back.
+    func labSleep() {
+        asleep()
+        active()
+    }
     /// Nothing waits from now on.
     func labDrop() {
         spare = false
@@ -154,6 +164,15 @@ final class DrawnAhead {
             if CACurrentMediaTime() > end { return true }
         }
         return false
+    }
+
+    /// The texts give up their pictures, and are to be drawn again.
+    static func undo(_ view: UIView) {
+        if view is UILabel {
+            for layer in [view.layer] + (view.layer.sublayers ?? []) { layer.contents = nil }
+            view.setNeedsDisplay()
+        }
+        for part in view.subviews { undo(part) }
     }
 }
 
