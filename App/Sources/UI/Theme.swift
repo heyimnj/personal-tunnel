@@ -17,23 +17,79 @@ extension UIColor {
     }
 }
 
+/// What is worked out from the settings of the appearance once, and is right until one of them changes. From any
+/// thread: a picture may be drawn on another one.
+private final class Kept<Key: Hashable, Value> {
+    private var values: [Key: Value] = [:]
+    private var age = 0
+    private let lock = NSLock()
+
+    func value(_ key: Key, _ make: () -> Value) -> Value {
+        lock.lock()
+        let now = Theme.age
+        if age != now {
+            values = [:]
+            age = now
+        }
+        let kept = values[key]
+        lock.unlock()
+        if let kept { return kept }
+        let value = make()
+        lock.lock()
+        if age == now, Theme.age == now { values[key] = value }
+        lock.unlock()
+        return value
+    }
+}
+
 /// Colours and fonts of the current style. Values come from `Prefs`; screens
 /// restyle when `Prefs.appearanceChanged` fires.
 enum Theme {
+    /// PTLab 3.38 (the owner's log: frames came late where servers were filled and drawn): every colour was read from the
+    /// settings anew each time it was asked for, and once more each time something was drawn in it.
+    fileprivate private(set) static var age = 0
+
+    /// Something of the appearance has changed (`Prefs.appearanceChanged`).
+    static func forget() { age += 1 }
+
+    private enum Named: Hashable { case accent, onAccent, accentInk, background, text, panel, card(reduced: Bool), mark([UIColor]) }
+    private static let colours = Kept<Named, UIColor>()
+
+    /// What a colour may be another one by.
+    private struct Look: Hashable {
+        let style: Int, level: Int, contrast: Int
+
+        init(_ traits: UITraitCollection) {
+            style = traits.userInterfaceStyle.rawValue
+            level = traits.userInterfaceLevel.rawValue
+            contrast = traits.accessibilityContrast.rawValue
+        }
+    }
+
+    /// A colour that is told by the look, once for each.
+    private static func byLook(_ colour: @escaping (UITraitCollection) -> UIColor) -> UIColor {
+        let kept = Kept<Look, UIColor>()
+        return UIColor { traits in kept.value(Look(traits)) { colour(traits) } }
+    }
+
     /// 3.10: each theme's own (`Prefs.themedHex`), resolved by the trait it is drawn in.
     static var accent: UIColor {
-        let style = Prefs.style
-        let light = UIColor(hex: Prefs.accentHex(style, dark: false)) ?? .systemBlue
-        let dark = UIColor(hex: Prefs.accentHex(style, dark: true)) ?? .systemBlue
-        return light == dark ? light : UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+        colours.value(.accent) {
+            let style = Prefs.style
+            let light = UIColor(hex: Prefs.accentHex(style, dark: false)) ?? .systemBlue
+            let dark = UIColor(hex: Prefs.accentHex(style, dark: true)) ?? .systemBlue
+            return light == dark ? light : UIColor { $0.userInterfaceStyle == .dark ? dark : light }
+        }
     }
 
     /// 3.13 (the owner: with a white accent some icons were lost — white on white): what
     /// is drawn on the accent — white, or nearly black on a light accent (white, lemon,
     /// mint…), by the accent's own lightness in each theme.
     static var onAccent: UIColor {
-        let accent = accent
-        return UIColor { traits in isLight(accent.resolvedColor(with: traits)) ? UIColor(white: 0.08, alpha: 1) : .white }
+        colours.value(.onAccent) {
+            let accent = accent
+            return byLook { traits in isLight(accent.resolvedColor(with: traits)) ? UIColor(white: 0.08, alpha: 1) : .white }
+        }
     }
 
     /// PTLab 2.77 (the owner: a white accent on a white background — the servers' count, the
@@ -42,11 +98,13 @@ enum Theme {
     /// the text colour when the two barely differ (contrast under 1.8 : 1) in that theme.
     static var accentInk: UIColor {
         // PTLab 2.77 (the owner: visual changes go to PTLab first): the app keeps the accent.
-        let accent = accent
-        let text = text
-        return UIColor { traits in
-            let colour = accent.resolvedColor(with: traits)
-            return lowestContrast(colour, traits) < 1.8 ? text.resolvedColor(with: traits) : colour
+        colours.value(.accentInk) {
+            let accent = accent
+            let text = text
+            return byLook { traits in
+                let colour = accent.resolvedColor(with: traits)
+                return lowestContrast(colour, traits) < 1.8 ? text.resolvedColor(with: traits) : colour
+            }
         }
     }
 
@@ -55,18 +113,20 @@ enum Theme {
     /// text in it would be too faint to read; only one hardly to be told from what it lies on goes
     /// towards the text colour, as far as it takes to be seen.
     static func accentMark(on grounds: [UIColor]) -> UIColor {
-        let accent = accent
-        let text = text
-        return UIColor { traits in
-            let colour = accent.resolvedColor(with: traits)
-            let grounds = grounds.map { $0.resolvedColor(with: traits) }
-            func stands(_ colour: UIColor, _ least: CGFloat) -> Bool { grounds.allSatisfy { contrast(colour, $0) >= least } }
-            if stands(colour, 1.25) { return colour }
-            for share in stride(from: CGFloat(0.05), to: 1, by: 0.05) {
-                let deeper = SurfaceView.blend(colour, text, share, traits: traits)
-                if stands(deeper, 1.6) { return deeper }
+        colours.value(.mark(grounds)) {
+            let accent = accent
+            let text = text
+            return byLook { traits in
+                let colour = accent.resolvedColor(with: traits)
+                let grounds = grounds.map { $0.resolvedColor(with: traits) }
+                func stands(_ colour: UIColor, _ least: CGFloat) -> Bool { grounds.allSatisfy { contrast(colour, $0) >= least } }
+                if stands(colour, 1.25) { return colour }
+                for share in stride(from: CGFloat(0.05), to: 1, by: 0.05) {
+                    let deeper = SurfaceView.blend(colour, text, share, traits: traits)
+                    if stands(deeper, 1.6) { return deeper }
+                }
+                return text.resolvedColor(with: traits)
             }
-            return text.resolvedColor(with: traits)
         }
     }
 
@@ -131,27 +191,33 @@ enum Theme {
 
     /// Screen background: white / black in Minimal, grouped grey in Classic.
     static var background: UIColor {
-        let minimal = Prefs.style == .minimal
-        let amoled = Prefs.amoled
-        return UIColor { traits in
-            if traits.userInterfaceStyle == .dark { return amoled ? .black : UIColor(white: 0.13, alpha: 1) }
-            return minimal ? .white : UIColor.systemGroupedBackground.resolvedColor(with: traits)
+        colours.value(.background) {
+            let minimal = Prefs.style == .minimal
+            let amoled = Prefs.amoled
+            return UIColor { traits in
+                if traits.userInterfaceStyle == .dark { return amoled ? .black : UIColor(white: 0.13, alpha: 1) }
+                return minimal ? .white : UIColor.systemGroupedBackground.resolvedColor(with: traits)
+            }
         }
     }
 
     static var text: UIColor {
-        let chosen = themed({ Prefs.textHex(dark: $0) }, .label)
-        // PTLab 2.79: the owner's text colour gives way when it all but matches the background
-        // (the modern style; Classic stays as it is).
-        guard Prefs.style == .minimal else { return chosen }
-        return UIColor { traits in
-            let colour = chosen.resolvedColor(with: traits)
-            return lowestContrast(colour, traits) < 3 ? readable(traits) : colour
+        colours.value(.text) {
+            let chosen = themed({ Prefs.textHex(dark: $0) }, .label)
+            // PTLab 2.79: the owner's text colour gives way when it all but matches the background
+            // (the modern style; Classic stays as it is).
+            guard Prefs.style == .minimal else { return chosen }
+            return byLook { traits in
+                let colour = chosen.resolvedColor(with: traits)
+                return lowestContrast(colour, traits) < 3 ? readable(traits) : colour
+            }
         }
     }
     static let secondaryText = UIColor.secondaryLabel
     /// Dark slabs of the Classic interface.
-    static var panel: UIColor { themed({ Prefs.panelHex(dark: $0) }, UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)) }
+    static var panel: UIColor {
+        colours.value(.panel) { themed({ Prefs.panelHex(dark: $0) }, UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)) }
+    }
     static let line = UIColor.separator
     static let danger = UIColor(red: 0.82, green: 0.24, blue: 0.20, alpha: 1)
     static let connected = UIColor.systemGreen
@@ -161,11 +227,28 @@ enum Theme {
     /// 3.5 beta 2: its colour and how solid it is are the owner's to choose
     /// («Стекло и прозрачность» → «Фон карточек»).
     static var card: UIColor {
-        let base = themed({ Prefs.cardHex(dark: $0) }, .secondarySystemBackground)
-        return UIAccessibility.isReduceTransparencyEnabled ? base : base.withAlphaComponent(CGFloat(Prefs.cardFill))
+        let reduced = UIAccessibility.isReduceTransparencyEnabled
+        return colours.value(.card(reduced: reduced)) {
+            let base = themed({ Prefs.cardHex(dark: $0) }, .secondarySystemBackground)
+            return reduced ? base : base.withAlphaComponent(CGFloat(Prefs.cardFill))
+        }
     }
 
     // MARK: Fonts
+
+    private struct Face: Hashable {
+        enum Kind { case digits, fixed, mono }
+        let kind: Kind, size: CGFloat, weight: UIFont.Weight
+        /// The system's own setting: its fonts are heavier with it.
+        let bold: Bool
+    }
+
+    /// PTLab 3.38: made once each. An imported font is slow to make, and was for every label.
+    private static let faces = Kept<Face, UIFont>()
+
+    private static func face(_ kind: Face.Kind, _ size: CGFloat, _ weight: UIFont.Weight, _ make: () -> UIFont) -> UIFont {
+        faces.value(Face(kind: kind, size: size, weight: weight, bold: UIAccessibility.isBoldTextEnabled), make)
+    }
 
     private static var customDescriptor: (file: String, descriptor: UIFontDescriptor)?
 
@@ -204,8 +287,10 @@ enum Theme {
 
     /// Figures that change in place (speeds, totals, delays): even-width digits.
     static func digits(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        if let descriptor = customDigits() { return UIFont(descriptor: descriptor, size: size) }
-        return .monospacedDigitSystemFont(ofSize: size, weight: weight)
+        face(.digits, size, weight) {
+            if let descriptor = customDigits() { return UIFont(descriptor: descriptor, size: size) }
+            return .monospacedDigitSystemFont(ofSize: size, weight: weight)
+        }
     }
 
     private static func customDigits() -> UIFontDescriptor? {
@@ -215,13 +300,17 @@ enum Theme {
     }
 
     static func fixed(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        if let descriptor = custom() { return UIFont(descriptor: descriptor, size: size) }
-        return .systemFont(ofSize: size, weight: weight)
+        face(.fixed, size, weight) {
+            if let descriptor = custom() { return UIFont(descriptor: descriptor, size: size) }
+            return .systemFont(ofSize: size, weight: weight)
+        }
     }
 
     static func fixedMono(_ size: CGFloat, _ weight: UIFont.Weight = .regular) -> UIFont {
-        if let descriptor = customDigits() { return UIFont(descriptor: descriptor, size: size) }
-        return .monospacedSystemFont(ofSize: size, weight: weight)
+        face(.mono, size, weight) {
+            if let descriptor = customDigits() { return UIFont(descriptor: descriptor, size: size) }
+            return .monospacedSystemFont(ofSize: size, weight: weight)
+        }
     }
 
     /// A size scaled like the text style it is closest to.

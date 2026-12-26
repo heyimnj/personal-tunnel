@@ -14,7 +14,13 @@ enum InterfaceStyle: String {
 enum Prefs {
     static let defaults = UserDefaults.standard
     /// Fired after any appearance value changes; the interface restyles itself.
-    static let appearanceChanged = Signal()
+    static let appearanceChanged = Signal(first: { forget() })
+
+    /// What was read once is read anew: the settings themselves may have been changed past this enum (a copy restored).
+    private static func forget() {
+        arrangementKept = nil
+        Theme.forget()
+    }
 
     private static func bool(_ key: String, _ fallback: Bool) -> Bool {
         defaults.object(forKey: key) == nil ? fallback : defaults.bool(forKey: key)
@@ -275,10 +281,21 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.modernSortByRecent") }
     }
 
+    /// PTLab 3.38: kept decoded. It is asked for by every head, row and sort, and its text was decoded anew each time.
     static var arrangement: Arrangement {
-        get { Arrangement.decode(defaults.string(forKey: Arrangement.defaultsKey)) }
-        set { defaults.set(newValue.encoded, forKey: Arrangement.defaultsKey) }
+        get {
+            if let arrangementKept { return arrangementKept }
+            let arrangement = Arrangement.decode(defaults.string(forKey: Arrangement.defaultsKey))
+            arrangementKept = arrangement
+            return arrangement
+        }
+        set {
+            arrangementKept = newValue
+            defaults.set(newValue.encoded, forKey: Arrangement.defaultsKey)
+        }
     }
+
+    private static var arrangementKept: Arrangement?
 
     static var favorites: Set<String> {
         get { Set(defaults.stringArray(forKey: "vpndirect.favorite.servers") ?? []) }
@@ -544,5 +561,6 @@ enum Prefs {
         for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }
+        arrangementKept = nil
     }
 }

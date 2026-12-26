@@ -43,12 +43,17 @@ extension Observable where Value: Equatable {
 /// An event without a value.
 final class Signal {
     private var entries: [(owner: () -> AnyObject?, handler: () -> Void)] = []
+    /// Told before anyone else.
+    private let first: (() -> Void)?
+
+    init(first: (() -> Void)? = nil) { self.first = first }
 
     func observe(_ owner: AnyObject, _ handler: @escaping () -> Void) {
         entries.append(({ [weak owner] in owner }, handler))
     }
 
     func fire() {
+        first?()
         entries.removeAll { $0.owner() == nil }
         for entry in entries { entry.handler() }
     }

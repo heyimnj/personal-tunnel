@@ -8,6 +8,9 @@ enum Language {
     static let supported = ["ru", "en"]
     private(set) static var code = "ru"
     private static var table: Bundle?
+    /// PTLab 3.38: all of its texts, read once. The bundle was asked for each of them, hundreds of times as the
+    /// servers were listed.
+    private static var texts: [String: String] = [:]
 
     /// The language the interface uses for the stored choice.
     static func resolve(_ choice: String) -> String {
@@ -21,6 +24,7 @@ enum Language {
     static func apply() {
         code = resolve(Prefs.language)
         table = code == "ru" ? nil : Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:))
+        texts = table?.url(forResource: "Localizable", withExtension: "strings").flatMap { NSDictionary(contentsOf: $0) as? [String: String] } ?? [:]
         CoreText.translate = { L($0) }
         CoreText.russianPlurals = code == "ru"
         CoreText.russian = code == "ru"
@@ -46,7 +50,7 @@ enum Language {
     private static var formatters: [String: DateFormatter] = [:]
 
     static func text(_ key: String) -> String {
-        table?.localizedString(forKey: key, value: key, table: nil) ?? key
+        texts[key] ?? table?.localizedString(forKey: key, value: key, table: nil) ?? key
     }
 }
 
