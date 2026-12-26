@@ -182,6 +182,8 @@ final class ConnectDecor: UIView {
             turn.toValue = 2 * CGFloat.pi
             turn.duration = 1.1
             turn.repeatCount = .infinity
+            // PTLab 3.40: it goes on after the app has been in the background.
+            turn.isRemovedOnCompletion = false
             turn.preferredFrameRateRange = .full
             sweep.add(turn, forKey: "sweep")
         }
@@ -235,6 +237,7 @@ final class ConnectDecor: UIView {
             sway.toValue = -bounds.width
             sway.duration = 1.85
             sway.repeatCount = .infinity
+            sway.isRemovedOnCompletion = false
             sway.preferredFrameRateRange = .full
             wave.add(sway, forKey: "sway")
         }

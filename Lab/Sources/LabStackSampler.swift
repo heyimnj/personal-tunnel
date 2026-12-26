@@ -37,12 +37,8 @@ final class LabStackSampler {
     private static var motions = 0
     private static var turns = 0
 
-    /// The stacks of the longest go so far.
-    private var kept: [[UInt]] = []
-
     func start() {
         let room = Self.room
-        kept = []
         Self.motions += 1
         guard Self.motions == 1 else { return }
         Self.turns += 1
@@ -64,12 +60,12 @@ final class LabStackSampler {
         Self.room.began.pointee = time
     }
 
-    /// `keep`: this go was the longest one.
-    func waits(keep: Bool) {
+    /// Its go is over; `keep`: what it was at in it, look after look.
+    func waits(keep: Bool) -> [[UInt]] {
         let room = Self.room
         room.began.pointee = 0
-        guard keep else { return }
-        kept = (0 ..< room.taken.pointee).map { index in (0 ..< room.counts[index]).map { room.frames[index * Self.depth + $0] } }
+        guard keep else { return [] }
+        return (0 ..< room.taken.pointee).map { index in (0 ..< room.counts[index]).map { room.frames[index * Self.depth + $0] } }
     }
 
     /// PTLab 3.39: all along a long go, not only as it begins (the panel's opening was seen for thirty of its
@@ -118,12 +114,9 @@ final class LabStackSampler {
 
     // MARK: Names
 
-    /// The stacks of the longest go.
-    var stacks: [[UInt]] { kept }
-
     /// «ServerListView.tick › QuartzCore CA::…, 3 of 4»: whose doing it was, the app's own part first. It takes a few
     /// milliseconds: not on the main thread.
-    static func names(_ stacks: [[UInt]]) -> String {
+    static func names(_ stacks: [[UInt]], most: Int = 3) -> String {
         var said: [String: Int] = [:]
         var order: [String] = []
         for stack in stacks {
@@ -131,7 +124,7 @@ final class LabStackSampler {
             if said[name] == nil { order.append(name) }
             said[name, default: 0] += 1
         }
-        return order.sorted { said[$0] ?? 0 > said[$1] ?? 0 }.prefix(3).map { "\($0) ×\(said[$0] ?? 0)" }.joined(separator: "; ")
+        return order.sorted { said[$0] ?? 0 > said[$1] ?? 0 }.prefix(most).map { "\($0) ×\(said[$0] ?? 0)" }.joined(separator: "; ")
     }
 
     private static func name(_ stack: [UInt]) -> String {

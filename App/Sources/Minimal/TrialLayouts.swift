@@ -487,7 +487,11 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
             pager.addSubview(controller.view)
             controller.didMove(toParent: self)
             controller.additionalSafeAreaInsets.top = TrialTopBar.height
+            // PTLab 3.40 (the owner's log: a panel that opened, or closed, held up everything): iOS went over each view
+            // of the pages under it to turn what is in the accent grey. Nothing of theirs does so now.
+            controller.view.tintAdjustmentMode = .normal
         }
+        bar.tintAdjustmentMode = .normal
         bar.onSelect = { [weak self] index in self?.go(to: index) }
         // 2.89 (the owner): held and moved along the bar, the finger carries the pages —
         // from any page, Home included (its own pages take every swipe below the bar).

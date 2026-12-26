@@ -218,6 +218,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         super.viewDidLoad()
         view.backgroundColor = MinimalServersViewController.page
         view.tintColor = Theme.accentInk
+        // PTLab 3.40: as `TrialRootViewController` has it for the pages under it.
+        view.tintAdjustmentMode = .normal
         // 3.1.6: the swipe's symbols are ready before the first swipe.
         PlateButton.warmUp()
         buildList()

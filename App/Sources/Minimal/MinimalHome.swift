@@ -204,6 +204,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analyticsNavigation.setNavigationBarHidden(true, animated: false)
         // The wallpaper shows through analytics too.
         analyticsNavigation.view.backgroundColor = .clear
+        // PTLab 3.40: as `TrialRootViewController` has it.
+        analyticsNavigation.view.tintAdjustmentMode = .normal
         addChild(analyticsNavigation)
         pager.addSubview(analyticsNavigation.view)
         analyticsNavigation.didMove(toParent: self)
@@ -893,8 +895,6 @@ final class MinimalConnectionView: UIView {
                 setNeedsLayout()
             }
         }
-        // 3.13 (the owner): with the plate's water the mark stays plain — the plate shows the state.
-        power.plain = ConnectDecor.look == .liquid || ConnectDecor.look == .both
         power.show(look, animated: animated)
         decor.show(look, animated: animated)
     }
