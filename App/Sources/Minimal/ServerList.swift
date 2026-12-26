@@ -3887,7 +3887,7 @@ final class ServerListView: UIScrollView {
                     row.removeFromSuperview()
                 } else if let closed = self.surfaces.first(where: { $1.isFurnished && !self.isOpen($0) && self.springs[$0]?.isSettled != false }) {
                     closed.value.furnish(false)
-                } else {
+                } else if !self.rows.values.contains(where: { $0.putAway() }), !self.surfaces.values.contains(where: { $0.header.putAway() }) {
                     self.clearing = false
                     return
                 }
