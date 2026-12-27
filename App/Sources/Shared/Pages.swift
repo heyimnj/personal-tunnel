@@ -65,7 +65,7 @@ final class DiagnosticsViewController: UIViewController {
             note(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host)),
             leaks, leaksDetail,
             action(L("Проверить утечки"), #selector(checkLeaks)),
-            note(L("Проверка обращается к bash.ws, а если он не ответил — к mullvad.net (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос.")),
+            note(L("Проверка обращается к bash.ws, а если он не ответил — к mullvad.net (кто разрешает имена) и к Cloudflare и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос.")),
             // 3.5.25 (the owner): no «Открыть журнал службы» — the log opens this page,
             // and the two led into each other without end.
             action(L("Скопировать отчёт"), #selector(copyReport)),

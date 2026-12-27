@@ -7,7 +7,9 @@ import TunnelCore
 /// (the owner: «A TLS error caused the secure connection to fail»): bash.ws was in order,
 /// the VPN's server did not reach it — then mullvad.net is asked the same.
 /// IPv6: the device's IPv6 address as a site sees it, its country and network beside
-/// the VPN's (the address the DNS test came from).
+/// the VPN's (the address the DNS test came from). Asked of an address, not of a name: inside
+/// the VPN names have no IPv6 address (5.0 beta 2, `ConfigBuilder.refusingIPv6`), and a name
+/// would hide what goes past it.
 enum LeakTest {
     struct IPv6Result {
         /// Nil: no IPv6 reached the site — nothing to leak.
@@ -54,9 +56,8 @@ enum LeakTest {
     }
 
     static func ipv6() async -> IPv6Result {
-        guard let (data, _) = try? await session.data(from: URL(string: "https://api6.ipify.org?format=json")!),
-              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let address = object["ip"] as? String, address.contains(":") else {
+        guard let (data, _) = try? await session.data(from: URL(string: "https://[2606:4700:4700::1111]/cdn-cgi/trace")!),
+              let address = DNSLeakReport.address6(trace: data) else {
             return IPv6Result(address: nil, country: "", network: "")
         }
         var country = "", network = ""

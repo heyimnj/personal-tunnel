@@ -47,6 +47,13 @@ public struct DNSLeakReport: Equatable, Sendable {
         return report
     }
 
+    /// The caller's IPv6 address in Cloudflare's answer about a request («ip=2001:db8::1» on a line
+    /// of its own); nil without one.
+    public static func address6(trace: Data) -> String? {
+        String(decoding: trace, as: UTF8.self).split(whereSeparator: \.isNewline).first { $0.hasPrefix("ip=") }
+            .map { String($0.dropFirst(3)) }.flatMap { $0.contains(":") ? $0 : nil }
+    }
+
     /// Big public resolvers: the tunnel's own DNS goes to one of them through the
     /// VPN, and they answer from the point nearest the VPN's server — not a leak.
     static let publicResolvers = ["cloudflare", "google", "quad9", "opendns", "cisco", "adguard", "nextdns", "yandex", "comss", "controld"]

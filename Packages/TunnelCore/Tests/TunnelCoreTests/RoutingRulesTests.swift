@@ -435,6 +435,10 @@ final class LeakTests: XCTestCase {
         XCTAssertEqual(DNSLeakReport.summary(report.leaks), "Home Telecom (Russia)")
         XCTAssertEqual(DNSLeakReport.parse(mullvad: Data("[]".utf8), address: nil)?.resolvers, [])
         XCTAssertNil(DNSLeakReport.parse(mullvad: Data("<html>".utf8), address: nil))
+        // The IPv6 check: only an IPv6 address counts.
+        XCTAssertEqual(DNSLeakReport.address6(trace: Data("fl=1f1\nh=[2001:db8::11]\nip=2001:db8::5\nloc=EE\n".utf8)), "2001:db8::5")
+        XCTAssertNil(DNSLeakReport.address6(trace: Data("h=[2001:db8::11]\nip=203.0.113.5\nloc=EE\n".utf8)))
+        XCTAssertNil(DNSLeakReport.address6(trace: Data("<html>".utf8)))
     }
 
     /// 3.8.1: a public resolver anywhere, or any in the VPN's country, is not a leak; the provider's DNS at home is.
