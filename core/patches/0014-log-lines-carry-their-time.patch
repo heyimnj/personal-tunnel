@@ -1,0 +1,68 @@
+diff --git a/daemon/log_time_lx.go b/daemon/log_time_lx.go
+new file mode 100644
+index 0000000..ce8ffee
+--- /dev/null
++++ b/daemon/log_time_lx.go
+@@ -0,0 +1,14 @@
++package daemon
++
++import (
++	"strconv"
++	"time"
++)
++
++// stampLx puts the time a line was written before it, in milliseconds since 1970.
++// Personal Tunnel reads the saved lines long after they were written, and they carried only
++// the seconds since their own core instance began, which starts again with every reload: the
++// owner's log had no time on most of its lines, and what had happened when could not be told.
++func stampLx(message string) string {
++	return strconv.FormatInt(time.Now().UnixMilli(), 10) + " " + message
++}
+diff --git a/daemon/log_time_lx_test.go b/daemon/log_time_lx_test.go
+new file mode 100644
+index 0000000..5247761
+--- /dev/null
++++ b/daemon/log_time_lx_test.go
+@@ -0,0 +1,29 @@
++package daemon
++
++import (
++	"context"
++	"strconv"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/sagernet/sing-box/log"
++)
++
++func TestSavedLinesCarryTheirTimeLX(t *testing.T) {
++	service := NewStartedService(ServiceOptions{Context: context.Background(), LogMaxLines: 4})
++	before := time.Now().UnixMilli()
++	service.WriteMessage(log.LevelWarn, "WARN[0031] router: something")
++	lines := service.SavedLog()
++	if len(lines) != 1 {
++		t.Fatalf("%d lines saved", len(lines))
++	}
++	stamp, message, _ := strings.Cut(lines[0].Message, " ")
++	written, err := strconv.ParseInt(stamp, 10, 64)
++	if err != nil || written < before || written > time.Now().UnixMilli() {
++		t.Fatalf("no time before the line: %q", lines[0].Message)
++	}
++	if message != "WARN[0031] router: something" {
++		t.Fatalf("the line itself changed: %q", message)
++	}
++}
+diff --git a/daemon/started_service.go b/daemon/started_service.go
+index aa0da95..e385952 100644
+--- a/daemon/started_service.go
++++ b/daemon/started_service.go
+@@ -2140,7 +2140,7 @@ func (s *StartedService) mustEmbedUnimplementedStartedServiceServer() {
+ }
+ 
+ func (s *StartedService) WriteMessage(level log.Level, message string) {
+-	item := &log.Entry{Level: level, Message: message}
++	item := &log.Entry{Level: level, Message: stampLx(message)} // lx: Personal Tunnel, see log_time_lx.go
+ 	s.logAccess.Lock()
+ 	s.logLines.push(item)
+ 	s.logAccess.Unlock()

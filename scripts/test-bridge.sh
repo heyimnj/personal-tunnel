@@ -15,9 +15,9 @@ fetch_xray
 # The service's traffic read in process (0008), for the extension's session history.
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'TrafficTotalWithoutServiceLX' ./experimental/libbox/)
 # Closed connections no longer listed are kept by route and site, and a core started again
-# in the same session goes on with them (0009).
+# in the same session goes on with them (0009). Every saved log line carries its time (0014).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" ./common/trafficcontrol/)
-(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'TrafficCarriedAcrossReloadLX' ./daemon/)
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'TrafficCarriedAcrossReloadLX|SavedLinesCarryTheirTimeLX' ./daemon/)
 # A query in a WebSocket/HTTP path reaches the server as the query (0007).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'PathQueryLX' ./transport/v2raywebsocket/)
 # The rule sets' lists in a file mapping instead of Go's heap answer as before (0012).
