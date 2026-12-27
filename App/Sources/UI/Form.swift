@@ -311,7 +311,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             (L("Изменить"), "pencil"), (L("Импорт шрифта TTF / OTF"), "textformat"),
             (L("Как сервер пришёл от провайдера"), "doc.text"), (L("Обновить подписки"), "arrow.clockwise"),
             (L("Обновить"), "arrow.clockwise"), (L("Показать JSON без секретов"), "curlybraces"),
-            (L("Проверить пинг этого узла"), "speedometer"), (L("Проверить kill switch"), "checkmark.shield"), (L("Проверяется…"), "checkmark.shield"), (L("Сбросить всё"), "arrow.counterclockwise"),
+            (L("Проверить пинг этого узла"), "speedometer"), (L("Сбросить всё"), "arrow.counterclockwise"),
             (L("Сбросить фон"), "arrow.counterclockwise"), (L("Сбросить шрифт"), "arrow.counterclockwise"),
             (L("Скопировать JSON без секретов"), "doc.on.doc"), (L("Скопировать JSON сервера"), "doc.on.doc"),
             (L("Скопировать ссылку на сервер"), "link"), (L("Убрать последний цвет"), "minus"),

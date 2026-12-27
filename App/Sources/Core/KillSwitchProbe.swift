@@ -2,7 +2,7 @@ import Foundation
 import Network
 import TunnelCore
 
-/// 5.0 beta 5 (the owner): «Проверить kill switch». The app tries to leave past the tunnel, as an app that means to would:
+/// 5.0 beta 5 (the owner): the kill switch put to the test, a line of «Диагностика». The app tries to leave past the tunnel, as an app that means to would:
 /// a plain socket bound to Wi-Fi or cellular, and Apple's own way with the tunnel ruled out. To two public addresses and to
 /// the VPN server itself, which this network is known to reach. The moment of a break is not covered: only a running tunnel.
 enum KillSwitchProbe {
@@ -133,7 +133,7 @@ enum KillSwitchProbe {
     #endif
 }
 
-/// The verdict in words, for «Диагностика» and for the button under the switch.
+/// The verdict in words, for «Диагностика».
 extension KillSwitchCheck.Verdict {
     var figure: String {
         switch self {

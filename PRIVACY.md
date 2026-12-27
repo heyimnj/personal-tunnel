@@ -13,7 +13,7 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 - Только по вашему нажатию в «Диагностике»: проверка UDP — к `stun.cloudflare.com` и `stun.l.google.com`, страна
   сервера — к `speed.cloudflare.com` и `www.youtube.com`, тест скорости — к `speed.cloudflare.com`, проверка утечек —
   к `bash.ws` (если он не ответил — к `mullvad.net`), `2606:4700:4700::1111` (Cloudflare) и `ipwho.is`, проверка kill
-  switch (она есть и в настройках) — к `1.1.1.1`, `8.8.8.8` и вашему VPN-серверу мимо VPN.
+  switch — к `1.1.1.1`, `8.8.8.8` и вашему VPN-серверу мимо VPN.
 - Перед каждым добавлением приложение показывает, что именно добавляется, и спрашивает про данные устройства.
 - Провайдер подписки может получить HWID (свой для каждой новой подписки), модель iPhone, а при необходимости версию
   iOS и язык. Это отключается.
@@ -54,7 +54,7 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 | `mullvad.net` (`<случайное имя>.dnsleak.am.i.mullvad.net`, `am.i.mullvad.net`) | там же, только если `bash.ws` не ответил: одно выдуманное имя вместо восьми | то же: IP, с которого пришли запросы, и адреса резолверов с их страной и сетью |
 | `2606:4700:4700::1111` (Cloudflare) | «Проверить утечки», IPv6 | ваш адрес IPv6, если он доходит до сайтов |
 | `ipwho.is` | там же, только если адрес IPv6 есть: страна и сеть этого адреса | IP, с которого пришёл запрос, и сам адрес IPv6 (он передаётся в запросе) |
-| `1.1.1.1` (Cloudflare), `8.8.8.8` (Google), ваш VPN-сервер | «Проверить утечки» и «Проверить kill switch» в настройках, только при включённых VPN и kill switch: попытка соединиться по TCP мимо VPN | ничего, если kill switch работает; если нет — ваш настоящий IP и пустое соединение |
+| `1.1.1.1` (Cloudflare), `8.8.8.8` (Google), ваш VPN-сервер | «Проверить утечки», kill switch, только при включённых VPN и kill switch: попытка соединиться по TCP мимо VPN | ничего, если kill switch работает; если нет — ваш настоящий IP и пустое соединение |
 
 Ссылка «Полный текст политики» открывает эту страницу на `github.com` в браузере — только по нажатию.
 
@@ -235,8 +235,8 @@ app actually does with data. It is taken from the source code of this repository
   latency checks and the DNS resolvers you chose.
 - Only when you tap it in “Diagnostics”: the UDP check reaches `stun.cloudflare.com` and `stun.l.google.com`, the server's
   country `speed.cloudflare.com` and `www.youtube.com`, the speed test `speed.cloudflare.com`, the leak test `bash.ws`
-  (`mullvad.net`, if it does not answer), `2606:4700:4700::1111` (Cloudflare) and `ipwho.is`, the kill switch check (in
-  Settings too) `1.1.1.1`, `8.8.8.8` and your VPN server, past the VPN.
+  (`mullvad.net`, if it does not answer), `2606:4700:4700::1111` (Cloudflare) and `ipwho.is`, the kill switch
+  check `1.1.1.1`, `8.8.8.8` and your VPN server, past the VPN.
 - Before anything is added, the app shows what it is and asks about device data.
 - A subscription provider may get an HWID (its own for each new subscription), the iPhone model and, if needed, the
   iOS version and language. This can be turned off.
@@ -277,7 +277,7 @@ app actually does with data. It is taken from the source code of this repository
 | `mullvad.net` (`<random name>.dnsleak.am.i.mullvad.net`, `am.i.mullvad.net`) | the same, only if `bash.ws` did not answer: one made-up name instead of eight | the same: the IP the requests came from, and the resolvers' addresses with their country and network |
 | `2606:4700:4700::1111` (Cloudflare) | “Check for leaks”, IPv6 | your IPv6 address, if it reaches websites |
 | `ipwho.is` | the same, only when there is an IPv6 address: that address's country and network | the IP the request came from, and the IPv6 address itself (it is sent in the request) |
-| `1.1.1.1` (Cloudflare), `8.8.8.8` (Google), your VPN server | “Check for leaks” and “Check the kill switch” in Settings, only with the VPN and the kill switch on: an attempt to connect over TCP past the VPN | nothing, if the kill switch works; if not, your real IP and an empty connection |
+| `1.1.1.1` (Cloudflare), `8.8.8.8` (Google), your VPN server | “Check for leaks”, kill switch, only with the VPN and the kill switch on: an attempt to connect over TCP past the VPN | nothing, if the kill switch works; if not, your real IP and an empty connection |
 
 The “Full privacy policy” link opens this page on `github.com` in the browser, only when tapped.
 

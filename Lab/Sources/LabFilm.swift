@@ -598,7 +598,7 @@ enum LabFilm {
         exit(0)
     }
 
-    /// 5.0 beta 5: a rule's server the core refused, on the rules' pages, and the button under the kill switch.
+    /// 5.0 beta 5: a rule's server the core refused, on the rules' pages.
     @MainActor
     private static func refusedServer(_ root: UIViewController, _ caption: LabFilmCaption) async {
         let before = (rules: Prefs.ruleGroups, theme: Prefs.theme)
@@ -616,11 +616,6 @@ enum LabFilm {
             await pause(2)
             pages.pushViewController(RuleEditorViewController(rule.id), animated: false)
             await pause(2)
-            let settings = NetworkSettingsViewController(.connection)
-            pages.setViewControllers([settings], animated: false)
-            await pause(2)
-            settings.checkKillSwitch()
-            await pause(3.5)
             root.dismiss(animated: false)
             await pause(0.8)
         }

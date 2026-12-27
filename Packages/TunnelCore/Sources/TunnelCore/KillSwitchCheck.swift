@@ -1,6 +1,6 @@
 import Foundation
 
-/// 5.0 beta 5 (the owner): «Проверить kill switch» — what the app's attempts to leave past the tunnel come to. iOS says
+/// 5.0 beta 5 (the owner): the kill switch put to the test — what the app's attempts to leave past the tunnel come to. iOS says
 /// nothing of a connection it holds back, and one that does not come about proves little by itself: it counts only while
 /// the internet does answer through the VPN.
 public enum KillSwitchCheck {
