@@ -161,6 +161,8 @@ HWID, блокировки приложения, своего шрифта, па
   пакет, для разработки.
 - Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (последние 200 строк: запуски, остановки,
   память, раз в час — время процессора, трафик и память среды Go) хранится в файле. Сами они никуда не отправляются.
+- В скопированный журнал входят последние 40 соединений UDP (через него идут звонки): время, протокол, порт, путь (через
+  VPN или напрямую), сколько отправлено и получено. Без имён сайтов и адресов; приложение держит их только в памяти.
 - При копировании журнала, отчёта о падении или результата диагностики текст проходит через фильтр. Вырезаются:
   - ссылки серверов — все схемы, которые приложение понимает;
   - адреса подписок с путём или параметрами, токены после `Bearer`;
@@ -210,7 +212,7 @@ VPN прячет ваш трафик от провайдера интернет�
 
 ---
 
-Действует для **Personal Tunnel 3.13.1**. Дата: **12 декабря 2026 г.** При изменении
+Действует для **Personal Tunnel 5.0**. Дата: **27 декабря 2026 г.** При изменении
 поведения приложения политика обновляется вместе с ним.
 
 ---
@@ -373,6 +375,8 @@ is deleted.
 - The log is shown in “Service log” (up to 1000 lines). The extension's short log (the last 200 lines: starts, stops,
   memory and, hourly, processor time, traffic and Go runtime memory) is kept in a file. Neither is sent anywhere by
   itself.
+- A copied log also lists the last 40 UDP connections (calls use them): the time, protocol, port, way (through the VPN or
+  directly), how much was sent and received. No site names, no addresses; the app keeps them in memory only.
 - When you copy the log, a crash report or a diagnostics result, the text goes through a filter. Removed:
   - server links, every scheme the app understands;
   - subscription addresses with a path or parameters, tokens after `Bearer`;
@@ -424,5 +428,5 @@ Left as it is on purpose (details in `audit/security-2026-11.md`):
 
 ---
 
-Applies to **Personal Tunnel 3.13.1**. Date: **12 December 2026**. The policy is updated
+Applies to **Personal Tunnel 5.0**. Date: **27 December 2026**. The policy is updated
 whenever the app's behaviour changes.
