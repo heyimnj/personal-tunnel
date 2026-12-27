@@ -331,6 +331,37 @@ final class ArrangementRaiseTests: XCTestCase {
     }
 
     /// 5.0: the lists tell a changed order from other servers: the same ones, each as often as before.
+    /// 5.0 beta 4 (the owner: switched between, the pinned servers changed places).
+    func testPinnedOnesKeepTheirPlacesWhicheverIsConnected() {
+        var arrangement = Arrangement()
+        for name in ["c", "a", "e"] { arrangement.togglePin(name) }
+        let items = ["a", "b", "c", "d", "e", "f"]
+        let delays = ["a": 10, "b": 300, "c": 200, "d": 40, "e": 5]
+        func byDelay(_ lifted: String?) -> [String] {
+            let sorted = arrangement.sorted(items, key: { $0 }, name: { $0 }, lifted: lifted)
+            return arrangement.ordered(sorted, key: { $0 }, lifted: lifted) { _, item in delays[item] }
+        }
+        func byRecent(_ lifted: String?) -> [String] {
+            let used = Dictionary(arrangement.recent.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+            let sorted = arrangement.sorted(items, key: { $0 }, name: { $0 }, lifted: lifted)
+            return arrangement.ordered(sorted, key: { $0 }, lifted: lifted) { key, _ in used[key] }
+        }
+        XCTAssertEqual(byDelay(nil), ["c", "a", "e", "d", "b", "f"])
+        XCTAssertEqual(byRecent(nil), ["c", "a", "e", "b", "d", "f"])
+        for chosen in ["a", "e", "c", "a"] {
+            arrangement.remember(chosen)
+            XCTAssertEqual(byDelay(chosen), ["c", "a", "e", "d", "b", "f"], chosen)
+            XCTAssertEqual(byRecent(chosen), ["c", "a", "e", "b", "d", "f"], chosen)
+        }
+        // One that is not pinned goes to the top of the others, right under the pinned.
+        arrangement.remember("f")
+        XCTAssertEqual(byDelay("f"), ["c", "a", "e", "f", "d", "b"])
+        XCTAssertEqual(byRecent("f"), ["c", "a", "e", "f", "b", "d"])
+        arrangement.remember("b")
+        XCTAssertEqual(byDelay("b"), ["c", "a", "e", "b", "d", "f"])
+        XCTAssertEqual(byRecent("b"), ["c", "a", "e", "b", "f", "d"])
+    }
+
     func testAnotherOrderOfTheSameServers() {
         let flags = ["🇩🇪", "🇪🇪", "🇫🇮"]
         let servers = (0 ..< 40).map { "\(flags[$0 % 3]) ⚡️ Германия, Франкфурт №\($0)" }

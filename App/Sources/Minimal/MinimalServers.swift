@@ -1662,18 +1662,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func sortNodes(_ subscription: Subscription, lifted: String?) -> [ServerNode] {
         let labels = App.shared.store.labels(for: subscription), arrangement = Prefs.arrangement
         let nodes = arrangement.sorted(subscription.nodes, key: { Arrangement.server(subscription.id, $0.id) }, name: { labels[$0.id]?.text ?? $0.name }, lifted: lifted)
-        /// The pinned ones, the lifted one, then by the figure; those that have none keep their order after them.
-        /// (Worked out once for each server, not for each two that are compared.)
         func ordered(by figure: (_ key: String, _ node: ServerNode) -> Int?) -> [ServerNode] {
-            let pinned = Set(arrangement.pinned)
-            return nodes.enumerated().map { place, node in
-                let key = Arrangement.server(subscription.id, node.id)
-                return (node: node, pinned: pinned.contains(key), lifted: key == lifted, figure: figure(key, node) ?? Int.max, place: place)
-            }.sorted { left, right in
-                if left.pinned != right.pinned { return left.pinned }
-                if left.lifted != right.lifted { return left.lifted }
-                return left.figure != right.figure ? left.figure < right.figure : left.place < right.place
-            }.map(\.node)
+            arrangement.ordered(nodes, key: { Arrangement.server(subscription.id, $0.id) }, lifted: lifted, by: figure)
         }
         if Prefs.sortByRecent {
             // The latest chosen first.

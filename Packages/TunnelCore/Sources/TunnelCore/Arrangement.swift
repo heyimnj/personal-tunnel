@@ -97,6 +97,22 @@ public struct Arrangement: Codable, Equatable, Sendable {
         }.map { items[$0.index] }
     }
 
+    /// What `sorted` gave, now by a figure (a delay, how long ago each was chosen), worked out once for each; those that
+    /// have none keep their order after the others. 5.0 beta 4 (the owner: once pinned, they do not change places, whichever
+    /// the VPN is connected to): the pinned ones stay first and as they stood, whatever their figures; then `lifted`.
+    public func ordered<T>(_ sorted: [T], key: (T) -> String, lifted: String? = nil, by figure: (_ key: String, _ item: T) -> Int?) -> [T] {
+        let pins = Set(pinned)
+        let places = sorted.enumerated().map { index, item in
+            let own = key(item)
+            return (index: index, pinned: pins.contains(own), lifted: own == lifted, figure: figure(own, item) ?? Int.max)
+        }
+        return places.sorted { left, right in
+            if left.pinned || right.pinned { return left.pinned == right.pinned ? left.index < right.index : left.pinned }
+            if left.lifted != right.lifted { return left.lifted }
+            return left.figure != right.figure ? left.figure < right.figure : left.index < right.index
+        }.map { sorted[$0.index] }
+    }
+
     /// The same items in another order. 5.0 (PTLab 3.40's log): choosing a server turned both lists of all the
     /// subscriptions' servers into sets, a normal form worked out for every name with an emoji in it. What is the
     /// same at both ends is left out (one server on its way up leaves little between them), and the rest is told by its bytes.
