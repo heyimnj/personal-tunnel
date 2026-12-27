@@ -77,6 +77,49 @@ final class RedactorTests: XCTestCase {
         }
     }
 
+    /// 5.0 beta 3: the owner's detailed log named every site the phone had asked about.
+    func testNamesInDNSLinesAreHidden() {
+        for (text, shown) in [
+            ("[27 386ms] dns: exchanged A www.site.example. 263 IN A 203.0.113.7", "[27 386ms] dns: exchanged A <назначение> 263 IN A <адрес>"),
+            ("dns: exchanged CNAME a.site.example. 44 IN CNAME b.cdn.example.", "dns: exchanged CNAME <назначение> 44 IN CNAME <назначение>"),
+            ("dns: exchanged SOA site.example. 44 IN SOA ns.site.example. admin.site.example. 1741200000 90000 90000 90000 180", "dns: exchanged SOA <назначение> 44 IN SOA <назначение>"),
+            (#"dns: exchanged HTTPS site.example. 300 IN HTTPS 1 . alpn="h3,h2" ipv4hint="203.0.113.7,203.0.113.8" ech="AEX+DQBB" ipv6hint="2001:db8::5""#,
+             #"dns: exchanged HTTPS <назначение> 300 IN HTTPS 1 . alpn="h3,h2" ipv4hint="<адрес>,<адрес>" ech="…" ipv6hint="<адрес>""#),
+            ("dns: cached HTTPS site.example. 300 IN HTTPS 0 b.cdn.example.", "dns: cached HTTPS <назначение> 300 IN HTTPS 0 <назначение>"),
+            ("dns: exchanged site.example NOERROR 263", "dns: exchanged <назначение> NOERROR 263"),
+            ("dns: optimistic site.example NXDOMAIN", "dns: optimistic <назначение> NXDOMAIN"),
+            ("dns: exchange site.example. IN AAAA", "dns: exchange <назначение> IN AAAA"),
+            ("dns: exchange failed for site.example. IN A: context deadline exceeded", "dns: exchange failed for <назначение> IN A: context deadline exceeded"),
+            ("dns: lookup succeed for site.example: 203.0.113.7 203.0.113.8", "dns: lookup succeed for <назначение>: <адрес> <адрес>"),
+            ("dns: lookup domain site.example", "dns: lookup domain <назначение>"),
+            ("dns: response rejected for site.example (cached)", "dns: response rejected for <назначение> (cached)"),
+            ("router: sniffed protocol: tls, domain: site.example, client: chromium", "router: sniffed protocol: tls, domain: <назначение>, client: chromium"),
+            ("router: match[4] domain_suffix=[site.example shop.example] => route(direct)", "router: match[4] domain_suffix=<назначение> => route(direct)"),
+            ("router: match[4] domain=site.example => route(direct)", "router: match[4] domain=<назначение> => route(direct)"),
+            ("from tcp:172.19.0.1:4431 accepted tcp:site.example:443 [in -> out]", "from tcp:172.19.0.1:4431 accepted tcp:<назначение>:443 [in -> out]"),
+            ("app/dispatcher: default route for udp:203.0.113.7:3478", "app/dispatcher: default route for udp:<назначение>:3478"),
+            ("open connection to site.example:443 using outbound/direct[direct]: lookup site.example: NXDOMAIN",
+             "open connection to <назначение>:443 using outbound/direct[direct]: lookup <назначение>: NXDOMAIN"),
+            // The user's own server stays told from a site; what names nothing stays whole.
+            ("dns: exchanged A cdn.server.example. 120 IN A 203.0.113.9", "dns: exchanged A <сервер>. 120 IN A <адрес>"),
+            ("dns: exchange failed for cdn.server.example. IN A: EOF", "dns: exchange failed for <сервер>. IN A: EOF"),
+            ("router: sniffed packet protocol: stun", "router: sniffed packet protocol: stun"),
+            ("dns/group[dns-remote]: group[dns-remote]: current server: dns-remote-tcp", "dns/group[dns-remote]: group[dns-remote]: current server: dns-remote-tcp"),
+            ("connection: open connection to site.example:443 using outbound/direct[direct]: dial tcp 203.0.113.7:443: i/o timeout",
+             "connection: open connection to <назначение>:443 using outbound/direct[direct]: dial tcp <адрес>:443: i/o timeout"),
+            // The phone's own services keep their names: they tell why Siri does not answer, and nothing of the user.
+            ("dns: exchanged A apple-relay.cloudflare.com. 3 IN A 203.0.113.7", "dns: exchanged A apple-relay.cloudflare.com. 3 IN A <адрес>"),
+            ("dns: exchanged CNAME mask-api.icloud.com. 44 IN CNAME mask-api.fe2.apple-dns.example.", "dns: exchanged CNAME mask-api.icloud.com. 44 IN CNAME <назначение>"),
+            ("dns: exchange api-siri-prod.apple.com. IN HTTPS", "dns: exchange api-siri-prod.apple.com. IN HTTPS"),
+            ("dns: exchange failed for api-glb-aaps1b.smoot.apple.com. IN A: EOF", "dns: exchange failed for api-glb-aaps1b.smoot.apple.com. IN A: EOF"),
+            // Not a site that only looks like one of them, nor Apple's own sites.
+            ("dns: exchanged A probe.icloud.com.site.example. 3 IN A 203.0.113.7", "dns: exchanged A <назначение> 3 IN A <адрес>"),
+            ("dns: exchanged A www.apple.com. 3 IN A 203.0.113.7", "dns: exchanged A <назначение> 3 IN A <адрес>"),
+        ] {
+            XCTAssertEqual(Redactor.forSharing(text, hosts: ["cdn.server.example"]), shown)
+        }
+    }
+
     /// The core logs at «warn» by default; «info» lasts the diagnostic half hour only.
     func testTheDiagnosticLogLevelEndsByItself() throws {
         XCTAssertEqual(TunnelOptions().logLevel, "warn")

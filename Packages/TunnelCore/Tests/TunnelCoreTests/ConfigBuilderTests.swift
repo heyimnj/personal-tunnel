@@ -153,9 +153,11 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(dns[1]["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-standard"])
         XCTAssertEqual(dns[1]["answer"], ["*. 300 IN A 0.0.0.0"])
         XCTAssertEqual(dns[2]["rcode"], "NOERROR")
-        XCTAssertEqual(dns[3]["rule_set"], ["pt-doh"])
-        XCTAssertEqual(dns[3]["answer"], ["*. 300 IN A 0.0.0.0"])
-        XCTAssertEqual(dns[4]["rcode"], "NOERROR")
+        // 5.0 beta 3: Private Relay's names are answered as Apple asks a network without it to, with nothing at all.
+        XCTAssertEqual(dns[3], ["domain": ["mask.icloud.com", "mask-h2.icloud.com", "mask-canary.icloud.com"], "action": "predefined", "rcode": "NOERROR"])
+        XCTAssertEqual(dns[4]["rule_set"], ["pt-doh"])
+        XCTAssertEqual(dns[4]["answer"], ["*. 300 IN A 0.0.0.0"])
+        XCTAssertEqual(dns[5]["rcode"], "NOERROR")
         let paths = (standard.at("route", "rule_set")?.arrayValue ?? []).compactMap { $0["path"]?.stringValue }
         XCTAssertEqual(paths.filter { !$0.contains("/ru-") }, ["@rules/ad-block.srs", "@rules/ad-ru.srs", "@rules/ad-standard.srs", "@rules/doh.srs"])
         options.adBlockLevel = .extended
@@ -481,7 +483,10 @@ final class ConfigBuilderTests: XCTestCase {
         // 3.5.17: QUIC is refused only after every rule that leaves the VPN.
         let fullRules = full.at("route", "rules")?.arrayValue ?? []
         // 3.6.19: only what the core recognised as QUIC — calls on UDP/443 (STUN, TURN, media) pass.
-        let quicRule: JSONValue = ["network": "udp", "port": 443, "protocol": "quic", "action": "reject", "no_drop": true]
+        // 5.0 beta 3: nor Apple's relays, which Siri goes through.
+        let quicRule: JSONValue = ["type": "logical", "mode": "and",
+                                   "rules": [["network": "udp", "port": 443, "protocol": "quic"], ["domain": JSONValue(ConfigBuilder.appleRelays), "invert": true]],
+                                   "action": "reject", "no_drop": true]
         XCTAssertEqual(fullRules.last, quicRule)
         let bypass = fullRules.firstIndex { (rule: JSONValue) -> Bool in rule["outbound"] == "direct" && rule["rule_set"] != nil }
         XCTAssertNotNil(bypass)

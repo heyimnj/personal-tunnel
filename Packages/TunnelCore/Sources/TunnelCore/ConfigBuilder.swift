@@ -177,6 +177,8 @@ public enum ConfigBuilder {
         public static let adExtended = "pt-ad-extended"
         /// HaGeZi Encrypted DNS Bypass: DoH/DoT servers and iCloud Private Relay.
         public static let encryptedDNS = "pt-doh"
+        /// iCloud Private Relay's own names, of those in `encryptedDNS`.
+        public static let privateRelay = ["mask.icloud.com", "mask-h2.icloud.com", "mask-canary.icloud.com"]
         public static let russia = ["pt-ru-domains", "pt-ru-inside", "pt-ru-ip"]
         public static let files: [String: String] = [
             "pt-ad-block": "ad-block.srs", "pt-ad-ru": "ad-ru.srs", "pt-ad-basic": "ad-light.srs",
@@ -443,6 +445,10 @@ public enum ConfigBuilder {
                 routeRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "action": "reject", "no_drop": true])
                 routeRules.append(["port": 853, "action": "reject", "no_drop": true])
                 routeRules.append(["ip_cidr": JSONValue(RuleSet.encryptedDNSAddresses), "port": [443, 853], "action": "reject", "no_drop": true])
+                // 5.0 beta 3: to the phone itself a network says «no Private Relay here» with an empty answer, not with
+                // an address where nothing listens, which looks like the relay's failure:
+                // https://developer.apple.com/support/prepare-your-network-for-icloud-private-relay/.
+                dnsRules.append(["domain": JSONValue(RuleSet.privateRelay), "action": "predefined", "rcode": "NOERROR"])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["A"], "action": "predefined", "answer": ["*. 300 IN A 0.0.0.0"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "action": "predefined", "rcode": "NOERROR"])
             }
@@ -613,9 +619,18 @@ public enum ConfigBuilder {
         return .object(rule)
     }
 
-    /// `match` when it is QUIC: refused (`TunnelOptions.blockQUIC`).
+    /// The relays Siri and Apple Intelligence hand their requests to (Private Cloud Compute). Apple lists them
+    /// among the hosts that need UDP 443 as well as TCP: https://support.apple.com/en-us/101555.
+    static let appleRelays = ["apple-relay.cloudflare.com", "apple-relay.fastly-edge.com", "cp4.cloudflare.com",
+                              "apple-relay.apple.com", "apple-native-relay.apple.com"]
+
+    /// `match` when it is QUIC: refused (`TunnelOptions.blockQUIC`), but for Apple's relays. 5.0 beta 3 (the owner:
+    /// Siri says «Something's gone wrong»): in their log the phone went to the relays over QUIC a hundred times in
+    /// half a minute, and was refused each time.
     static func withoutQUIC(_ match: [String: JSONValue]) -> JSONValue {
-        .object(match.merging(["network": "udp", "port": 443, "protocol": "quic", "action": "reject", "no_drop": true]) { $1 })
+        let quic = match.merging(["network": "udp", "port": 443, "protocol": "quic"]) { $1 }
+        return ["type": "logical", "mode": "and", "rules": [.object(quic), ["domain": JSONValue(appleRelays), "invert": true]],
+                "action": "reject", "no_drop": true]
     }
 
     /// Every server address of the subscriptions, without repeats (3.1.2).

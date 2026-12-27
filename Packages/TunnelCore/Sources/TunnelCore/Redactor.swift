@@ -54,7 +54,36 @@ public enum Redactor {
         (try! NSRegularExpression(pattern: #"(?i)(connection to )(?=\[|\S*:\d|\S*\.[0-9a-z])(\[[0-9a-f:.]+\]|[^\s\[\]]+?)(:\d+)?(?=$|[\s,;)])"#), "$1<назначение>$3"),
         // Xray-core: «tunneling request to tcp:www.example.com:443», «for [tcp:1.2.3.4:443]».
         (try! NSRegularExpression(pattern: #"(?i)(request to |for \[)(tcp|udp):[^\s\]]+?(:\d+)?(?=$|[\s\]])"#), "$1$2:<назначение>$3"),
-    ]
+        // «accepted tcp:www.example.com:443», «default route for udp:1.2.3.4:3478» — Xray's other lines, all with a port.
+        (try! NSRegularExpression(pattern: #"(?i)(?<![\w/<])(tcp|udp):(?!<|172\.19\.0\.)[^\s\],;]+?(:\d+)(?=$|[\s\],;])"#), "$1:<назначение>$2"),
+    ] + names
+
+    /// The phone's own services, no site anyone opened: Siri, its relays, push, iCloud's connection tests.
+    /// Their names stay, or a log cannot tell why Siri does not answer (the owner, 5.0 beta 2).
+    private static let services = #"(?:[\w-]+\.)*(?:[\w-]*siri[\w-]*\.apple\.com|(?:smoot|guzzoni|push|apple-relay|apple-native-relay)\.apple\.com|apple-relay\.(?:cloudflare|fastly-edge)\.com|cp4\.cloudflare\.com|(?:mask|probe|pong|metrics)[\w-]*\.icloud\.com|gateway\.icloud\.com)\.?(?![\w.-])"#
+
+    /// 5.0 beta 3: the detailed log's DNS lines named every site the phone asked about, and the
+    /// copy kept the names. The record's type, its time and the reply's code stay; so does what
+    /// is masked already (the user's own servers, `<сервер>`), and `services`.
+    private static let names: [(NSRegularExpression, String)] = [
+        // «dns: exchanged CNAME a.example. 28 IN CNAME b.example.»: a name, or more than one, after the type too.
+        (#"((?:exchanged|cached|optimistic|refreshed|rejected) [A-Z0-9]+ \S+ \d+ IN (?:CNAME|DNAME|NS|PTR|SOA|MX|SRV|TXT) ).*$"#, "$1<назначение>"),
+        // «cached HTTPS a.example. 120 IN HTTPS 0 b.example.», and the usual «… HTTPS 1 . alpn="h2"».
+        (#"( IN (?:HTTPS|SVCB) \d+ )(?![.<])\S+"#, "$1<назначение>"),
+        (#"(\bech=")[^"]*"#, "$1…"),
+        (#"((?:exchanged|cached|optimistic|refreshed|rejected) [A-Z0-9]+ )(?!KEPT)\S+( \d+ IN )"#, "$1<назначение>$2"),
+        // «exchanged www.example.com NOERROR 263», «exchange www.example.com. IN A», «rejected resolver discovery query …».
+        (#"(\b(?:exchanged|cached|optimistic|refreshed) )(?!KEPT)\S+( [A-Z]+(?: \d+)?)$"#, "$1<назначение>$2"),
+        (#"(\bexchange |\bquery )(?!KEPT)\S+( IN [A-Z0-9]+)"#, "$1<назначение>$2"),
+        // «lookup domain x», «lookup succeed for x: 1.2.3.4», «exchange failed for x. IN A: EOF», «response rejected for x (cached)».
+        (#"(\blookup domain |\b(?:lookup|exchange|refresh|response) (?:succeed|failed|rejected|missed) for )(?!KEPT)[^\s:]+"#, "$1<назначение>"),
+        // In an error: «… using outbound/direct[direct]: lookup www.example.com: NXDOMAIN».
+        (#"(\blookup )(?!KEPT)[^\s:]+\.[^\s:]+(?=:| on )"#, "$1<назначение>"),
+        // «sniffed protocol: tls, domain: x», «found reverse mapped domain: x», «to fake destination x».
+        (#"(\bdomain: |\bto fake destination )(?!KEPT)[^\s,:]+"#, "$1<назначение>"),
+        // The user's own rules, as the core prints them: «match[4] domain_suffix=[a.example b.example] => route(direct)».
+        (#"(\bdomain(?:_suffix|_keyword|_regex)?=)(?:\[[^\]]*\]?|[^\s\[]\S*)"#, "$1<назначение>"),
+    ].map { (try! NSRegularExpression(pattern: $0.replacingOccurrences(of: "KEPT", with: "<|" + services), options: .anchorsMatchLines), $1) }
 
     /// Where connections went: the sites the user opened.
     public static func hideDestinations(_ text: String) -> String {

@@ -65,8 +65,9 @@ final class RoutingRulesTests: XCTestCase {
         let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         let rules = config.at("route", "rules")?.arrayValue ?? []
         // 4.1: «Без QUIC через VPN» holds here too, right before the rule itself.
-        let quic = try XCTUnwrap(rules.firstIndex { $0["domain_suffix"] == ["ozon.ru"] })
-        XCTAssertEqual(rules[quic]["protocol"], "quic")
+        let quic = try XCTUnwrap(rules.firstIndex { $0["rules"]?[0]?["domain_suffix"] == ["ozon.ru"] })
+        XCTAssertEqual(rules[quic]["rules"]?[0]?["protocol"], "quic")
+        XCTAssertEqual(rules[quic]["rules"]?[1], ["domain": JSONValue(ConfigBuilder.appleRelays), "invert": true])
         XCTAssertEqual(rules[quic]["action"], "reject")
         let proxy = quic + 1
         XCTAssertEqual(rules[proxy]["domain_suffix"], ["ozon.ru"])
@@ -214,7 +215,8 @@ final class RuleServerTests: XCTestCase {
     }
 
     private func rules(_ config: JSONValue, _ domain: String) -> [JSONValue] {
-        (config.at("route", "rules")?.arrayValue ?? []).filter { $0["domain_suffix"]?.stringList.contains(domain) ?? false }
+        // The refusal of QUIC holds its sites in its first part (`withoutQUIC`).
+        (config.at("route", "rules")?.arrayValue ?? []).filter { ($0["domain_suffix"] ?? $0["rules"]?[0]?["domain_suffix"])?.stringList.contains(domain) ?? false }
     }
 
     private func resolver(_ config: JSONValue, _ domain: String) -> JSONValue? {
@@ -242,7 +244,7 @@ final class RuleServerTests: XCTestCase {
         // QUIC first, refused as everywhere through the VPN; then the way itself.
         let sent = rules(made, "netflix.com")
         XCTAssertEqual(sent.count, 2)
-        XCTAssertEqual(sent[0]["protocol"], "quic")
+        XCTAssertEqual(sent[0]["rules"]?[0]?["protocol"], "quic")
         XCTAssertEqual(sent[0]["action"], "reject")
         XCTAssertEqual(sent[1]["outbound"], tag)
         XCTAssertTrue(made.at("route", "rules")?.arrayValue?.contains { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["outbound"] == tag } ?? false)

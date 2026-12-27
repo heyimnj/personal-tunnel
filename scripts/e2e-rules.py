@@ -2,7 +2,8 @@
 """Живой трафик через «Правила» (4.1): TUN закреплённого ядра с конфигурацией приложения (образец
 e2e-local-rules) и два локальных сервера VLESS, каждый отвечает от своего имени. Проверяет, что сайты
 правила и их имена идут через сервер правила, остальные — через сервер подключения, а при отказе или
-пропаже сервера правила его сайты не уходят на другой.
+пропаже сервера правила его сайты не уходят на другой. Ещё — «Без QUIC через VPN»: отказ сразу, кроме
+серверов Apple, через которые ходит Siri (нужен модуль Python cryptography; без него пропускается).
 
 Нужен root (TUN в отдельном сетевом пространстве):
   bash scripts/build-check-core.sh
@@ -94,6 +95,14 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def serve_quic(which):
+    """Вместо сервера QUIC: на любой пакет отвечает своим именем."""
+    door = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    door.bind(("127.0.0.1", 4430 + which))
+    while True:
+        door.sendto(f"server{which}".encode(), door.recvfrom(2048)[1])
+
+
 # --- Ядро ---------------------------------------------------------------------------------------
 
 def run(name, config):
@@ -111,7 +120,7 @@ def server(which):
         "log": {"level": "error"},
         "inbounds": [{"type": "vless", "listen": "127.0.0.1", "listen_port": 30000 + which, "users": [{"uuid": UUID}]}],
         "outbounds": [{"type": "direct", "tag": "direct"}],
-        "route": {"rules": [to(53, 5300 + which), to(80, 8080 + which)]},
+        "route": {"rules": [to(53, 5300 + which), to(80, 8080 + which), to(443, 4430 + which)]},
     })
 
 
@@ -143,6 +152,76 @@ def get(ip, host, timeout=4):
         return f"{type(error).__name__} через {time.time() - started:.1f} с"
 
 
+def greeting(name, packets):
+    """Первые пакеты QUIC v1 (RFC 9001) с приветствием TLS для name. packets = 2 — как у iOS 26 и новее: из-за
+    постквантового ключа приветствие не помещается в один пакет."""
+    from cryptography.hazmat.primitives import hashes, hmac
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    def digest(key, data):
+        made = hmac.HMAC(key, hashes.SHA256())
+        made.update(data)
+        return made.finalize()
+
+    def expand(secret, label, length):
+        label = b"tls13 " + label
+        return digest(secret, struct.pack("!HB", length, len(label)) + label + b"\0\1")[:length]
+
+    def extension(kind, body):
+        return struct.pack("!HH", kind, len(body)) + body
+
+    def share(group, size):
+        return struct.pack("!HH", group, size) + os.urandom(size)
+
+    host = name.encode()
+    shares = (share(0x11EC, 1216) if packets > 1 else b"") + share(0x001D, 32)
+    extensions = b"".join((
+        extension(0, struct.pack("!HBH", len(host) + 3, 0, len(host)) + host),
+        extension(16, b"\0\3\2h3"),
+        extension(43, b"\2\3\4"),
+        extension(10, b"\0\2\0\x1d"),
+        extension(13, b"\0\2\4\3"),
+        extension(51, struct.pack("!H", len(shares)) + shares),
+        extension(57, b""),
+    ))
+    body = b"\3\3" + os.urandom(32) + b"\0" + b"\0\2\x13\1" + b"\1\0" + struct.pack("!H", len(extensions)) + extensions
+    hello = b"\1" + struct.pack("!I", len(body))[1:] + body
+
+    connection = os.urandom(8)
+    secret = expand(digest(bytes.fromhex("38762cf7f55934b34d179ae6a4c80cadccbb7f0a"), connection), b"client in", 32)
+    key, iv, mask_key = expand(secret, b"quic key", 16), expand(secret, b"quic iv", 12), expand(secret, b"quic hp", 16)
+    size = -(-len(hello) // packets)
+    made = []
+    for number in range(packets):
+        part = hello[number * size:(number + 1) * size]
+        frame = b"\6" + struct.pack("!HH", 0x4000 | number * size, 0x4000 | len(part)) + part
+        frame = frame.ljust(1200 - 45, b"\0")
+        head = b"\xc3\0\0\0\1" + bytes([len(connection)]) + connection + b"\0\0" + struct.pack("!HI", 0x4000 | 4 + len(frame) + 16, number)
+        nonce = (int.from_bytes(iv, "big") ^ number).to_bytes(12, "big")
+        sealed = AESGCM(key).encrypt(nonce, frame, head)
+        mask = Cipher(algorithms.AES(mask_key), modes.ECB()).encryptor().update(sealed[:16])
+        first = bytes([head[0] ^ mask[0] & 0x0F])
+        made.append(first + head[1:-4] + bytes(a ^ b for a, b in zip(head[-4:], mask[1:5])) + sealed)
+    return made
+
+
+def quic(ip, name, packets=1, timeout=3):
+    started = time.time()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as client:
+        client.settimeout(timeout)
+        client.connect((ip, 443))
+        try:
+            for packet in greeting(name, packets):
+                client.send(packet)
+                time.sleep(0.05)
+            return client.recv(2048).decode()
+        except ConnectionRefusedError:
+            return "отказ сразу" if time.time() - started < 1 else "отказ поздно"
+        except OSError as error:
+            return f"{type(error).__name__} через {time.time() - started:.1f} с"
+
+
 failed = []
 
 
@@ -157,6 +236,7 @@ def main():
     wire = physical_network()
     for which in SERVERS:
         threading.Thread(target=serve_dns, args=(which,), daemon=True).start()
+        threading.Thread(target=serve_quic, args=(which,), daemon=True).start()
         site = http.server.ThreadingHTTPServer(("127.0.0.1", 8080 + which), Site)
         site.which = which
         threading.Thread(target=site.serve_forever, daemon=True).start()
@@ -180,6 +260,21 @@ def main():
         expect("203.0.113.9 по адресу", get("203.0.113.9", "203.0.113.9"), "server2")
         expect("gone.example, сервера правила нет", get("198.51.100.1", "gone.example"), elsewhere)
         expect("имена правила у сервера подключения не спрошены", [name for name in asked[1] if name in ("rule.example", "www.rule.example")], [])
+        expect("чужой шифрованный DNS", resolve("doh.dns.apple.com"), "0.0.0.0")
+        for name in ("mask.icloud.com", "mask-h2.icloud.com"):
+            expect(f"{name}: адреса нет, как просит Apple", resolve(name), "пусто, код 0")
+        try:
+            import cryptography  # noqa: F401
+        except ImportError:
+            print("—   QUIC не проверен: нет модуля cryptography")
+        else:
+            for packets in (1, 2):
+                kind = f"QUIC, приветствие в {packets} пак."
+                expect(f"{kind}: сайт", quic("198.51.100.1", "site.example", packets), "отказ сразу")
+                expect(f"{kind}: сайт правила", quic("198.51.100.2", "rule.example", packets), "отказ сразу")
+                expect(f"{kind}: сервер Apple для Siri", quic("198.51.100.1", "apple-relay.cloudflare.com", packets), "server1")
+                expect(f"{kind}: он же по адресу из правила", quic("203.0.113.9", "apple-relay.fastly-edge.com", packets), "server2")
+                expect(f"{kind}: похожее имя", quic("198.51.100.1", "apple-relay.cloudflare.com.site.example", packets), "отказ сразу")
         servers[2].terminate()
         servers[2].wait()
         expect("сервер правила упал: другой сайт", get(resolve("fresh.example"), "fresh.example"), "server1")
