@@ -801,7 +801,7 @@ enum LabFilm {
             pages.pushViewController(networks, animated: false)
             say("my networks")
             await pause(1.6)
-            await type("Cafe", in: networks)
+            await enter("Cafe", in: networks)
             view(FormCross.self, in: networks.tableView)?.sendActions(for: .touchUpInside)
             say("one taken away")
             await pause(1.4)
@@ -832,7 +832,7 @@ enum LabFilm {
                     name.text = language == "ru" ? "Банки" : "Banks"
                     name.sendActions(for: .editingChanged)
                 } else { print("FILM: no field for the name") }
-                await type("seb.ee, lhv.ee swedbank.ee", in: editor)
+                await enter("seb.ee, lhv.ee swedbank.ee", in: editor)
                 view(FormCross.self, in: editor.tableView)?.sendActions(for: .touchUpInside)
                 say("a domain taken away")
                 await pause(1.4)
@@ -903,8 +903,8 @@ enum LabFilm {
 
     /// As a hand types in a list's own field, «Return» at the end.
     @MainActor
-    private static func type(_ text: String, in page: UITableViewController) async {
-        guard let field = FormAdder.first(in: page.tableView) else { return print("FILM: no field on \(Swift.type(of: page))") }
+    private static func enter(_ text: String, in page: UITableViewController) async {
+        guard let field = FormAdder.first(in: page.tableView) else { return print("FILM: no field on \(type(of: page))") }
         field.becomeFirstResponder()
         await pause(1.2)
         field.text = text
