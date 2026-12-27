@@ -375,8 +375,6 @@
 "ядром приложения" = "by the app's core";
 "Ядро приложения не запустилось для «%@»: %@. Пинг этой подписки — по TCP." = "The app's core did not start for “%@”: %@. This subscription is pinged over TCP.";
 "ядро не запустилось" = "the core did not start";
-"Автопинг" = "Auto ping";
-"Задержка серверов проверяется сама при открытии приложения и после обновления подписки." = "Server delay is checked on its own when the app opens and after a subscription update.";
 "Подписка «%@»: %@ (User-Agent %@), серверов %@, пропущено %@." = "Subscription “%@”: %@ (User-Agent %@), %@ servers, %@ skipped.";
 "Пропущен «%@»: %@" = "Skipped “%@”: %@";
 "Туннель завершился аварийно" = "The tunnel ended unexpectedly";
@@ -809,7 +807,7 @@
 "подробный отчёт выключен: прошло 30 минут" = "detailed report off: 30 minutes passed";
 "подробный отчёт: %@" = "detailed report: %@";
 "последняя проверка: %@" = "last check: %@";
-"У светлой и тёмной темы свой фон. Пока фон тёмной темы не задан, он такой же, как у светлой." = "The light and the dark theme each have their own background. Until the dark theme's is set, it is the same as the light one's.";
+"У светлой и тёмной темы свой фон. Пока он не выбран, светлая тема белая, а тёмная чёрная или, без AMOLED, тёмно-серая." = "The light and the dark theme each have their own background. Until one is chosen, the light theme is white and the dark one is black or, without AMOLED, dark grey.";
 "%@ ч" = "%@ h";
 "Прокси" = "Proxy";
 "Интернет" = "Internet";

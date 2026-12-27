@@ -917,10 +917,7 @@ final class NetworkSettingsViewController: FormViewController {
             FormSection(L("Пинг"), [
                 .picker(title: L("Режим пинга"), options: [("primary", L("Основной")), ("classic", L("Классика")), ("alternative", L("Альтернативный"))], get: { Prefs.pingMode }, set: { Prefs.pingMode = $0 }),
                 .note(modeNote),
-            ] + (Prefs.autoPingAvailable ? [
-                .toggle(title: L("Автопинг"), get: { Prefs.autoPing }, set: { Prefs.autoPing = $0 }),
-                .note(L("Задержка серверов проверяется сама при открытии приложения и после обновления подписки.")),
-            ] : [])),
+            ]),
         ]
     }
 
@@ -1325,7 +1322,7 @@ final class BackgroundViewController: FormViewController {
         let theme = FormSection([
             .picker(title: L("Тема"), options: [("light", L("Светлая")), ("dark", L("Тёмная"))],
                     get: { [weak self] in self?.dark == true ? "dark" : "light" }, set: { [weak self] in self?.dark = $0 == "dark" }),
-            .note(L("У светлой и тёмной темы свой фон. Пока фон тёмной темы не задан, он такой же, как у светлой.")),
+            .note(L("У светлой и тёмной темы свой фон. Пока он не выбран, светлая тема белая, а тёмная чёрная или, без AMOLED, тёмно-серая.")),
         ])
         var sections = [theme, FormSection(L("Цвета"), footer: L("Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: по углам."), rows)]
         if !draft.isEmpty {

@@ -611,6 +611,7 @@ enum LabFilm {
         if subscription(9) == nil { LabData.seedExamples(app.store) }
         caption.show("home", from: CACurrentMediaTime())
         await pause(2)
+        await lightGround(root, caption)
         await appearance(root, caption)
         await paleEdge(root, caption)
         await liftedRow(root, caption)
@@ -705,6 +706,68 @@ enum LabFilm {
         handle.endTracking(UITouch(), with: nil)
         await pause(1.5)
         print("FILM: let go"); tree()
+    }
+
+    /// The owner (27.12): a background chosen for the light theme alone showed in the dark one too, where nothing on it
+    /// could be read. Everything that lies on the page itself, with no card under it: the state under the button, the
+    /// ping, the pages' names, the groups' names and their notes.
+    @MainActor
+    private static func lightGround(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        let app = App.shared, theme = Prefs.theme, amoled = Prefs.amoled
+        guard let tabs = page("MinimalRootViewController", in: root) as? UITabBarController,
+              let home = page("MinimalHomeViewController", in: root) as? MinimalHomeViewController else { return print("FILM: no pages of the app") }
+        // As on a phone where the dark theme's background was never saved.
+        for key in ["customBackground.dark", "gradientColors.dark"] { Prefs.defaults.removeObject(forKey: "personal.modern." + key) }
+        Prefs.setBackgroundColors(["9C98D8", "E9E7F8"], dark: false)
+        Prefs.setCustomBackground(true, dark: false)
+        if app.tunnel.state.value != .connected {
+            app.connect()
+            await pause(5)
+        }
+        for (name, black) in [("light", true), ("dark", true), ("dark", false)] {
+            Prefs.theme = name
+            Prefs.amoled = black
+            let title = black ? name : "\(name), no AMOLED"
+            func shown(_ place: String, _ time: Double = 1.8) async {
+                caption.show("\(title): \(place)", from: CACurrentMediaTime())
+                await pause(time)
+            }
+            await shown("home", 2.4)
+            home.labShow(1)
+            await shown("analytics", 2.2)
+            home.labShow(0)
+            await pause(0.8)
+            tabs.selectedIndex = 1
+            await shown("settings")
+            tabs.selectedIndex = 0
+            guard name == "dark" else { continue }
+            if black {
+                root.present(MinimalServersViewController.wrapped(), animated: false)
+                await shown("servers")
+                root.dismiss(animated: false)
+                await pause(0.5)
+            }
+            let look = LookViewController(), pages = UINavigationController(rootViewController: look)
+            root.present(pages, animated: false)
+            await shown("appearance")
+            pages.pushViewController(LookBackgroundViewController(look), animated: false)
+            await shown("background")
+            root.dismiss(animated: false)
+            await pause(0.5)
+        }
+        // The cards' colour of a theme with none of its own is the other's, as before.
+        Prefs.amoled = true
+        Prefs.setThemedHex("FFFFFF", "personal.modern.cardHex", dark: false)
+        home.labShow(1)
+        caption.show("dark: cards chosen for light", from: CACurrentMediaTime())
+        await pause(2.4)
+        home.labShow(0)
+        await pause(0.8)
+        Prefs.resetThemedColors()
+        Prefs.resetBackgrounds()
+        Prefs.amoled = amoled
+        Prefs.theme = theme
+        await pause(0.8)
     }
 
     /// PTLab 3.41: the new «Внешний вид» and «Фон», both themes, a change before and after the ✓.

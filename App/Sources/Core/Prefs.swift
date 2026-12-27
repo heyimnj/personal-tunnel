@@ -169,12 +169,11 @@ enum Prefs {
     /// «RRGGBB» joined by «|» in `personal.modern.gradientColors`).
     /// 3.6.21 (the owner): the light and the dark theme each have their own
     /// background. The light one keeps 1.x's keys; the dark one has keys of its
-    /// own (`….dark`) and, until it is first saved, is the same as the light one.
+    /// own (`….dark`).
+    /// PTLab 3.42 (the owner, 27.12: with a background chosen for light alone the dark theme took it too, and nothing
+    /// on it could be read): a theme without one of its own is on its plain background.
     static func customBackground(dark: Bool) -> Bool {
-        if dark, defaults.object(forKey: "personal.modern.customBackground.dark") != nil {
-            return bool("personal.modern.customBackground.dark", false)
-        }
-        return bool("personal.modern.customBackground", false)
+        bool(dark ? "personal.modern.customBackground.dark" : "personal.modern.customBackground", false)
     }
 
     static func setCustomBackground(_ value: Bool, dark: Bool) {
@@ -266,16 +265,6 @@ enum Prefs {
     static var pingMode: String {
         get { defaults.string(forKey: "personal.pingMode") ?? "primary" }
         set { defaults.set(newValue, forKey: "personal.pingMode") }
-    }
-
-    /// «Автопинг» is switched off for now (owner, 3.0.1): no switch in the settings and
-    /// no automatic test. Set to true to bring both back.
-    static let autoPingAvailable = false
-
-    /// Servers are measured on their own when the app opens and after a subscription update.
-    static var autoPing: Bool {
-        get { autoPingAvailable && bool("pt.autoPing", true) }
-        set { defaults.set(newValue, forKey: "pt.autoPing") }
     }
 
     /// Tags each subscription's list is narrowed by (subscription id → tags).

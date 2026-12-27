@@ -299,7 +299,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// А: a sign for a setting that has none, by its title.
     static func sign(for title: String) -> String {
         let signs: [(String, String)] = [
-            (L("Автопинг"), "bolt.horizontal"), (L("Режим пинга"), "speedometer"),
+            (L("Режим пинга"), "speedometer"),
             (L("Обход российских сайтов"), "arrow.triangle.branch"), (L("Без QUIC через VPN"), "bolt.slash"),
             (L("Не пускать мимо VPN"), "lock.shield"), (L("Локальная сеть"), "wifi.router"),
             (L("Автообновление подписок"), "arrow.clockwise"), (L("Время обновления"), "clock"),

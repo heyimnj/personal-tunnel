@@ -110,7 +110,7 @@ final class App {
             guard let self else { return }
             self.core.note(L("Подписки прочитаны после разблокировки."), level: 4)
             self.connectionOrderChanged()
-            if self.tunnel.loaded.value, !self.refreshDue() { self.autoPing() }
+            if self.tunnel.loaded.value { self.refreshDue() }
         }
         #if LAB
         LabData.seedIfEmpty(store)
@@ -160,8 +160,7 @@ final class App {
             }
         }
         tunnel.loaded.observe(self, fireNow: false) { [weak self] loaded in
-            // The first automatic ping waits for the real tunnel state: with the VPN
-            // up, the app's own core would measure through the tunnel.
+            // The automatic update waits for the tunnel's real state.
             guard loaded, let self else { return }
             // 3.1.2: a new build may read subscriptions better (what a server is
             // made of is decided when it is imported): every subscription is
@@ -173,8 +172,7 @@ final class App {
             // 3.2.10: otherwise only the subscriptions that are due (every 24 hours,
             // or once a day after the chosen hour), not all of them at every launch.
             if newBuild, self.refreshAutomatically() { return }
-            if self.refreshDue() { return }
-            self.autoPing()
+            self.refreshDue()
         }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.core.setInBackground(false)
@@ -654,7 +652,6 @@ final class App {
                 if running { self.activeSubscriptionUpdated(id, previous: previous) }
                 if let summary = App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)) { say(summary, 3) }
                 self.noteLostRuleServer(before: subscription)
-                if let updated = self.library.subscription(id) { self.autoPing(updated) }
             } catch let error as URLError where self.tunnel.state.value == .connecting {
                 // 3.3 beta 4: the VPN is coming up under the download: again once it is up.
                 self.retryThroughTunnel.insert(id)
@@ -888,30 +885,6 @@ final class App {
     func ping(_ subscriptions: [Subscription]) {
         let items = subscriptions.flatMap { subscription in subscription.nodes.map { (subscription: subscription, node: $0) } }
         latency.test(items, tunnelSubscription: tunnelSubscription, tunnelUp: tunnel.state.value != .disconnected)
-    }
-
-    private var lastAutoPing: Date?
-
-    /// «Автопинг»: every subscription when the app opens (at most every 3 minutes),
-    /// one subscription after its update. A test already running is left alone.
-    func autoPing(_ only: Subscription? = nil) {
-        // 3.13.1: not while the app runs unseen (a background update): every test is
-        // a connection, and the extension carries it with the VPN on.
-        guard UIApplication.shared.applicationState != .background else { return }
-        guard Prefs.autoPing, tunnel.loaded.value, !tunnel.state.value.isBusy, tunnel.state.value != .connecting,
-              !latency.progress.value.running else { return }
-        if only == nil {
-            // 3.2.9: with the VPN on every test is a connection in the extension
-            // (the kill switch's way out, or the tunnel itself): at most every
-            // 10 minutes then, every 3 without it.
-            let gap: TimeInterval = tunnel.state.value == .disconnected ? 180 : 600
-            if let last = lastAutoPing, Date().timeIntervalSince(last) < gap { return }
-            lastAutoPing = Date()
-        }
-        let subscriptions = only.map { [$0] } ?? library.subscriptions
-        let withServers = subscriptions.filter { !$0.nodes.isEmpty }
-        guard !withServers.isEmpty else { return }
-        ping(withServers)
     }
 
     func ping(nodes: [(Subscription, ServerNode)]) {

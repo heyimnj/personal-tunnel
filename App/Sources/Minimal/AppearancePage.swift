@@ -71,19 +71,12 @@ final class LookDraft {
         }
     }
 
-    /// The background's own colours; empty: the plain one. The dark theme has the light one's until it gets its own.
-    func background(dark: Bool) -> [String] {
-        if let changed = backgrounds[dark] { return changed }
-        if dark, Prefs.defaults.object(forKey: "personal.modern.customBackground.dark") == nil { return background(dark: false) }
-        return Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
-    }
+    /// The background's own colours; empty: the plain one. Each theme has only its own.
+    func background(dark: Bool) -> [String] { backgrounds[dark] ?? Self.saved(dark: dark) }
 
-    func setBackground(_ hexes: [String], dark: Bool) {
-        // The dark theme with none of its own takes one with any change, the same as the light one's too.
-        let follows = dark && Prefs.defaults.object(forKey: "personal.modern.customBackground.dark") == nil
-        let saved = Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
-        backgrounds[dark] = !follows && hexes == saved ? nil : hexes
-    }
+    func setBackground(_ hexes: [String], dark: Bool) { backgrounds[dark] = hexes == Self.saved(dark: dark) ? nil : hexes }
+
+    private static func saved(dark: Bool) -> [String] { Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : [] }
 
     static func plain(dark: Bool) -> UIColor { Theme.background.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)) }
 

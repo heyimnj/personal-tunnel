@@ -34,7 +34,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         lockIfNeeded()
         Tactile.warmUp()
         App.shared.endDiagnosticLogIfDue()
-        App.shared.autoPing()
     }
 
     private func showCover() {
