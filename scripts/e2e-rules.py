@@ -9,6 +9,8 @@ e2e-local-rules) и два локальных сервера VLESS, каждый
   bash scripts/build-check-core.sh
   swift run --package-path Packages/TunnelCore tunnelcore-fixtures build/fixtures "$PWD/PacketTunnel/Rules"
   unshare -n python3 scripts/e2e-rules.py build/sing-box-check build/fixtures/e2e-local-rules.json
+Так же проверяется e2e-local-rules-closed.json: сервер одного из правил отвергло ядро, и расширение запускает
+остальное без него (5.0 beta 5).
 """
 import fcntl
 import http.server
@@ -258,8 +260,9 @@ def main():
             expect(f"{name}: адрес", ip, f"198.51.100.{which}")
             expect(f"{name}: сайт", get(ip, name), f"server{which}")
         expect("203.0.113.9 по адресу", get("203.0.113.9", "203.0.113.9"), "server2")
-        expect("gone.example, сервера правила нет", get("198.51.100.1", "gone.example"), elsewhere)
-        expect("имена правила у сервера подключения не спрошены", [name for name in asked[1] if name in ("rule.example", "www.rule.example")], [])
+        expect("gone.example, сервера правила нет: имя", resolve("gone.example"), "0.0.0.0")
+        expect("gone.example, сервера правила нет: сайт", get("198.51.100.1", "gone.example"), elsewhere)
+        expect("имена правил у сервера подключения не спрошены", [name for name in asked[1] if name in ("rule.example", "www.rule.example", "gone.example")], [])
         expect("чужой шифрованный DNS", resolve("doh.dns.apple.com"), "0.0.0.0")
         for name in ("mask.icloud.com", "mask-h2.icloud.com"):
             expect(f"{name}: адреса нет, как просит Apple", resolve(name), "пусто, код 0")

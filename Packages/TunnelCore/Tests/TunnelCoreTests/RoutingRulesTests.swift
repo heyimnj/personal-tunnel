@@ -317,7 +317,9 @@ final class RuleServerTests: XCTestCase {
         for domain in ["b.example", "c.example"] {
             XCTAssertEqual(rules(made, domain).map { $0["action"] }, ["reject"], domain)
             XCTAssertNil(rules(made, domain)[0]["protocol"], domain)
-            XCTAssertEqual(resolver(made, domain), "dns-remote", domain)
+            // Nobody is asked for its name, the main server least of all.
+            XCTAssertNil(resolver(made, domain), domain)
+            XCTAssertEqual(names(made, domain).map { $0["action"] }, ["predefined", "predefined"], domain)
         }
         // The same server is another one once the tunnel is on its neighbour.
         let next = try config(try library(), groups, selected: "Запасной")
@@ -327,6 +329,63 @@ final class RuleServerTests: XCTestCase {
         XCTAssertEqual(RuleGroup.flatten(groups, subscription: 1, selected: nil, servers: ["Hy2"])[0].via, Key(subscription: 1, server: "Hy2"))
         XCTAssertEqual(RuleGroup.servers(groups).count, 3)
         XCTAssertTrue(RuleGroup.servers([RuleGroup(name: "d", entries: ["a.example"], target: .direct, via: Key(subscription: 1, server: "Hy2"))]).isEmpty)
+    }
+
+    private func names(_ config: JSONValue, _ domain: String) -> [JSONValue] {
+        (config.at("dns", "rules")?.arrayValue ?? []).filter { $0["domain_suffix"]?.stringList.contains(domain) ?? false }
+    }
+
+    /// 5.0 beta 5: the core refused a rule's server — it goes with all it is made of, its sites are closed, the rest stays.
+    func testClosing() throws {
+        let hy2 = Key(subscription: 2, server: "Hy2"), auto = Key(subscription: 2, server: "Самый быстрый | Авто")
+        let made = try config(try library(), [RuleGroup(name: "a", entries: ["a.example", "203.0.113.0/24"], target: .proxy, via: hy2),
+                                              RuleGroup(name: "b", entries: ["b.example"], target: .proxy, via: auto),
+                                              RuleGroup(name: "c", entries: ["c.example"], target: .proxy)])
+        let ways = RuleServers.ways(in: made)
+        XCTAssertEqual(Set(ways), [RuleServers.tag(hy2), RuleServers.tag(auto)])
+        XCTAssertEqual(RuleServers.retries(for: made), [[ways[0]], [ways[1]], ways])
+        XCTAssertEqual(RuleServers.closing([], config: made, xray: nil).config, made)
+
+        let one = RuleServers.closing([RuleServers.tag(auto)], config: made, xray: nil).config
+        XCTAssertEqual(rules(one, "b.example").map { $0["action"] }, ["reject", "reject"])
+        XCTAssertTrue(rules(one, "b.example").allSatisfy { $0["outbound"] == nil })
+        XCTAssertEqual(names(one, "b.example").map { $0["action"] }, ["predefined", "predefined"])
+        XCTAssertFalse(one.serialized().contains("Самый быстрый"))
+        XCTAssertEqual(rules(one, "a.example"), rules(made, "a.example"))
+        XCTAssertEqual(rules(one, "c.example"), rules(made, "c.example"))
+        XCTAssertEqual(resolver(one, "a.example"), resolver(made, "a.example"))
+        XCTAssertEqual(outbound(one, "rule:2:Hy2"), outbound(made, "rule:2:Hy2"))
+        XCTAssertEqual(RuleServers.retries(for: one), [["rule:2:Hy2"]])
+
+        let both = RuleServers.closing(ways, config: made, xray: nil).config
+        XCTAssertFalse(both.serialized().contains("rule:"))
+        XCTAssertFalse(both.serialized().contains("dns-rule"))
+        XCTAssertFalse(both.serialized().contains("null"))
+        XCTAssertTrue(both.at("route", "rules")?.arrayValue?.contains { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["action"] == "reject" && $0["outbound"] == nil } ?? false)
+        XCTAssertEqual(outbound(both, "proxy"), outbound(made, "proxy"))
+        XCTAssertTrue(RuleServers.retries(for: both).isEmpty)
+    }
+
+    /// A closed server leaves the Xray-core beside as well; with no other there, it does not run at all.
+    func testClosingAnXrayServer() throws {
+        let mask: JSONValue = ["type": .string(XrayBacked.type), "xray": ["outbounds": [["protocol": "trojan", "tag": "proxy", "settings": ["servers": [["address": "x.example.com", "port": 443, "password": "p"]]]]]]]
+        let backed = NodeAssembler.assemble([ParsedNode(name: "X", outbound: mask)])[0]
+        for own in [Subscription(id: 1, name: "A", nodes: [backed]), try library().subscriptions[0]] {
+            let library = Library(subscriptions: [own, Subscription(id: 2, name: "B", nodes: [backed])], activeSubscriptionID: 1)
+            var options = TunnelOptions()
+            options.rules = [RoutingRule("a.example", .proxy, via: Key(subscription: 2, server: "X"))]
+            options.ruleServers = library.servers(for: options.rules)
+            let made = try ConfigBuilder.tunnel(subscription: own, selected: nil, options: options)
+            let closed = RuleServers.closing(["rule:2:X"], config: made.config, xray: made.xray)
+            XCTAssertFalse(closed.config.serialized().contains("rule:2:X"))
+            // What is left is what the connection alone is made of.
+            XCTAssertEqual(closed.xray, ConfigBuilder.xrayRuntime(subscription: own))
+        }
+    }
+
+    func testRefusedList() {
+        XCTAssertEqual(RuleServers.refused(in: "rule:2:Hy2\nrule:12:Германия: 2"), [Key(subscription: 2, server: "Hy2"), Key(subscription: 12, server: "Германия: 2")])
+        XCTAssertTrue(RuleServers.refused(in: nil).isEmpty)
     }
 
     /// A rule's server that changed is a reason to start the core again, as the connection's own is.

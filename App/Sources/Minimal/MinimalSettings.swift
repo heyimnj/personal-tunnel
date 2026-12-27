@@ -932,6 +932,32 @@ final class NetworkSettingsViewController: FormViewController {
         ]
     }
 
+    private var checkingKillSwitch = false
+
+    /// 5.0 beta 5 (the owner): the switch put to the test (`KillSwitchProbe`); the same is a line of «Диагностика».
+    func checkKillSwitch() {
+        guard !checkingKillSwitch else { return }
+        Haptics.tap()
+        func tell(_ title: String, _ text: String) {
+            let alert = UIAlertController(title: title, message: text, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+            present(alert, animated: true)
+        }
+        guard Prefs.killSwitch else { return tell(L("Kill switch выключен"), L("Сначала включите его.")) }
+        guard App.shared.tunnel.state.value == .connected else { return tell(L("VPN не включён"), L("Kill switch действует, пока VPN включён. Включите VPN и проверьте ещё раз.")) }
+        checkingKillSwitch = true
+        rebuild()
+        Task { @MainActor [weak self] in
+            let verdict = await KillSwitchProbe.run()
+            guard let self else { return }
+            self.checkingKillSwitch = false
+            self.rebuild()
+            guard self.viewIfLoaded?.window != nil else { return }
+            Haptics.result(verdict == .holds)
+            tell("Kill switch: " + verdict.figure, verdict.note)
+        }
+    }
+
     override func build() -> [FormSection] {
         switch part {
         case .ping: return pingSections()
@@ -954,6 +980,7 @@ final class NetworkSettingsViewController: FormViewController {
             ] as [FormRow]) + ([
                 .toggle(title: L("Kill switch"), get: { Prefs.killSwitch }, set: { Prefs.killSwitch = $0; App.shared.tunnel.applySettings() }),
                 .note(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения.")),
+                .button(title: checkingKillSwitch ? L("Проверяется…") : L("Проверить kill switch"), destructive: false) { [weak self] in self?.checkKillSwitch() },
             ] as [FormRow])),
             // 3.7 beta 4: TLS fragmentation for any server.
             FormSection(L("Фрагментация TLS"), [

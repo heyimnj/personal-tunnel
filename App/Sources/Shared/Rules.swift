@@ -46,9 +46,12 @@ final class RulesViewController: FormViewController {
         if !proxy.isEmpty {
             sections.append(FormSection(L("Через VPN"), footer: L("Всегда через VPN, даже если сайт в списке обхода российских сайтов."), rows(proxy)))
         }
+        let refused = App.shared.refusedServers
         for key in RuleGroup.servers(rules) {
             let list = rows(rules.filter { $0.target == .proxy && $0.via == key })
-            if let name = RuleEditorViewController.serverTitle(key) {
+            if refused.contains(key), let name = RuleEditorViewController.serverTitle(key) {
+                sections.append(FormSection(Lf("Сервер «%@» не запустился", name), footer: Self.refusedNote, list))
+            } else if let name = RuleEditorViewController.serverTitle(key) {
                 sections.append(FormSection(Lf("Через сервер «%@»", name), footer: L("Сайты этих правил идут через этот сервер, остальные — через сервер подключения."), list))
             } else {
                 sections.append(FormSection(L("Сервера больше нет"), footer: L("Сервер этих правил удалён или пропал из подписки, и их сайты не открываются. Откройте правило и выберите другой."), list))
@@ -59,6 +62,11 @@ final class RulesViewController: FormViewController {
         }
         sections.append(FormSection(footer: L("Свои правила важнее встроенных и блокировки рекламы: домен из правила не блокируется. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения."), []))
         return sections
+    }
+
+    /// 5.0 beta 5: the core refused the server's settings; the VPN runs without it.
+    static var refusedNote: String {
+        L("Ядро не приняло настройки этого сервера. VPN работает, но сайты этих правил не открываются и через основной сервер не идут. Обновите подписку или выберите другой сервер.")
     }
 
     /// «доменов: 3 · выбранные подписки».
@@ -185,7 +193,8 @@ final class RuleEditorViewController: FormViewController {
     private static func wayNote(_ rule: RuleGroup, awaitsServer: Bool) -> String {
         if awaitsServer { return L("Выберите сервер: до этого правило работает, как раньше.") }
         guard rule.target != nil else { return L("Пока не выбрано, куда, правило не действует.") }
-        guard rule.target == .proxy, rule.via != nil else { return scopeNote(rule.scope) }
+        guard rule.target == .proxy, let via = rule.via else { return scopeNote(rule.scope) }
+        if App.shared.refusedServers.contains(via) { return RulesViewController.refusedNote + "\n\n" + scopeNote(rule.scope) }
         return L("Сайты из правила идут через этот сервер, остальные — через сервер подключения. Если этот сервер не отвечает, сайты из правила не открываются: ваш адрес не сменится незаметно.")
             + "\n\n" + scopeNote(rule.scope)
     }

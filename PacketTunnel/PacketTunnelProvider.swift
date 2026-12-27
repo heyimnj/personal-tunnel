@@ -232,8 +232,36 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         loadedKey = loadKey(text, paths: paths)
         try setUpCore(paths)
         try startCommandServer()
+        try run(configuration, paths: paths)
+    }
+
+    /// Starts both cores. 5.0 beta 5 (the owner: a rule's server that does not work closes that rule's sites, nothing else):
+    /// when they do not start and rules go through servers of their own, they are started without those — each alone, then
+    /// all; the app is told which (`SharedKey.refusedServers`). None of it helped: the first error stands.
+    private func run(_ configuration: (config: JSONValue, xray: JSONValue?), paths: SharedPaths) throws {
+        AppGroup.defaults.removeObject(forKey: SharedKey.refusedServers)
+        do {
+            try startCores(configuration, paths: paths)
+        } catch {
+            for closed in RuleServers.retries(for: configuration.config) {
+                guard !stopping, (try? startCores(RuleServers.closing(closed, config: configuration.config, xray: configuration.xray), paths: paths)) != nil else { continue }
+                AppGroup.defaults.set(closed.joined(separator: "\n"), forKey: SharedKey.refusedServers)
+                let reason = "серверы правил не запустились (\(closed.count)), их сайты закрыты: \(Redactor.redact(error.localizedDescription))"
+                event(reason)
+                log(reason, level: .warn)
+                return
+            }
+            throw error
+        }
+    }
+
+    private func startCores(_ configuration: (config: JSONValue, xray: JSONValue?), paths: SharedPaths) throws {
+        // 3.3 beta 4: Xray-core keeps running when its part did not change (a change
+        // between servers sing-box runs itself). Each restart left memory behind, and
+        // five quick changes ended in a crash of the core.
+        let sameXray = xray != nil && configuration.xray != nil && configuration.xray?.serialized() == xrayRuntime?.serialized()
         xrayRuntime = configuration.xray
-        try startXray(paths)
+        if !sameXray { try startXray(paths) }
         try startService(configuration.config)
     }
 
@@ -312,9 +340,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         } catch where ConfigBuilder.hasProbeExit(stacked) {
             // Its port taken by something else: the tunnel matters more than the
             // app's tests (they then go through the connected server, as before).
-            event("выход для проверок не открылся (\(Redactor.redact(error.localizedDescription))): туннель без него")
             let plain = ConfigBuilder.probeExit(in: stacked, keep: false)
             try commandServer.startOrReloadService(ConfigBuilder.relocateRuleSets(in: plain, directory: rules).serialized(), options: LibboxOverrideOptions())
+            event("выход для проверок не открылся (\(Redactor.redact(error.localizedDescription))): туннель без него")
             noteTunnelSettings(plain)
         }
     }
@@ -426,13 +454,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reasserting = true
         defer { reasserting = false }
         let configuration = try withXray(text, paths: paths)
-        // 3.3 beta 4: Xray-core keeps running when its part did not change (a change
-        // between servers sing-box runs itself). Each restart left memory behind, and
-        // five quick changes ended in a crash of the core.
-        let sameXray = xray != nil && configuration.xray != nil && configuration.xray?.serialized() == xrayRuntime?.serialized()
-        xrayRuntime = configuration.xray
-        if !sameXray { try startXray(paths) }
-        try startService(configuration.config)
+        try run(configuration, paths: paths)
         loadedKey = key
         // What the previous instance held goes back to the system now, not at the
         // next collection: every reload added about 2 MiB on the device.

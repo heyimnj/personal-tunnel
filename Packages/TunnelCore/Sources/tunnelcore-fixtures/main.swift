@@ -204,6 +204,37 @@ try write("e2e-local-rules", ruleLocal.subscriptions[0]) { options in
                      RoutingRule("own.rule.example", .proxy), RoutingRule("203.0.113.0/24", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local"))]
     options.ruleServers = ruleLocal.servers(for: options.rules)
 }
+// 5.0 beta 5: the core refuses the second rule's server (a REALITY key that is none, past the parser's own check), and the
+// VPN would not start. What the extension then runs: that server closed, the first rule's as it was. The refused
+// configuration is no sample (`refused`, not `json`).
+var broken = NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:30003?security=none#Broken")])
+broken[0].outbound["tls"] = ["enabled": true, "server_name": "example.com", "utls": ["enabled": true, "fingerprint": "chrome"],
+                             "reality": ["enabled": true, "public_key": "bm90LWEta2V5", "short_id": "01"]]
+let ruleRefused = Library(subscriptions: ruleLocal.subscriptions + [Subscription(id: 3, name: "broken", nodes: broken)])
+var refusedOptions = TunnelOptions()
+refusedOptions.rules = [RoutingRule("rule.example", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local")),
+                        RoutingRule("gone.example", .proxy, via: RuleGroup.ServerKey(subscription: 3, server: "Broken")),
+                        RoutingRule("own.rule.example", .proxy), RoutingRule("203.0.113.0/24", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local"))]
+refusedOptions.ruleServers = ruleRefused.servers(for: refusedOptions.rules)
+let refused = try ConfigBuilder.build(subscription: ruleRefused.subscriptions[0], selected: nil, options: refusedOptions)
+for (name, config) in [("e2e-local-rules.refused", refused),
+                       ("e2e-local-rules-closed.json", RuleServers.closing(["rule:3:Broken"], config: refused, xray: nil).config)] {
+    try ConfigBuilder.relocateRuleSets(in: config, directory: rules).serialized(pretty: true).write(to: output.appendingPathComponent(name), atomically: true, encoding: .utf8)
+}
+written += 1
+// The same for the servers of other kinds: without the balancer, without the endpoints, without any.
+var manyOptions = TunnelOptions()
+manyOptions.rules = ruleServers.enumerated().map { RoutingRule("site\($0.offset).example", .proxy, via: $0.element) }
+manyOptions.ruleServers = ruleLibrary.servers(for: manyOptions.rules)
+let many = try ConfigBuilder.build(subscription: ruleLibrary.subscriptions[0], selected: nil, options: manyOptions)
+let ways = RuleServers.ways(in: many)
+for (name, closed) in [("groups", ways.filter { way in RuleServers.key(ofTag: way).flatMap { ruleLibrary.subscription($0.subscription)?.node($0.server) }?.isGroup == true }),
+                       ("endpoints", ways.filter { way in RuleServers.key(ofTag: way).flatMap { ruleLibrary.subscription($0.subscription)?.node($0.server) }?.isEndpoint == true }), ("all", ways)] {
+    guard !closed.isEmpty else { exit(1) }
+    try ConfigBuilder.relocateRuleSets(in: RuleServers.closing(closed, config: many, xray: nil).config, directory: rules).serialized(pretty: true)
+        .write(to: output.appendingPathComponent("rules-closed-\(name).json"), atomically: true, encoding: .utf8)
+    written += 1
+}
 try write("auto-select", try samples.prefix(3).flatMap { try $0.1.map(ShareLink.parse) }) { $0.autoSelect = true }
 // What the app's own core measures servers with, without the VPN.
 for (name, subscription) in [("probe-all-together", Subscription(id: 1, name: "all", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) } + ContentImporter.parse(xray).nodes))),

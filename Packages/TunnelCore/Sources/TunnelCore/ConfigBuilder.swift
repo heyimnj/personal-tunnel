@@ -393,6 +393,7 @@ public enum ConfigBuilder {
         for group in RuleInput.ordered(options.rules) {
             var way: [String: JSONValue]
             var resolver = "dns-remote"
+            var closed = false
             switch (group.target, group.via) {
             case (.direct, _):
                 way = ["outbound": "direct"]
@@ -402,7 +403,8 @@ public enum ConfigBuilder {
             case let (.proxy, key?):
                 let tag = RuleServers.tag(key)
                 guard ruleWays.contains(tag) else {
-                    way = ["action": "reject", "no_drop": true]
+                    way = Self.refusal
+                    closed = true
                     break
                 }
                 way = ["outbound": .string(tag)]
@@ -422,7 +424,9 @@ public enum ConfigBuilder {
             if !group.domains.isEmpty {
                 send(["domain_suffix": JSONValue(group.domains)])
                 if group.target == .direct { dnsRules.append(Self.withoutIPv6(["domain_suffix": JSONValue(group.domains)])) }
-                dnsRules.append(["domain_suffix": JSONValue(group.domains), "server": .string(resolver)])
+                // 5.0 beta 5: closed sites' names are not asked for by the main server either.
+                dnsRules += closed ? Self.closedNames(["domain_suffix": JSONValue(group.domains)])
+                    : [["domain_suffix": JSONValue(group.domains), "server": .string(resolver)]]
             }
             if !group.networks.isEmpty { send(["ip_cidr": JSONValue(group.networks)]) }
         }
@@ -598,6 +602,16 @@ public enum ConfigBuilder {
         let own = networks.filter { $0.contains(":") }
         guard !own.isEmpty else { return .object((match.objectValue ?? [:]).merging(refusal) { $1 }) }
         return .object(["type": "logical", "mode": "and", "rules": [match, ["ip_cidr": JSONValue(own), "invert": true]]].merging(refusal) { $1 })
+    }
+
+    /// What a rule does with sites that must not go anywhere.
+    static let refusal: [String: JSONValue] = ["action": "reject", "no_drop": true]
+
+    /// The names in `match` lead nowhere, and nobody is asked for them: an answer, as for ads (a refusal is retried), but
+    /// forgotten in seconds, so that the sites open as soon as their server is back.
+    static func closedNames(_ match: [String: JSONValue]) -> [JSONValue] {
+        [.object(match.merging(["query_type": ["A"], "action": "predefined", "answer": ["*. 5 IN A 0.0.0.0"]]) { $1 }),
+         .object(match.merging(["action": "predefined", "rcode": "NOERROR"]) { $1 })]
     }
 
     /// The names in `match` have no IPv6 address (an empty answer, given at once, not asked for).

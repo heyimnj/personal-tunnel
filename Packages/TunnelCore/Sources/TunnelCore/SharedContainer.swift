@@ -129,6 +129,8 @@ public enum SharedKey {
     /// 3.6.21: what the session's earlier core instances counted (`TrafficCarry`,
     /// 32 bytes), written by the extension before each reload of the core.
     public static let trafficCarry = "pt.tunnel.trafficCarry"
+    /// 5.0 beta 5: the rules' servers the core refused at this start (their tags, a line each); absent when it took them all.
+    public static let refusedServers = "pt.tunnel.refusedServers"
 }
 
 /// Start options and messages the app sends to the packet tunnel.

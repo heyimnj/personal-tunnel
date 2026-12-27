@@ -566,6 +566,7 @@ enum LabFilm {
             App.shared.connect()
             await pause(6)
         }
+        await refusedServer(root, caption)
         await analytics(root, caption)
         for theme in ["dark", "light"] {
             Prefs.theme = theme
@@ -595,6 +596,37 @@ enum LabFilm {
         print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
         print("FILM: done")
         exit(0)
+    }
+
+    /// 5.0 beta 5: a rule's server the core refused, on the rules' pages, and the button under the kill switch.
+    @MainActor
+    private static func refusedServer(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        let before = (rules: Prefs.ruleGroups, theme: Prefs.theme)
+        Prefs.killSwitch = true
+        guard let subscription = App.shared.library.subscriptions.first(where: { $0.nodes.count > 1 }), let node = subscription.nodes.last else { return }
+        let key = RuleGroup.ServerKey(subscription: subscription.id, server: node.id)
+        let rule = RuleGroup(name: "Яндекс Карты", entries: ["yandex.ru"], target: .proxy, via: key)
+        Prefs.ruleGroups = [rule]
+        AppGroup.defaults.set(RuleServers.tag(key), forKey: SharedKey.refusedServers)
+        for theme in ["dark", "light"] {
+            Prefs.theme = theme
+            caption.show("\(theme): refused server", from: CACurrentMediaTime())
+            let pages = UINavigationController(rootViewController: RulesViewController())
+            root.present(pages, animated: false)
+            await pause(2)
+            pages.pushViewController(RuleEditorViewController(rule.id), animated: false)
+            await pause(2)
+            let settings = NetworkSettingsViewController(.connection)
+            pages.setViewControllers([settings], animated: false)
+            await pause(2)
+            settings.checkKillSwitch()
+            await pause(3.5)
+            root.dismiss(animated: false)
+            await pause(0.8)
+        }
+        AppGroup.defaults.removeObject(forKey: SharedKey.refusedServers)
+        Prefs.ruleGroups = before.rules
+        Prefs.theme = before.theme
     }
 
     /// The owner (27.12): «until I lift the finger, the data does not refresh». Analytics stands, then its list goes up

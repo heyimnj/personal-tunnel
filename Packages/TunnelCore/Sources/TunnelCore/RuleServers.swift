@@ -63,3 +63,100 @@ public extension Library {
         return result
     }
 }
+
+/// 5.0 beta 5 (the owner: a rule's server that does not work closes that rule's sites and nothing else, and they never go
+/// by the main server instead): a server the core itself refuses kept the whole VPN from starting. The extension then starts
+/// what is left without it (`retries`, `closing`).
+public extension RuleServers {
+    /// The servers the rules of a configuration send sites through, by their tags.
+    static func ways(in config: JSONValue) -> [String] {
+        var result: [String] = []
+        for rule in config.at("route", "rules")?.arrayValue ?? [] {
+            guard let tag = rule["outbound"]?.stringValue, key(ofTag: tag) != nil, !result.contains(tag) else { continue }
+            result.append(tag)
+        }
+        return result
+    }
+
+    /// What to close, one try after another, when the core does not start: each server alone, then all of them.
+    static func retries(for config: JSONValue) -> [[String]] {
+        let ways = ways(in: config)
+        return ways.count > 1 ? ways.map { [$0] } + [ways] : ways.map { [$0] }
+    }
+
+    /// Both cores' configurations without the servers `closed`: their sites are refused, names included.
+    static func closing(_ closed: [String], config: JSONValue, xray: JSONValue?) -> (config: JSONValue, xray: JSONValue?) {
+        guard !closed.isEmpty else { return (config, xray) }
+        let closed = Set(closed)
+        var config = config
+        let kept = Set(ways(in: config)).subtracting(closed)
+
+        if var route = config["route"], let rules = route["rules"]?.arrayValue {
+            route["rules"] = .array(rules.map { rule in
+                guard let tag = rule["outbound"]?.stringValue, closed.contains(tag), var fields = rule.objectValue else { return rule }
+                fields["outbound"] = nil
+                return .object(fields.merging(ConfigBuilder.refusal) { $1 })
+            })
+            config["route"] = route
+        }
+
+        // What the closed servers are made of goes with them, unless one that stays uses it too.
+        let objects = (config["outbounds"]?.arrayValue ?? []) + (config["endpoints"]?.arrayValue ?? [])
+        let byTag = Dictionary(objects.compactMap { object in object["tag"]?.stringValue.map { ($0, object) } }, uniquingKeysWith: { first, _ in first })
+        var used = Set<String>()
+        var queue = byTag.keys.filter { key(ofTag: $0) == nil } + kept
+        while let tag = queue.popLast() {
+            guard used.insert(tag).inserted, let object = byTag[tag] else { continue }
+            queue += (object["outbounds"]?.stringList ?? []) + ["detour", "default"].compactMap { object[$0]?.stringValue }
+        }
+        for list in ["outbounds", "endpoints"] {
+            guard let items = config[list]?.arrayValue else { continue }
+            let left = items.filter { $0["tag"]?.stringValue.map(used.contains) ?? true }
+            // (A `nil` in `? :` would be JSON's null.)
+            if left.isEmpty { config[list] = nil } else { config[list] = .array(left) }
+        }
+
+        if var dns = config["dns"], let servers = dns["servers"]?.arrayValue {
+            var gone = Set(servers.filter { $0["detour"]?.stringValue.map(closed.contains) ?? false }.compactMap { $0["tag"]?.stringValue })
+            for group in servers where group["type"]?.stringValue == "group" {
+                guard let tag = group["tag"]?.stringValue, let members = group["servers"]?.stringList, !members.isEmpty, gone.isSuperset(of: members) else { continue }
+                gone.insert(tag)
+            }
+            dns["servers"] = .array(servers.filter { !($0["tag"]?.stringValue.map(gone.contains) ?? false) })
+            if let rules = dns["rules"]?.arrayValue {
+                dns["rules"] = .array(rules.flatMap { rule -> [JSONValue] in
+                    guard let server = rule["server"]?.stringValue, gone.contains(server), var match = rule.objectValue else { return [rule] }
+                    match["server"] = nil
+                    return ConfigBuilder.closedNames(match)
+                })
+            }
+            config["dns"] = dns
+        }
+
+        let away = objects.filter { $0["type"]?.stringValue == XrayBacked.localType && !($0["tag"]?.stringValue.map(used.contains) ?? true) }
+        return (config, xray.flatMap { XrayBacked.runtime($0, without: away) })
+    }
+
+    /// `refusedServers` as the extension leaves it for the app: the servers' tags, a line each.
+    static func refused(in text: String?) -> [RuleGroup.ServerKey] {
+        (text ?? "").split(separator: "\n").compactMap { key(ofTag: String($0)) }
+    }
+}
+
+extension XrayBacked {
+    /// The runtime without the servers of these `xray-local` outbounds; nil when no other is left.
+    static func runtime(_ config: JSONValue, without away: [JSONValue]) -> JSONValue? {
+        var config = config
+        for local in away {
+            guard let inbound = local["inbound"]?.stringValue, let index = Int(inbound.dropFirst(2)), let instance = local["instance"]?.stringValue else { continue }
+            let prefix = tagPrefix(instance: instance, index: index)
+            config["outbounds"] = .array((config["outbounds"]?.arrayValue ?? []).filter { !($0["tag"]?.stringValue?.hasPrefix(prefix) ?? false) })
+            if var routing = config["routing"], let rules = routing["rules"]?.arrayValue {
+                routing["rules"] = .array(rules.filter { $0["inboundTag"]?.stringList != [inbound] })
+                config["routing"] = routing
+            }
+        }
+        guard config.at("routing", "rules")?.arrayValue?.isEmpty == false else { return nil }
+        return config
+    }
+}

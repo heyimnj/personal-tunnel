@@ -19,6 +19,8 @@ final class ModernDiagnosticsViewController: UIViewController {
         case running(String)
         /// 3.8 beta 6: answered, but something to look at (a possible leak).
         case warning(figure: String, caption: String)
+        /// 5.0 beta 5: there is nothing to check — why, in a word.
+        case off(String)
     }
 
     private let scroll = UIScrollView()
@@ -54,6 +56,8 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// 3.8 beta 6 (the owner): «Утечки» — DNS and IPv6, on their own button.
     private var dnsLeak: Probe = .idle
     private var ipv6Leak: Probe = .idle
+    /// 5.0 beta 5 (the owner): whether iOS lets the app out past the tunnel.
+    private var killSwitch: Probe = .idle
     private var leakChecking = false
     private let leakBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let leakButton = UIButton(type: .system)
@@ -186,6 +190,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         // 3.10.1 (the owner): the speed last in the list, as it runs last.
         probeRow(dnsLeak, L("Утечка DNS"))
         probeRow(ipv6Leak, "IPv6")
+        probeRow(killSwitch, L("Kill switch"))
         probeRow(download, L("Загрузка"))
         probeRow(upload, L("Отдача"))
         let busy = checking || measuring || leakChecking
@@ -277,6 +282,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case .checking: row(.busy, title, "…", nil)
         case let .running(figure): row(.busy, title, figure, nil)
         case let .warning(figure, caption): row(.warn, title, figure, caption)
+        case let .off(reason): row(.idle, title, reason, nil)
         case let .passed(figure, _): row(.ok, title, figure, nil)
         case let .failed(reason): row(.failed, title, L("нет ответа"), reason)
         }
@@ -369,6 +375,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case .checking: step(.busy, title, L("Проверяется…"), nil, into: target)
         case let .running(figure): step(.busy, title, L("Измеряется…"), figure, into: target)
         case let .warning(figure, caption): step(.warn, title, caption, figure, into: target)
+        case let .off(reason): step(.idle, title, reason, nil, into: target)
         case let .passed(figure, caption): step(.ok, title, caption, figure, into: target)
         case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil, into: target)
         }
@@ -414,7 +421,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             default: break
             }
         }
-        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.udp, \.place, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
+        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.udp, \.place, \.download, \.upload, \.dnsLeak, \.ipv6Leak, \.killSwitch] {
             calm(&self[keyPath: keyPath])
         }
         show()
@@ -572,6 +579,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         leakChecking = true
         dnsLeak = .checking
         ipv6Leak = .checking
+        killSwitch = .checking
         show()
         do {
             var vpn: DNSLeakReport.Entry?
@@ -609,10 +617,20 @@ final class ModernDiagnosticsViewController: UIViewController {
             }
             // 3.10: called off meanwhile — the answer is not shown.
             guard !Task.isCancelled else { self.ipv6Leak = .idle; return }
+            self.show()
+            self.killSwitch = await Self.killSwitch()
+            guard !Task.isCancelled else { self.killSwitch = .idle; return }
             self.leakChecking = false
             Haptics.result(true)
             self.show()
         }
+    }
+
+    private static func killSwitch() async -> Probe {
+        guard Prefs.killSwitch else { return .off(L("выключен")) }
+        guard App.shared.tunnel.state.value == .connected else { return .off(L("VPN не включён")) }
+        let verdict = await KillSwitchProbe.run()
+        return verdict == .holds ? .passed(figure: verdict.figure, caption: L("мимо VPN не выпускает")) : .warning(figure: verdict.figure, caption: verdict.note)
     }
 
     private func set(_ direction: SpeedTest.Direction, _ probe: Probe) {
@@ -668,6 +686,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         case let .failed(reason): return Lf("Не отвечает: %@", reason)
         case let .running(figure): return figure
         case let .warning(figure, caption): return figure + " · " + caption
+        case let .off(reason): return reason
         }
     }
 
@@ -680,6 +699,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             Lf("Страна сервера: %@", ([Self.text(place)] + [callsExit].compactMap { $0 }).joined(separator: " · ")),
             Lf("Загрузка: %@", Self.text(download)), Lf("Отдача: %@", Self.text(upload)),
             Lf("Утечка DNS: %@", Self.text(dnsLeak)), Lf("IPv6: %@", Self.text(ipv6Leak)),
+            "Kill switch: " + Self.text(killSwitch),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
             MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)).map { $0.line } ?? "",

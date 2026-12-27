@@ -65,3 +65,26 @@ final class CallCheckTests: XCTestCase {
         XCTAssertEqual(UDPSession.lines([]), [])
     }
 }
+
+final class KillSwitchCheckTests: XCTestCase {
+    func testVerdict() {
+        XCTAssertEqual(KillSwitchCheck.verdict([.held, .held], vpnAnswers: true), .holds)
+        XCTAssertEqual(KillSwitchCheck.verdict([.held, .passed], vpnAnswers: true), .leaks)
+        // Past the VPN is past the VPN, whatever the VPN itself does.
+        XCTAssertEqual(KillSwitchCheck.verdict([.passed], vpnAnswers: false), .leaks)
+        // No network at all is not a kill switch at work.
+        XCTAssertEqual(KillSwitchCheck.verdict([.held, .held], vpnAnswers: false), .unclear)
+        XCTAssertEqual(KillSwitchCheck.verdict([], vpnAnswers: true), .unclear)
+    }
+
+    func testOutcome() throws {
+        for address in ["192.168.1.20", "10.12.0.3", "2a00:1450::5", "fe80::1%en0"] { XCTAssertEqual(KillSwitchCheck.outcome(connectedFrom: address), .passed, address) }
+        for address in [nil, "", "172.19.0.1", "fdfe:dcba:9876::1", "FDFE:dcba:9876::1%utun4"] { XCTAssertEqual(KillSwitchCheck.outcome(connectedFrom: address), .held, address ?? "nil") }
+        // The addresses above are the tunnel's own, as the configuration has them.
+        let node = NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@a.example.com:443?security=none#A")])
+        let config = try ConfigBuilder.build(subscription: Subscription(id: 1, name: "A", nodes: node), selected: nil, options: TunnelOptions())
+        for address in config["inbounds"]?[0]?["address"]?.stringList ?? ["?"] {
+            XCTAssertEqual(KillSwitchCheck.outcome(connectedFrom: address.split(separator: "/").first.map(String.init)), .held, address)
+        }
+    }
+}

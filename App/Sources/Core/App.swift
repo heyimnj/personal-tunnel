@@ -140,6 +140,7 @@ final class App {
                 if self.runningServers == nil { self.runningServers = self.activeFingerprint() }
                 self.core.start()
                 self.retryAfterConnecting()
+                self.tellRefusedServers()
             } else if state == .disconnected {
                 self.core.stop()
                 self.latency.cancel()
@@ -207,6 +208,25 @@ final class App {
             latency.cancel()
             tunnel.stop()
         }
+    }
+
+    // MARK: Servers of rules (5.0 beta 5)
+
+    /// The rules' servers the core refused as it started: it runs without them, and their sites are closed.
+    var refusedServers: [RuleGroup.ServerKey] {
+        guard tunnel.state.value.isOn else { return [] }
+        return RuleServers.refused(in: AppGroup.defaults.string(forKey: SharedKey.refusedServers))
+    }
+
+    private var refusedTold: [RuleGroup.ServerKey] = []
+
+    /// Said once for each such list while the app runs; the rules page shows it for as long as it is so.
+    private func tellRefusedServers() {
+        let refused = refusedServers
+        defer { refusedTold = refused }
+        guard !refused.isEmpty, refused != refusedTold else { return }
+        let names = refused.map { "«\(RuleEditorViewController.serverTitle($0) ?? $0.server)»" }.joined(separator: ", ")
+        notice.value = Lf("Сервер из правил не запустился: %@. Сайты его правил закрыты, остальное работает.", names)
     }
 
     /// The launch after an update found the VPN coming up or going down: the
