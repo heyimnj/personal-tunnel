@@ -1256,7 +1256,9 @@ extension InnerLook {
         }
         guard table.card === card else { return }
         guard let to = plate(of: section, in: table) else { return table.partCard() }
-        card.move(to: to, pace: table.cells.lazy.compactMap { $0.layer.animation(forKey: "position") as? CABasicAnimation }.first)
+        // With the last row gone only what is under the card moves.
+        let movers = table.cells.map(\.layer) + [table.footerView(forSection: section)?.layer].compactMap { $0 }
+        card.move(to: to, pace: movers.lazy.compactMap { $0.animation(forKey: "position") as? CABasicAnimation }.first)
     }
 
     /// The card of `section`: all its rows.
@@ -1264,7 +1266,9 @@ extension InnerLook {
         let rows = table.numberOfRows(inSection: section)
         guard rows > 0, let cell = table.cells.first(where: { table.indexPath(for: $0)?.section == section }) else { return nil }
         let top = table.rectForRow(at: IndexPath(row: 0, section: section)).minY, end = table.rectForRow(at: IndexPath(row: rows - 1, section: section)).maxY
-        return CGRect(x: cell.frame.minX, y: top, width: cell.frame.width, height: end - top)
+        // The wrapper the cells lie in has an indent of its own.
+        let across = cell.convert(cell.bounds, to: table)
+        return CGRect(x: across.minX, y: top, width: across.width, height: end - top)
     }
 }
 

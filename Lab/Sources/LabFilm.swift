@@ -813,6 +813,7 @@ enum LabFilm {
             say("one taken away")
             if slow { window.layer.speed = 0.2 }
             view(FormCross.self, in: networks.tableView)?.sendActions(for: .touchUpInside)
+            plate(networks)
             await pause(slow ? 3 : 1.4)
             window.layer.speed = 1
             await pause(0.4)
@@ -831,7 +832,9 @@ enum LabFilm {
                 say("and deleted")
                 if slow { window.layer.speed = 0.2 }
                 row.flyAway()
-                await pause(slow ? 4 : 1.4)
+                await pause(slow ? 2 : 0.4)
+                plate(list)
+                await pause(slow ? 2 : 1)
                 window.layer.speed = 1
             } else { print("FILM: no rule to swipe") }
             end(list)
@@ -937,6 +940,15 @@ enum LabFilm {
         }
     }
 
+    /// The one plate behind a card whose rows are on the move, against those rows (`InnerLook.together`).
+    private static func plate(_ page: UITableViewController) {
+        guard let table = page.tableView as? FormTableView else { return print("FILM: no table of ours") }
+        guard let card = table.card else { return print("FILM: no plate, cells \(table.cells.count)") }
+        let rows = (0..<table.numberOfRows(inSection: card.section)).map { table.rectForRow(at: IndexPath(row: $0, section: card.section)) }
+        let whole = rows.dropFirst().reduce(rows.first ?? .zero) { $0.union($1) }
+        print("FILM: plate \(card.frame), rows \(whole), cells \(table.cells.count), moves by \(card.layer.animationKeys()?.count ?? 0)")
+    }
+
     private static func nameField(in root: UIView) -> UITextField? {
         if let field = root as? UITextField { return field is FormAdder ? nil : field }
         return root.subviews.lazy.compactMap { nameField(in: $0) }.first
@@ -953,6 +965,7 @@ enum LabFilm {
         let window = field.window
         if slow { window?.layer.speed = 0.2 }
         _ = field.delegate?.textFieldShouldReturn?(field)
+        plate(page)
         await pause(slow ? 3 : 1.6)
         window?.layer.speed = 1
         print("FILM: typed «\(text)»: left «\(field.text ?? "")», the keyboard \(field.isFirstResponder ? "stays" : "went")")

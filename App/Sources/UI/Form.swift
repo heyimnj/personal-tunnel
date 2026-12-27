@@ -371,7 +371,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if let cell = tableView.cellForRow(at: path) {
                 UIView.animate(withDuration: 0.12) {
                     cell.contentView.alpha = 0
-                    cell.accessoryView?.alpha = 0
+                    (cell.accessoryView as? FormCross)?.fade()
                 }
             }
             InnerLook.together(tableView, section: path.section) { done in
@@ -601,7 +601,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
-        dressed ? Self.name(sections[section].header, in: tableView) : nil
+        dressed ? Self.name(sections[section].header, in: tableView, first: section == 0, noted: sections[section].footer != nil) : nil
     }
 
     static func note(_ text: String?) -> UIView? {
@@ -609,12 +609,15 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return caption(text, .groupedFooter())
     }
 
-    /// Only a name for which iOS would take a line more; the rest stay as they are.
-    static func name(_ text: String?, in table: UITableView) -> UIView? {
+    /// Only a name for which iOS would take a line more; the rest stay as they are, and it stands as they do: `first` on the
+    /// page, or over a group with a note, with more room above it.
+    static func name(_ text: String?, in table: UITableView, first: Bool, noted: Bool) -> UIView? {
         guard Trial.pages, let text else { return nil }
-        let content = UIListContentConfiguration.groupedHeader()
+        var content = UIListContentConfiguration.groupedHeader()
         let room = table.bounds.width - table.layoutMargins.left - table.layoutMargins.right - 32
         guard (text as NSString).size(withAttributes: [.font: content.textProperties.font]).width > room else { return nil }
+        content.directionalLayoutMargins.top = first ? 32 : noted ? 22 : 15
+        content.directionalLayoutMargins.bottom = 6
         return caption(text, content)
     }
 
@@ -739,7 +742,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         let room = tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right - sign - arrows - 48
         func width(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: Theme.font(size)]).width) }
         let name = width(title, 17) + mark, said = width(value, 17)
-        var size: CGFloat = 17, limit: CGSize?
+        var size: CGFloat = 17, limit: CGSize?, lines: NSParagraphStyle?
         look.titleLineBreakMode = .byTruncatingTail
         if name + said > room {
             let scale = room / (name + said)
@@ -752,17 +755,22 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 let whole = value.split(separator: " ").allSatisfy { width(String($0), 17) <= wide }
                 if said > wide, whole, box.height < font.lineHeight * 2.6 {
                     look.titleLineBreakMode = .byWordWrapping
+                    let right = NSMutableParagraphStyle()
+                    right.alignment = .right
+                    right.lineBreakMode = .byWordWrapping
+                    lines = right
                     limit = CGSize(width: ceil(box.width) + arrows + 1, height: ceil(box.height) + 2)
                 } else {
                     limit = CGSize(width: min(wide, said) + arrows, height: ceil(font.lineHeight) + 2)
                 }
             }
         }
-        let font = Theme.font(size)
+        let font = Theme.font(size), paragraph = lines
         look.titleAlignment = .trailing
         look.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var attributes = attributes
             attributes.font = font
+            if let paragraph { attributes.paragraphStyle = paragraph }
             return attributes
         }
         button.configuration = look
@@ -774,6 +782,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     private static func dim(_ cell: UITableViewCell, locked: Bool) {
         cell.contentView.alpha = 0.45
+        if cell.accessoryType == .disclosureIndicator, cell.accessoryView == nil {
+            // iOS's own arrow keeps its full strength whatever the row's is.
+            let arrow = UIImageView(image: FormEntryRow.chevron)
+            arrow.tintColor = UIColor.tertiaryLabel.withAlphaComponent(0.14)
+            cell.accessoryView = arrow
+            return
+        }
         // A switch that is off duty is dimmed by iOS itself.
         if locked, let toggle = cell.accessoryView as? UISwitch { toggle.isEnabled = false } else { cell.accessoryView?.alpha = 0.45 }
     }
@@ -1310,8 +1325,11 @@ final class FormTableView: UITableView {
     /// PTLab 3.41: the card whose rows are on the move (`InnerLook.together`).
     var card: CardPlate?
 
-    /// The cells there are. `visibleCells` may lay the table out first, and ask for rows the list has already lost.
-    var cells: [UITableViewCell] { subviews.compactMap { $0 as? UITableViewCell } }
+    /// The cells there are, in the table itself or in the wrapper iOS keeps them in. `visibleCells` may lay the table out
+    /// first, and ask for rows the list has already lost.
+    var cells: [UITableViewCell] {
+        subviews.flatMap { view in (view as? UITableViewCell).map { [$0] } ?? view.subviews.compactMap { $0 as? UITableViewCell } }
+    }
 
     /// The rows have come to rest and draw their card themselves again.
     func partCard() {
@@ -1468,7 +1486,7 @@ final class FormSwipeRow: SwipeRow {
 final class FormEntryRow: SwipeRow {
     /// The room left for the actions' plate between it and the card's edges.
     static let margin: CGFloat = 6
-    private static let chevron = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+    static let chevron = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
 
     init(title: String, note: String, value: String, warns: Bool, width: CGFloat) {
         super.init(frame: .zero)
@@ -1515,13 +1533,29 @@ final class FormEntryRow: SwipeRow {
 
 /// PTLab 3.41: the ✕ of `FormRow.crossed`: small, and taking the finger as widely as any button.
 final class FormCross: UIButton {
+    /// Its own picture: the cell keeps an accessory at full strength while the rest of the row goes.
+    private let mark = UIImageView(image: UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)))
+    private var goes = false
+
     init(_ label: String, _ action: @escaping () -> Void) {
         super.init(frame: CGRect(x: 0, y: 0, width: 20, height: 44))
-        setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
-        tintColor = .secondaryLabel
-        contentHorizontalAlignment = .trailing
+        mark.tintColor = .secondaryLabel
+        // The symbol has some air on its right: its edge under the other rows' arrows and switches.
+        mark.frame.origin = CGPoint(x: bounds.width - mark.bounds.width + 2, y: (bounds.height - mark.bounds.height) / 2)
+        mark.autoresizingMask = [.flexibleLeftMargin, .flexibleTopMargin, .flexibleBottomMargin]
+        addSubview(mark)
         accessibilityLabel = label
         addAction(UIAction { _ in action() }, for: .touchUpInside)
+    }
+
+    /// With its row; the finger let go after that brings it back no more.
+    func fade() {
+        goes = true
+        mark.alpha = 0
+    }
+
+    override var isHighlighted: Bool {
+        didSet { if !goes { mark.alpha = isHighlighted ? 0.4 : 1 } }
     }
 
     @available(*, unavailable)
