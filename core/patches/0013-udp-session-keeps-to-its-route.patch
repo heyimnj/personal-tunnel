@@ -1,0 +1,303 @@
+diff --git a/route/direct_limit_lx.go b/route/direct_limit_lx.go
+new file mode 100644
+index 0000000..a64b1a9
+--- /dev/null
++++ b/route/direct_limit_lx.go
+@@ -0,0 +1,45 @@
++package route
++
++import (
++	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
++	"github.com/sagernet/sing/common"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++// limitDirectLx (Personal Tunnel): a UDP session that a rule sends past the VPN
++// carries only what that rule takes. The TUN gives one session to a socket, so a
++// call whose first packet went to a private or a home country's address used to
++// leave past the VPN with everything it sent afterwards. A packet to another
++// destination now opens a session of its own and is routed by itself.
++func limitDirectLx(conn N.PacketConn, metadata *adapter.InboundContext, rule adapter.Rule, outbound adapter.Outbound) {
++	if rule == nil || outbound.Type() != C.TypeDirect || metadata.FakeIP || !metadata.Destination.IsIP() || metadata.RouteOriginalDestination.IsValid() {
++		return
++	}
++	limiter, isLimiter := common.Cast[interface {
++		LimitDestinations(allow func(destination M.Socksaddr) bool)
++	}](conn)
++	if !isLimiter {
++		return
++	}
++	first := metadata.Destination.Addr.Unmap()
++	inbound, inboundType, source := metadata.Inbound, metadata.InboundType, metadata.Source
++	limiter.LimitDestinations(func(destination M.Socksaddr) bool {
++		if destination.Addr.Unmap() == first {
++			return true
++		}
++		next := adapter.InboundContext{
++			Inbound:     inbound,
++			InboundType: inboundType,
++			Network:     N.NetworkUDP,
++			Source:      source,
++			Destination: destination,
++			IPVersion:   6,
++		}
++		if destination.IsIPv4() {
++			next.IPVersion = 4
++		}
++		return rule.Match(&next)
++	})
++}
+diff --git a/route/route.go b/route/route.go
+index 2edc308..dd59a47 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -334,6 +334,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 		N.ReleaseMultiPacketBuffer(packetBuffers)
+ 		return err
+ 	}
++	limitDirectLx(conn, &metadata, selectedRule, selectedOutbound) // lx: past the VPN goes only what its rule takes (Personal Tunnel)
+ 	for _, buffer := range slices.Backward(packetBuffers) {
+ 		conn = bufio.NewCachedPacketConn(conn, buffer.Buffer, buffer.Destination)
+ 		N.PutPacketBuffer(buffer)
+diff --git a/submodules/sing-tun/udp_nat.go b/submodules/sing-tun/udp_nat.go
+index 6d5dd94..54e9ffe 100644
+--- a/submodules/sing-tun/udp_nat.go
++++ b/submodules/sing-tun/udp_nat.go
+@@ -62,6 +62,7 @@ type udpNatSessionKey struct {
+ 	sourcePort      uint16
+ 	destinationPort uint16
+ 	interfaceIndex  uint32
++	split           uint8 // lx: a session beside one limited to its route's destinations (Personal Tunnel)
+ }
+ 
+ type udpNatFilterKey struct {
+@@ -103,6 +104,7 @@ type UDPNat struct {
+ 	classConns          map[uint32]map[*udpNatConn]struct{}
+ 	cleanup             *udpNatCleanupQueue
+ 	state               atomic.Uint32
++	limited             atomic.Bool // lx: some session was limited (Personal Tunnel)
+ 	lifecycleAccess     sync.Mutex
+ 	closeOnce           sync.Once
+ 	cleanupDone         chan struct{}
+@@ -353,6 +355,12 @@ func (s *UDPNat) getOrCreateConn(source M.Socksaddr, destination M.Socksaddr, us
+ 		key.destinationAddr = destination.Addr.Unmap()
+ 		key.destinationPort = destination.Port
+ 	}
++	// lx:begin a session of its own for what the socket's route does not cover (Personal Tunnel)
++	var besides []*udpNatLimitLx
++	if s.limited.Load() {
++		key.split, besides = s.splitLx(key, destination)
++	}
++	// lx:end
+ 	var (
+ 		newContext context.Context
+ 		newOnClose N.CloseHandlerFunc
+@@ -370,6 +378,7 @@ func (s *UDPNat) getOrCreateConn(source M.Socksaddr, destination M.Socksaddr, us
+ 			packetChan:   make(chan *N.PacketBuffer, 64),
+ 			doneChan:     make(chan struct{}),
+ 			readDeadline: pipe.MakeDeadline(),
++			besides:      besides, // lx
+ 		}
+ 		newConn.cleanupEntry = &udpNatCleanupEntry{
+ 			conn:  newConn,
+@@ -502,6 +511,10 @@ type udpNatConn struct {
+ 	filterPeerValid bool
+ 	filterAccess    sync.Mutex
+ 	filterPeers     map[netip.AddrPort]struct{}
++	// lx:begin see LimitDestinations (Personal Tunnel)
++	limit   atomic.Pointer[udpNatLimitLx]
++	besides []*udpNatLimitLx
++	// lx:end
+ }
+ 
+ type udpNatReadBatch struct {
+diff --git a/submodules/sing-tun/udp_nat_limit_lx.go b/submodules/sing-tun/udp_nat_limit_lx.go
+new file mode 100644
+index 0000000..a2d7874
+--- /dev/null
++++ b/submodules/sing-tun/udp_nat_limit_lx.go
+@@ -0,0 +1,88 @@
++package tun
++
++import (
++	"net/netip"
++	"sync"
++
++	M "github.com/sagernet/sing/common/metadata"
++)
++
++// lx: Personal Tunnel. One UDP socket is one session here, and the route of its
++// first packet was the route of all the others. A call that began with a private
++// address (the other side's home network, a relay's inner address) went past the
++// VPN whole. A session can now be limited to the destinations its route is for: a
++// packet to another one opens a session of its own beside it, with its own route.
++
++const (
++	// Private, a direct rule, one more direct rule, the VPN: no socket needs more.
++	udpNatMaxSplitLx = 4
++	// Decisions are kept per destination: a call sends many packets to few of them.
++	udpNatLimitKnownLx = 64
++)
++
++type udpNatLimitLx struct {
++	allow  func(destination M.Socksaddr) bool
++	access sync.Mutex
++	known  map[netip.AddrPort]bool
++}
++
++func (l *udpNatLimitLx) allows(destination M.Socksaddr) bool {
++	peer := netip.AddrPortFrom(destination.Addr.Unmap(), destination.Port)
++	l.access.Lock()
++	defer l.access.Unlock()
++	allowed, known := l.known[peer]
++	if !known {
++		if len(l.known) >= udpNatLimitKnownLx {
++			clear(l.known)
++		}
++		allowed = l.allow(destination)
++		l.known[peer] = allowed
++	}
++	return allowed
++}
++
++// LimitDestinations keeps the session to the destinations `allow` accepts.
++func (c *udpNatConn) LimitDestinations(allow func(destination M.Socksaddr) bool) {
++	if c.service.mapping != NATMappingEndpointIndependent {
++		return
++	}
++	c.limit.Store(&udpNatLimitLx{allow: allow, known: make(map[netip.AddrPort]bool)})
++	c.service.limited.Store(true)
++}
++
++// covers: the destination is this session's own, and not of one it was opened beside
++// (that one may have ended meanwhile: its destinations start afresh, with their route).
++func (c *udpNatConn) covers(destination M.Socksaddr) bool {
++	if !destination.IsIP() {
++		return true
++	}
++	for _, other := range c.besides {
++		if other.allows(destination) {
++			return false
++		}
++	}
++	limit := c.limit.Load()
++	return limit == nil || limit.allows(destination)
++}
++
++// splitLx: which of the socket's sessions the packet belongs to — the live one that
++// covers its destination, or a free place for a new one, with the limits it stands beside.
++func (s *UDPNat) splitLx(key udpNatSessionKey, destination M.Socksaddr) (uint8, []*udpNatLimitLx) {
++	free := uint8(udpNatMaxSplitLx)
++	var besides []*udpNatLimitLx
++	for split := range uint8(udpNatMaxSplitLx) {
++		key.split = split
++		conn, loaded := s.cache.Peek(key)
++		if !loaded {
++			free = min(free, split)
++			continue
++		}
++		if conn.covers(destination) {
++			return split, nil
++		}
++		if limit := conn.limit.Load(); limit != nil {
++			besides = append(besides, limit)
++		}
++	}
++	return free, besides
++}
+diff --git a/submodules/sing-tun/udp_nat_limit_lx_test.go b/submodules/sing-tun/udp_nat_limit_lx_test.go
+new file mode 100644
+index 0000000..2e2c33c
+--- /dev/null
++++ b/submodules/sing-tun/udp_nat_limit_lx_test.go
+@@ -0,0 +1,88 @@
++package tun
++
++import (
++	"context"
++	"net/netip"
++	"testing"
++	"time"
++
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++
++	"github.com/stretchr/testify/require"
++)
++
++type limitedSessionLX struct {
++	conn        N.PacketConn
++	destination M.Socksaddr
++}
++
++type limitHandlerLX chan limitedSessionLX
++
++func (h limitHandlerLX) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, _ M.Socksaddr, destination M.Socksaddr, _ N.CloseHandlerFunc) {
++	h <- limitedSessionLX{conn, destination}
++}
++
++// A socket whose first packet went to a private address keeps that session for
++// private addresses only: what follows to a public one has a session of its own,
++// and each destination stays with its session afterwards.
++func TestLimitedDestinationsLX(t *testing.T) {
++	sessions := make(limitHandlerLX, 8)
++	nat := NewUDPNat(UDPNatOptions{
++		Handler: sessions,
++		Prepare: func(M.Socksaddr, M.Socksaddr, any) (bool, context.Context, N.PacketWriter, N.CloseHandlerFunc) {
++			return true, context.Background(), nil, nil
++		},
++		Timeout: time.Minute,
++	})
++	require.NoError(t, nat.Start())
++	defer nat.Close()
++	source := M.ParseSocksaddr("172.19.0.1:50000")
++	send := func(destination string) {
++		nat.NewPacket([][]byte{{1}}, source, M.ParseSocksaddr(destination), nil)
++	}
++	next := func() limitedSessionLX {
++		select {
++		case session := <-sessions:
++			return session
++		case <-time.After(time.Second):
++			t.Fatal("no session")
++			return limitedSessionLX{}
++		}
++	}
++	none := func() {
++		select {
++		case session := <-sessions:
++			t.Fatal("one session too many, to ", session.destination)
++		case <-time.After(50 * time.Millisecond):
++		}
++	}
++
++	send("10.1.2.3:443")
++	private := next()
++	// Without a limit the socket stays one session, as before.
++	send("203.0.113.10:443")
++	none()
++	private.conn.(*udpNatConn).LimitDestinations(func(destination M.Socksaddr) bool {
++		return destination.Addr.IsPrivate()
++	})
++	send("203.0.113.10:443")
++	public := next()
++	require.Equal(t, netip.MustParseAddr("203.0.113.10"), public.destination.Addr)
++	for range 3 {
++		send("10.1.2.3:443")
++		send("10.9.9.9:3478")
++		send("203.0.113.10:443")
++		send("203.0.113.20:50000")
++	}
++	none()
++	require.Len(t, private.conn.(*udpNatConn).packetChan, 2+3*2)
++	require.Len(t, public.conn.(*udpNatConn).packetChan, 1+3*2)
++	// The limited session ends, the other one lives on; a private address starts afresh.
++	private.conn.Close()
++	send("203.0.113.10:443")
++	none()
++	send("10.1.2.3:443")
++	require.True(t, next().destination.Addr.IsPrivate())
++	require.False(t, public.conn.(*udpNatConn).isClosed())
++}

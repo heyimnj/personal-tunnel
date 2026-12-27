@@ -2851,6 +2851,9 @@ private final class SitesHeader: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         bar.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        // 5.0 beta 2 (the owner's screenshot: an empty line where the buttons are): since PTLab 3.40 the buttons stand
+        // in a filter bar only once they are asked to; in the servers' panel the list asks, here they always do.
+        filters.holds = true
         filters.contentInset = .zero
         filters.heightAnchor.constraint(equalToConstant: 40).isActive = true
         let line = UIStackView(.horizontal, spacing: 8, alignment: .firstBaseline, [total, caption, UIView()])

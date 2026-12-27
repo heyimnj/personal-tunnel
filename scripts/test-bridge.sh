@@ -22,6 +22,9 @@ fetch_xray
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'PathQueryLX' ./transport/v2raywebsocket/)
 # The rule sets' lists in a file mapping instead of Go's heap answer as before (0012).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" ./common/srs/)
+# A UDP socket's packets go each their own way: a call that began with a private or a
+# Russian address no longer leaves past the VPN whole (0013; scripts/e2e-calls.py).
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'LimitedDestinationsLX' github.com/sagernet/sing-tun)
 cd "$BRIDGE_DIR"
 go vet -tags "$CHECK_TAGS" ./...
 # Конфигурации проверки серверов из tunnelcore-fixtures, если они уже записаны.
