@@ -31,6 +31,12 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// 5.0 beta 2 (Claude's voice mode did not answer through the VPN): calls and voice go over
     /// UDP, and nothing else here does — a server that passes TCP alone passed every check.
     private var udp: Probe = .idle
+    /// 5.0 beta 4: the country sites take the VPN server to be in.
+    private var place: Probe = .idle
+    /// For the copied report alone: what the server of the last call said to a TCP connection, and whether UDP leaves the
+    /// VPN server by the address the sites see.
+    private var callServer: String?
+    private var callsExit: String?
     private var checking = false
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
@@ -176,6 +182,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         probeRow(dns, "DNS")
         probeRow(internet, L("Интернет"))
         probeRow(udp, L("Звонки (UDP)"))
+        probeRow(place, L("Страна сервера"))
         // 3.10.1 (the owner): the speed last in the list, as it runs last.
         probeRow(dnsLeak, L("Утечка DNS"))
         probeRow(ipv6Leak, "IPv6")
@@ -374,6 +381,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         probeStep(dns, "DNS")
         probeStep(internet, L("Интернет"))
         probeStep(udp, L("Звонки (UDP)"))
+        probeStep(place, L("Страна сервера"))
     }
 
     // MARK: Actions
@@ -406,7 +414,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             default: break
             }
         }
-        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.udp, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
+        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.udp, \.place, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
             calm(&self[keyPath: keyPath])
         }
         show()
@@ -420,6 +428,11 @@ final class ModernDiagnosticsViewController: UIViewController {
         dns = .checking
         internet = .checking
         udp = .checking
+        // Without the VPN there is no server to place.
+        let on = App.shared.tunnel.state.value.isOn
+        place = on ? .checking : .idle
+        callServer = nil
+        callsExit = nil
         show()
         do {
             let probes = NetworkProbes()
@@ -456,16 +469,46 @@ final class ModernDiagnosticsViewController: UIViewController {
             // 3.10: called off meanwhile — the answer is not shown.
             guard !Task.isCancelled else { self.internet = .idle; return }
             self.show()
-            if let milliseconds = await UDPProbe.run() {
-                self.udp = .passed(figure: "\(milliseconds) ms", caption: L("Звонки и голосовые режимы проходят"))
+            async let seen = on ? ServerPlaceCheck.run() : nil
+            let answer = await UDPProbe.run()
+            guard !Task.isCancelled else { self.udp = .idle; self.place = .idle; return }
+            if let answer {
+                self.udp = await self.lastCall(answer) ?? .passed(figure: "\(answer.milliseconds) ms", caption: L("Звонки и голосовые режимы проходят"))
             } else {
                 self.udp = .failed(L("Звонки и голосовые режимы могут не работать"))
             }
-            guard !Task.isCancelled else { self.udp = .idle; return }
+            guard !Task.isCancelled else { self.udp = .idle; self.place = .idle; return }
+            self.show()
+            if let sites = await seen {
+                self.place = Self.place(sites)
+                if let own = sites.address, let calls = answer?.address {
+                    self.callsExit = own == calls ? L("звонки выходят с того же адреса") : L("звонки выходят с другого адреса")
+                }
+            }
+            guard !Task.isCancelled else { self.place = .idle; return }
             self.checking = false
             Haptics.result(true)
             self.show()
         }
+    }
+
+    /// 5.0 beta 4 (the owner: Claude's voice mode stays silent, and this page said that calls get through): UDP comes back,
+    /// but the last call by this very server had no answer from its own. Nil: there was no such call.
+    private func lastCall(_ answer: UDPProbe.Answer) async -> Probe? {
+        guard App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode,
+              let call = App.shared.core.silentCall, call.chain.contains(node.id) else { return nil }
+        callServer = await CallServerCheck.answer(call.host).map { "TCP \($0) ms" } ?? "TCP —"
+        return .warning(figure: "\(answer.milliseconds) ms",
+                        caption: Lf("UDP проходит, но звонок в %@ остался без ответа: его сервер молчит. Попробуйте другой VPN-сервер.", Language.dates("HH:mm").string(from: call.started)))
+    }
+
+    private static func place(_ seen: ServerPlaceCheck.Result) -> Probe {
+        guard let country = seen.country else { return .failed(L("Сервис проверки не ответил.")) }
+        func name(_ code: String) -> String { Language.locale.localizedString(forRegionCode: code) ?? code }
+        if let google = seen.google, google != country {
+            return .warning(figure: name(country), caption: Lf("Google считает, что это %@: часть его сервисов и сайтов в его облаке может не работать.", name(google)))
+        }
+        return .passed(figure: name(country), caption: seen.google == nil ? "Cloudflare" : "Cloudflare, Google")
     }
 
     /// Download, then upload; each step's figure follows the last second while it runs.
@@ -633,7 +676,8 @@ final class ModernDiagnosticsViewController: UIViewController {
         let report = [
             "\(TunnelController.appName) \(AboutViewController.version)",
             App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
-            Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)), "UDP: " + Self.text(udp),
+            Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)), "UDP: " + ([Self.text(udp)] + [callServer].compactMap { $0 }).joined(separator: " · "),
+            Lf("Страна сервера: %@", ([Self.text(place)] + [callsExit].compactMap { $0 }).joined(separator: " · ")),
             Lf("Загрузка: %@", Self.text(download)), Lf("Отдача: %@", Self.text(upload)),
             Lf("Утечка DNS: %@", Self.text(dnsLeak)), Lf("IPv6: %@", Self.text(ipv6Leak)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),

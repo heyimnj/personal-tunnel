@@ -61,6 +61,15 @@ struct SiteTraffic: Equatable {
     var ways: [String] { routes.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key) }
 }
 
+/// 5.0 beta 4: a call whose server never answered. In memory only: «Диагностика» tells of it and asks that server once more.
+struct SilentCall: Equatable {
+    /// Its server's address.
+    let host: String
+    let started: Date
+    /// The VPN server it went by, with the groups that one is in.
+    let chain: [String]
+}
+
 /// One open connection, as the list of TCP or UDP connections shows it.
 struct CoreConnection: Equatable {
     let id: String
@@ -593,6 +602,12 @@ final class CoreClient {
             sessionSites = [:]
             siteOf = [:]
         }
+        // A snapshot comes in no order: the calls first, so that TCP to their servers is known for what it is.
+        if events.reset, let iterator = events.iterator() {
+            while iterator.hasNext() {
+                if let event = iterator.next(), event.connection?.network == "udp" { noteUDP(event.id_, event) }
+            }
+        }
         guard let iterator = events.iterator() else { return }
         while iterator.hasNext() {
             guard let event = iterator.next() else { continue }
@@ -641,9 +656,22 @@ final class CoreClient {
     /// Owned by `parse` (5.0 beta 2: a voice mode stayed silent, and the log could not say
     /// why): what the last UDP sessions did, by connection. In memory only.
     private var udpSessions: [String: UDPSession] = [:]
+    /// 5.0 beta 4: the server of each call among them, and the way there.
+    private var callPlaces: [String: (host: String, chain: [String])] = [:]
 
     /// The last UDP sessions, for the copied report: calls and voice modes go over them.
     var udpLines: [String] { parse.sync { UDPSession.lines(Array(udpSessions.values)) } }
+
+    /// 5.0 beta 4: the last call, if nothing answered it. A call asks many times a second (the app's own check, four times at
+    /// most, is not one), and often several places at once: one of them that answers is enough.
+    var silentCall: SilentCall? {
+        parse.sync {
+            let calls = callPlaces.compactMap { id, place in udpSessions[id].map { (session: $0, place: place) } }.filter { $0.session.sent >= 300 }
+            guard let last = calls.max(by: { $0.session.started < $1.session.started }),
+                  !calls.contains(where: { $0.session.received > 0 && ($0.session.ended ?? .distantFuture) > last.session.started.addingTimeInterval(-60) }) else { return nil }
+            return SilentCall(host: last.place.host, started: last.session.started, chain: last.place.chain)
+        }
+    }
 
     /// On `parse`: a session that comes whole (new, closed, or again in a new stream's
     /// snapshot), or the bytes and the end of one. Not the tunnel's DNS and the app's tests.
@@ -652,11 +680,22 @@ final class CoreClient {
             milliseconds > 0 ? Date(timeIntervalSince1970: Double(milliseconds) / 1000) : nil
         }
         if let item = event.connection {
-            guard item.network == "udp", item.outboundType != "dns", item.inbound != ProbeExit.inboundTag else { return }
-            udpSessions[id] = UDPSession(started: date(item.createdAt) ?? Date(), ended: date(max(item.closedAt, event.closedAt)), kind: item.protocol,
+            guard item.outboundType != "dns", item.inbound != ProbeExit.inboundTag else { return }
+            // 5.0 beta 4: a call its server leaves without an answer tries it over TCP too: that belongs here as well.
+            let udp = item.network == "udp", host = UDPSession.host(of: item.destination)
+            guard udp || callPlaces.values.contains(where: { $0.host == host }) else { return }
+            if udp, item.protocol == "stun" {
+                var chain: [String] = []
+                if let links = item.chain() { while links.hasNext() { chain.append(links.next()) } }
+                callPlaces[id] = (host, chain)
+            }
+            udpSessions[id] = UDPSession(started: date(item.createdAt) ?? Date(), ended: date(max(item.closedAt, event.closedAt)), kind: udp ? item.protocol : "tcp",
                                          port: UDPSession.port(of: item.destination), way: item.outboundType,
                                          sent: item.uplinkTotal, received: item.downlinkTotal)
-            if udpSessions.count > 100, let oldest = udpSessions.min(by: { $0.value.started < $1.value.started }) { udpSessions[oldest.key] = nil }
+            if udpSessions.count > 100, let oldest = udpSessions.min(by: { $0.value.started < $1.value.started }) {
+                udpSessions[oldest.key] = nil
+                callPlaces[oldest.key] = nil
+            }
         } else if udpSessions[id] != nil {
             udpSessions[id]?.sent += event.uplinkDelta
             udpSessions[id]?.received += event.downlinkDelta

@@ -15,7 +15,37 @@ final class CallCheckTests: XCTestCase {
         XCTAssertFalse(STUN.answers(answer.prefix(19), transaction: transaction))
     }
 
+    func testTheAddressACallLeavesBy() {
+        let head: [UInt8] = [1, 1, 0, 24, 0x21, 0x12, 0xA4, 0x42] + [UInt8](1 ... 12)
+        // SOFTWARE of five bytes with its padding, then XOR-MAPPED-ADDRESS of 203.0.113.7:3478.
+        let software: [UInt8] = [0x80, 0x22, 0, 5, 1, 2, 3, 4, 5, 0, 0, 0]
+        let mapped: [UInt8] = [0, 0x20, 0, 8, 0, 1, 0x0D ^ 0x21, 0x96 ^ 0x12, 203 ^ 0x21, 0 ^ 0x12, 113 ^ 0xA4, 7 ^ 0x42]
+        XCTAssertEqual(STUN.mapped(Data(head + software + mapped)), "203.0.113.7")
+        XCTAssertEqual(STUN.mapped((Data([7]) + Data(head + mapped)).dropFirst()), "203.0.113.7")
+        XCTAssertNil(STUN.mapped(Data(head + software)))
+        XCTAssertNil(STUN.mapped(Data(head + mapped.dropLast())))
+        XCTAssertNil(STUN.mapped(Data(head)))
+        XCTAssertNil(STUN.mapped(Data()))
+    }
+
+    func testWhereSitesPlaceTheServer() {
+        let trace = ServerPlace.trace("fl=1f1\nh=speed.cloudflare.com\nip=203.0.113.7\nts=1.2\nvisit_scheme=https\nuag=a=b\ncolo=ARN\nloc=EE\nwarp=off\n")
+        XCTAssertEqual(trace?.country, "EE")
+        XCTAssertEqual(trace?.address, "203.0.113.7")
+        XCTAssertNil(ServerPlace.trace("ip=203.0.113.7\nloc=XX\n"))
+        XCTAssertNil(ServerPlace.trace("<html>blocked</html>"))
+        func google(_ text: String) -> String? { ServerPlace.google(Data(text.utf8)) }
+        XCTAssertEqual(google(")]}'\n\n[[\"yt.sw.adr\",null,[[[\"en\",\"RU\",null,\"203.0.113.7\",null,\"Robot\"]]]]]"), "RU")
+        XCTAssertEqual(google("[[\"yt.sw.adr\",null,[[[\"ru\",\"EE\",null,\"203.0.113.7\"],[\"en\",\"US\",null,null]]]]]"), "EE")
+        XCTAssertNil(google(")]}'\n\n[[\"yt.sw.adr\",null,[[[\"en\",null,null,\"203.0.113.7\"]]]]]"))
+        XCTAssertNil(google("<!doctype html>"))
+        XCTAssertNil(google(""))
+    }
+
     func testUDPSessionsInTheReport() {
+        XCTAssertEqual(UDPSession.host(of: "203.0.113.7:3478"), "203.0.113.7")
+        XCTAssertEqual(UDPSession.host(of: "[2001:db8::5]:443"), "2001:db8::5")
+        XCTAssertEqual(UDPSession.host(of: "203.0.113.7"), "203.0.113.7")
         XCTAssertEqual(UDPSession.port(of: "203.0.113.7:3478"), 3478)
         XCTAssertEqual(UDPSession.port(of: "[2001:db8::5]:443"), 443)
         XCTAssertEqual(UDPSession.port(of: "203.0.113.7"), 0)

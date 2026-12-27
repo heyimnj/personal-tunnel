@@ -16,6 +16,55 @@ public enum STUN {
         let head = [UInt8](datagram.prefix(20))
         return head.count == 20 && head[0] == 1 && head[1] == 1 && Array(head[4 ..< 8]) == cookie && Array(head[8...]) == transaction
     }
+
+    /// The IPv4 address the request came from, as its answer tells it (XOR-MAPPED-ADDRESS): the one UDP leaves the VPN server by.
+    public static func mapped(_ datagram: Data) -> String? {
+        let bytes = [UInt8](datagram)
+        var place = 20
+        while place + 4 <= bytes.count {
+            let kind = Int(bytes[place]) << 8 | Int(bytes[place + 1]), length = Int(bytes[place + 2]) << 8 | Int(bytes[place + 3])
+            let value = bytes.dropFirst(place + 4).prefix(length)
+            guard value.count == length else { return nil }
+            if kind == 0x20, length == 8, value[value.startIndex + 1] == 1 {
+                return zip(value.suffix(4), cookie).map { String($0 ^ $1) }.joined(separator: ".")
+            }
+            place += 4 + (length + 3) / 4 * 4
+        }
+        return nil
+    }
+}
+
+/// 5.0 beta 4 (Claude's voice mode: its server, in Google's cloud, never answered through the VPN's): the country sites take
+/// the VPN server to be in. Each keeps its own map of addresses: on Google's, an address that people of another country use
+/// may stand in that country, and what Google runs or hosts may then turn it away.
+public enum ServerPlace {
+    /// Cloudflare's `cdn-cgi/trace`: lines like «ip=203.0.113.7», «loc=EE».
+    public static func trace(_ text: String) -> (country: String, address: String)? {
+        var fields: [Substring: Substring] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let mark = line.firstIndex(of: "=") else { continue }
+            fields[line[..<mark]] = line[line.index(after: mark)...]
+        }
+        guard let country = fields["loc"].flatMap({ code(String($0)) }) else { return nil }
+        return (country, fields["ip"].map(String.init) ?? "")
+    }
+
+    /// YouTube's `sw.js_data`, what its page is told of the visitor: «)]}'», then [["…", null, [[["en", "EE", …]]]]].
+    public static func google(_ data: Data) -> String? {
+        guard let start = data.firstIndex(of: UInt8(ascii: "[")), let root = try? JSONSerialization.jsonObject(with: data[start...]) else { return nil }
+        // The first list that starts with text: the language, then the country.
+        func visitor(_ value: Any, depth: Int) -> [Any]? {
+            guard let list = value as? [Any], depth < 8 else { return nil }
+            if list.count > 3, list[0] is String, let second = list[1] as? String, code(second) != nil { return list }
+            return list.lazy.compactMap { visitor($0, depth: depth + 1) }.first
+        }
+        return (visitor(root, depth: 0)?[1] as? String).flatMap(code)
+    }
+
+    /// Two capital letters; «XX» and «T1» (Cloudflare's «unknown» and Tor) are no country.
+    private static func code(_ text: String) -> String? {
+        text.count == 2 && text != "XX" && text.allSatisfy { ("A" ... "Z").contains($0) } ? text : nil
+    }
 }
 
 /// 5.0 beta 2: what one UDP session did, for the report the owner copies. A call that stays
@@ -25,7 +74,7 @@ public struct UDPSession: Equatable, Sendable {
     public var started: Date
     /// Nil: still open.
     public var ended: Date?
-    /// What the core recognised (stun, dtls, quic); empty: nothing.
+    /// What the core recognised (stun, dtls, quic); empty: nothing; «tcp» (5.0 beta 4): TCP to the server of a call.
     public var kind: String
     public var port: Int
     /// The way out's type: vless, hysteria2, direct.
@@ -47,6 +96,12 @@ public struct UDPSession: Equatable, Sendable {
     public static func port(of destination: String) -> Int {
         guard let colon = destination.lastIndex(of: ":") else { return 0 }
         return Int(destination[destination.index(after: colon)...]) ?? 0
+    }
+
+    /// «1.2.3.4» of «1.2.3.4:443», «2001:db8::1» of «[2001:db8::1]:443».
+    public static func host(of destination: String) -> String {
+        guard let colon = destination.lastIndex(of: ":"), port(of: destination) > 0 else { return destination }
+        return String(destination[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     }
 
     /// The last `limit` sessions, oldest first: «12:04:51 stun, 3478, vless, ↑1.2 KB ↓840 B, 14 s».

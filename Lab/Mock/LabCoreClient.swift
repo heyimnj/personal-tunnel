@@ -114,6 +114,8 @@ final class CoreClient {
 
     /// 5.0 beta 2: the app's report lists the last UDP sessions; none here.
     var udpLines: [String] { [] }
+    /// 5.0 beta 4: nor a call without an answer.
+    var silentCall: SilentCall? { nil }
 
     func note(_ text: String, level: Int32 = 4) {
         append(level, "[app] " + text)

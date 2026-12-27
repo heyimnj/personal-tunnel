@@ -12,8 +12,14 @@ enum UDPProbe {
         ("stun.cloudflare.com", 3478, .v4), ("stun.l.google.com", 19302, .any),
     ]
 
-    /// Milliseconds to the first answer; nil: none came in five seconds, or called off.
-    static func run() async -> Int? {
+    struct Answer {
+        let milliseconds: Int
+        /// The address UDP leaves by, as the server saw it.
+        let address: String?
+    }
+
+    /// The first answer; nil: none came in five seconds, or called off.
+    static func run() async -> Answer? {
         let race = Race()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -28,10 +34,10 @@ enum UDPProbe {
     private final class Race: @unchecked Sendable {
         let queue = DispatchQueue(label: "personaltunnel.udp-probe", qos: .userInitiated)
         private var links: [NWConnection] = []
-        private var continuation: CheckedContinuation<Int?, Never>?
+        private var continuation: CheckedContinuation<Answer?, Never>?
         private var over = false
 
-        func start(_ servers: [(host: String, port: UInt16, version: NWProtocolIP.Options.Version)], _ continuation: CheckedContinuation<Int?, Never>) {
+        func start(_ servers: [(host: String, port: UInt16, version: NWProtocolIP.Options.Version)], _ continuation: CheckedContinuation<Answer?, Never>) {
             guard !over else { continuation.resume(returning: nil); return }
             self.continuation = continuation
             for server in servers {
@@ -66,19 +72,19 @@ enum UDPProbe {
             link.receiveMessage { [weak self] data, _, _, error in
                 guard let self, !self.over else { return }
                 if let data, STUN.answers(data, transaction: transaction) {
-                    self.finish(Int((DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000))
+                    self.finish(Answer(milliseconds: Int((DispatchTime.now().uptimeNanoseconds - asked) / 1_000_000), address: STUN.mapped(data)))
                 } else if error == nil {
                     self.listen(link, transaction, asked)
                 }
             }
         }
 
-        func finish(_ milliseconds: Int?) {
+        func finish(_ answer: Answer?) {
             guard !over else { return }
             over = true
             for link in links { link.cancel() }
             links = []
-            continuation?.resume(returning: milliseconds)
+            continuation?.resume(returning: answer)
             continuation = nil
         }
     }
