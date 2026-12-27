@@ -1,12 +1,26 @@
-diff --git a/route/direct_limit_lx.go b/route/direct_limit_lx.go
+diff --git a/route/route.go b/route/route.go
+index 2edc308..dd59a47 100644
+--- a/route/route.go
++++ b/route/route.go
+@@ -334,6 +334,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
+ 		N.ReleaseMultiPacketBuffer(packetBuffers)
+ 		return err
+ 	}
++	limitSessionLx(conn, &metadata, selectedRule, selectedOutbound) // lx: one socket, several ways (Personal Tunnel)
+ 	for _, buffer := range slices.Backward(packetBuffers) {
+ 		conn = bufio.NewCachedPacketConn(conn, buffer.Buffer, buffer.Destination)
+ 		N.PutPacketBuffer(buffer)
+diff --git a/route/session_limit_lx.go b/route/session_limit_lx.go
 new file mode 100644
-index 0000000..a64b1a9
+index 0000000..29f4c6e
 --- /dev/null
-+++ b/route/direct_limit_lx.go
-@@ -0,0 +1,45 @@
++++ b/route/session_limit_lx.go
+@@ -0,0 +1,94 @@
 +package route
 +
 +import (
++	"net/netip"
++
 +	"github.com/sagernet/sing-box/adapter"
 +	C "github.com/sagernet/sing-box/constant"
 +	"github.com/sagernet/sing/common"
@@ -14,13 +28,24 @@ index 0000000..a64b1a9
 +	N "github.com/sagernet/sing/common/network"
 +)
 +
-+// limitDirectLx (Personal Tunnel): a UDP session that a rule sends past the VPN
-+// carries only what that rule takes. The TUN gives one session to a socket, so a
-+// call whose first packet went to a private or a home country's address used to
-+// leave past the VPN with everything it sent afterwards. A packet to another
-+// destination now opens a session of its own and is routed by itself.
-+func limitDirectLx(conn N.PacketConn, metadata *adapter.InboundContext, rule adapter.Rule, outbound adapter.Outbound) {
-+	if rule == nil || outbound.Type() != C.TypeDirect || metadata.FakeIP || !metadata.Destination.IsIP() || metadata.RouteOriginalDestination.IsValid() {
++// limitSessionLx (Personal Tunnel): the TUN gives one session to a UDP socket, and
++// the way of its first packet used to be the way of everything the socket sent
++// afterwards. A call asks the other side's and the relay's inner addresses first:
++//   - past the VPN: a private address or a home country's one took the whole call
++//     out with it. Such a session carries only what its rule takes;
++//   - through the VPN: a server refuses an address nobody on the internet has, and
++//     the usual one (Xray) swallows the session with it, the relay's packets too.
++//     Such a session carries only addresses of that kind.
++//
++// A packet to another destination opens a session of its own and is routed by itself.
++func limitSessionLx(conn N.PacketConn, metadata *adapter.InboundContext, rule adapter.Rule, outbound adapter.Outbound) {
++	if metadata.FakeIP || !metadata.Destination.IsIP() || metadata.RouteOriginalDestination.IsValid() {
++		return
++	}
++	first := metadata.Destination.Addr.Unmap()
++	kind := addressKindLx(first)
++	direct := outbound.Type() == C.TypeDirect
++	if direct && rule == nil || !direct && kind == addressPublicLx {
 +		return
 +	}
 +	limiter, isLimiter := common.Cast[interface {
@@ -29,7 +54,12 @@ index 0000000..a64b1a9
 +	if !isLimiter {
 +		return
 +	}
-+	first := metadata.Destination.Addr.Unmap()
++	if !direct {
++		limiter.LimitDestinations(func(destination M.Socksaddr) bool {
++			return addressKindLx(destination.Addr.Unmap()) == kind
++		})
++		return
++	}
 +	inbound, inboundType, source := metadata.Inbound, metadata.InboundType, metadata.Source
 +	limiter.LimitDestinations(func(destination M.Socksaddr) bool {
 +		if destination.Addr.Unmap() == first {
@@ -49,18 +79,110 @@ index 0000000..a64b1a9
 +		return rule.Match(&next)
 +	})
 +}
-diff --git a/route/route.go b/route/route.go
-index 2edc308..dd59a47 100644
---- a/route/route.go
-+++ b/route/route.go
-@@ -334,6 +334,7 @@ func (r *Router) routePacketConnection(ctx context.Context, conn N.PacketConn, m
- 		N.ReleaseMultiPacketBuffer(packetBuffers)
- 		return err
- 	}
-+	limitDirectLx(conn, &metadata, selectedRule, selectedOutbound) // lx: past the VPN goes only what its rule takes (Personal Tunnel)
- 	for _, buffer := range slices.Backward(packetBuffers) {
- 		conn = bufio.NewCachedPacketConn(conn, buffer.Buffer, buffer.Destination)
- 		N.PutPacketBuffer(buffer)
++
++const (
++	addressPublicLx = iota
++	// What the rule `ip_is_private` takes.
++	addressPrivateLx
++	// Not private by that rule, and yet nobody's on the internet: servers refuse it too.
++	addressReservedLx
++)
++
++var (
++	reservedLx = prefixesLx("0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.52.193.0/24", "192.88.99.0/24",
++		"198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
++		"2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20")
++	globalIPv6Lx = netip.MustParsePrefix("2000::/3")
++)
++
++func prefixesLx(list ...string) []netip.Prefix {
++	return common.Map(list, netip.MustParsePrefix)
++}
++
++func addressKindLx(address netip.Addr) int {
++	switch {
++	case !N.IsPublicAddr(address):
++		return addressPrivateLx
++	case address.Is6() && !globalIPv6Lx.Contains(address),
++		common.Any(reservedLx, func(it netip.Prefix) bool { return it.Contains(address) }):
++		return addressReservedLx
++	default:
++		return addressPublicLx
++	}
++}
+diff --git a/route/session_limit_lx_test.go b/route/session_limit_lx_test.go
+new file mode 100644
+index 0000000..b07b0bd
+--- /dev/null
++++ b/route/session_limit_lx_test.go
+@@ -0,0 +1,67 @@
++package route
++
++import (
++	"net/netip"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++
++	"github.com/sagernet/sing-box/adapter"
++	C "github.com/sagernet/sing-box/constant"
++	M "github.com/sagernet/sing/common/metadata"
++	N "github.com/sagernet/sing/common/network"
++)
++
++func TestAddressKindLX(t *testing.T) {
++	for kind, addresses := range map[int][]string{
++		addressPublicLx:   {"153.61.224.10", "100.63.255.255", "100.128.0.1", "198.17.255.255", "198.20.0.1", "223.255.255.255", "77.88.55.88", "2606:4700:4700::1111"},
++		addressPrivateLx:  {"10.1.2.3", "172.31.0.1", "192.168.1.1", "127.0.0.1", "169.254.1.1", "239.255.255.250", "224.0.0.251", "0.0.0.0", "fd00::1", "fe80::1", "ff02::fb", "::1"},
++		addressReservedLx: {"100.64.0.1", "100.127.255.254", "198.18.0.5", "198.19.255.255", "192.0.0.8", "203.0.113.10", "240.0.0.1", "255.255.255.255", "0.1.2.3", "64:ff9b::1", "100::1", "2001:db8::1", "2002::1"},
++	} {
++		for _, address := range addresses {
++			require.Equal(t, kind, addressKindLx(netip.MustParseAddr(address)), address)
++		}
++	}
++}
++
++type limitedConnLX struct {
++	N.PacketConn
++	allow func(M.Socksaddr) bool
++}
++
++func (c *limitedConnLX) LimitDestinations(allow func(M.Socksaddr) bool) { c.allow = allow }
++
++type outboundLX struct {
++	adapter.Outbound
++	kind string
++}
++
++func (o outboundLX) Type() string { return o.kind }
++
++// Through the VPN a session is limited only when it began with an address a server
++// refuses, and then to addresses of that kind: the relay's packets get their own.
++func TestSessionLimitThroughVPNLX(t *testing.T) {
++	limit := func(first string, kind string) func(string) bool {
++		conn := new(limitedConnLX)
++		limitSessionLx(conn, &adapter.InboundContext{Destination: M.ParseSocksaddr(first)}, nil, outboundLX{kind: kind})
++		if conn.allow == nil {
++			return nil
++		}
++		return func(destination string) bool { return conn.allow(M.ParseSocksaddr(destination)) }
++	}
++	require.Nil(t, limit("153.61.224.10:3478", C.TypeVLESS))
++	require.Nil(t, limit("[2606:4700:4700::1111]:3478", C.TypeSelector))
++	// Everything goes past the VPN and no rule chose it: no server to refuse anything.
++	require.Nil(t, limit("10.1.2.3:3478", C.TypeDirect))
++	for _, kind := range []string{C.TypeVLESS, C.TypeHysteria2, C.TypeURLTest, C.TypeSelector} {
++		reserved := limit("100.64.1.1:3478", kind)
++		require.True(t, reserved("100.64.1.1:3478"))
++		require.True(t, reserved("198.18.0.5:50000"))
++		require.False(t, reserved("153.61.224.10:3478"))
++		require.False(t, reserved("192.168.1.20:50000"))
++		private := limit("192.168.1.20:50000", kind)
++		require.True(t, private("10.1.2.3:3478"))
++		require.False(t, private("153.61.224.10:3478"))
++		require.False(t, private("100.64.1.1:3478"))
++	}
++}
 diff --git a/submodules/sing-tun/udp_nat.go b/submodules/sing-tun/udp_nat.go
 index 6d5dd94..54e9ffe 100644
 --- a/submodules/sing-tun/udp_nat.go

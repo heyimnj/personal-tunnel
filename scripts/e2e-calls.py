@@ -7,17 +7,22 @@
 «Телефон» и «интернет» — в разных сетевых пространствах, между ними провод из двух TUN. В «интернете» сервер
 VLESS и медиасерверы, которые отвечают, с какого адреса к ним пришли: видно, прошёл пакет через VPN или мимо.
 Звонок держит один сокет и шлёт с него на разные адреса: частный адрес собеседника, российский, ретранслятор.
+Адреса серверов — из блоков AS112: они общедоступны, а учебные (203.0.113.0/24) для ядра и серверов служебные.
+Служебный адрес первым пакетом сервер Xray встречает так: глушит весь сеанс. Поэтому у ретранслятора свой сеанс —
+его видно по порту, с которого сервер пришёл к ретранслятору.
 Последние проверки — «IPv6, которого у сервера нет». IPv6 может не быть и на этой машине, поэтому его место занимает
 сеть IPv4 (LIKE_IPV6): она подставляется в правило приложения вместо 2000::/3, а сервер в неё не ходит.
-STACK=gvisor (так работает Kill Switch) | mixed; без него — как в конфигурации."""
+STACK=gvisor (так работает Kill Switch) | mixed; без него — как в конфигурации.
+XRAY=<программа Xray-core>: сервером будет он, как у большинства подписок."""
 import fcntl, json, os, socket, struct, subprocess, sys, tempfile, threading, time
 
 VPN, PHONE = "192.0.2.1", "10.99.0.2"
-RELAY, RELAY2, OTHER = ("203.0.113.10", 443), ("203.0.113.20", 50000), ("203.0.113.20", 443)
-PRIVATE, RUSSIAN = ("10.1.2.3", 443), ("77.88.55.88", 3478)
-MEDIA = [RELAY, RELAY2, OTHER, PRIVATE, RUSSIAN, ("203.0.113.10", 3478), ("203.0.113.10", 53)]
+RELAY, RELAY2, OTHER = ("192.31.196.10", 443), ("192.175.48.20", 50000), ("192.175.48.20", 443)
+PRIVATE, RUSSIAN, SHARED = ("10.1.2.3", 443), ("77.88.55.88", 3478), ("100.64.1.1", 3478)
+STUN, STUN53 = (RELAY[0], 3478), (RELAY[0], 53)
+MEDIA = [RELAY, RELAY2, OTHER, PRIVATE, RUSSIAN, SHARED, STUN, STUN53]
 LIKE_IPV6 = "198.51.100.0/24"
-UUID = "11111111-2222-3333-4444-555555555555"
+UUID, XRAY = "11111111-2222-3333-4444-555555555555", os.environ.get("XRAY")
 
 def address(value): return struct.pack("HH4s8x", socket.AF_INET, 0, socket.inet_aton(value))
 def control(): return socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -52,12 +57,15 @@ def internet(core, work, link):
         server = control(); server.bind(at)
         while True:
             data, who = server.recvfrom(4096)
-            server.sendto(who[0].encode() + b"|" + data[:1000], who)
+            server.sendto(f"{who[0]}|{who[1]}|".encode() + data[:1000], who)
     for at in MEDIA: threading.Thread(target=media, args=(at,), daemon=True).start()
     path = os.path.join(work, "server.json")
-    json.dump({"log": {"level": "info"}, "inbounds": [{"type": "vless", "listen": VPN, "listen_port": 30001, "users": [{"uuid": UUID}]}],
-               "outbounds": [{"type": "direct", "tag": "direct"}], "route": {"rules": [{"ip_cidr": [LIKE_IPV6], "action": "reject"}]}}, open(path, "w"))
-    subprocess.Popen([core, "run", "-c", path, "-D", work], stdout=open(path + ".log", "w"), stderr=subprocess.STDOUT)
+    ours = {"log": {"level": "info"}, "inbounds": [{"type": "vless", "listen": VPN, "listen_port": 30001, "users": [{"uuid": UUID}]}],
+            "outbounds": [{"type": "direct", "tag": "direct"}], "route": {"rules": [{"ip_cidr": [LIKE_IPV6], "action": "reject"}]}}
+    xray = {"log": {"loglevel": "info"}, "inbounds": [{"protocol": "vless", "listen": VPN, "port": 30001, "settings": {"clients": [{"id": UUID}], "decryption": "none"}}],
+            "outbounds": [{"protocol": "freedom"}]}
+    json.dump(xray if XRAY else ours, open(path, "w"))
+    subprocess.Popen([XRAY, "run", "-c", path] if XRAY else [core, "run", "-c", path, "-D", work], stdout=open(path + ".log", "w"), stderr=subprocess.STDOUT)
     print("готов", flush=True); time.sleep(120)
 
 def stun(): return struct.pack("!HHI12s", 1, 0, 0x2112A442, os.urandom(12))
@@ -89,7 +97,7 @@ def addresses6(name, server=("172.19.0.2", 53)):
     return f"код {flags & 15}, адресов {count}"
 
 class Call:
-    def __init__(self): self.socket = control()
+    def __init__(self): self.socket, self.port = control(), None
     def ask(self, to, data=None, tries=3):
         """Какой дорогой пришёл ответ: «VPN», «мимо» или «нет ответа»."""
         for _ in range(tries):
@@ -98,7 +106,10 @@ class Call:
             try:
                 while True:
                     answer, who = self.socket.recvfrom(4096)
-                    if who == to: return "мимо" if answer.startswith(PHONE.encode() + b"|") else "VPN"
+                    if who == to:
+                        came, port, _ = answer.split(b"|", 2)
+                        self.port = int(port)
+                        return "мимо" if came == PHONE.encode() else "VPN"
             except OSError: pass
         return "нет ответа"
 
@@ -131,7 +142,7 @@ def main(core, fixture):
         nonlocal wrong
         wrong += got != want
         print(f"{'✓' if got == want else '✗'} {what:<78} {got}" + ("" if got == want else f", нужно {want}"), flush=True)
-    for what, to, data in [("STUN на 3478", ("203.0.113.10", 3478), stun()), ("STUN на 443", RELAY, stun()), ("STUN на 53", ("203.0.113.10", 53), stun()),
+    for what, to, data in [("STUN на 3478", STUN, stun()), ("STUN на 443", RELAY, stun()), ("STUN на 53", STUN53, stun()),
                            ("DTLS сразу на 443", RELAY, dtls()), ("голос сразу на 443", RELAY, voice()), ("голос сразу на 50000", RELAY2, voice())]:
         check(what, Call().ask(to, data), "VPN")
     for what, first in [("частного адреса", PRIVATE), ("российского адреса", RUSSIAN)]:
@@ -140,6 +151,11 @@ def main(core, fixture):
         check("   тот же сокет: ретранслятор на 443", call.ask(RELAY), "VPN")
         check("   тот же сокет: другой ретранслятор", call.ask(RELAY2), "VPN")
         check("   тот же сокет: снова первый адрес", call.ask(first), "мимо")
+    call = Call()
+    check("звонок начат со служебного адреса (100.64.x.x)", call.ask(SHARED), "нет ответа" if XRAY else "VPN")
+    taken = call.port
+    check("   тот же сокет: ретранслятор", call.ask(STUN), "VPN")
+    check("   у ретранслятора свой сеанс", "да" if call.port != taken else "нет", "да")
     call = Call()
     check("звонок начат с ретранслятора", call.ask(RELAY), "VPN")
     check("   тот же сокет: российский адрес (путь первого пакета)", call.ask(RUSSIAN), "VPN")
