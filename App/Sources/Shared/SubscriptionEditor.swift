@@ -179,6 +179,10 @@ final class SubscriptionEditorViewController: UITableViewController {
         if Trial.appearance { FormViewController.applyFont(to: view) }
     }
 
+    override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        FormViewController.note(self.tableView(tableView, titleForFooterInSection: section))
+    }
+
     private var wallpaper: UIImageView?
 
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {

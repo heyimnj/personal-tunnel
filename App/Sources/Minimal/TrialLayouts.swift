@@ -1057,6 +1057,7 @@ enum InnerLook {
         back.first = first
         back.last = last
         back.lifted = false
+        back.bare = (tableView as? FormTableView)?.card?.section == indexPath.section
         cell.backgroundColor = .clear
         cell.backgroundConfiguration = nil
         cell.backgroundView = back
@@ -1179,6 +1180,94 @@ extension InnerLook {
     }
 }
 
+/// PTLab 3.41: rows come to a card and go from it. Each row draws its own part of the card, and where two of them parted
+/// the page showed through, a black stripe in the dark theme. While they move the card is this one plate behind them all,
+/// and they draw none of it.
+final class CardPlate: UIView {
+    let section: Int
+    /// Changes under way.
+    fileprivate var moves = 0
+
+    init(section: Int, frame: CGRect) {
+        self.section = section
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        backgroundColor = TrialGroup.fill
+        layer.cornerRadius = min(InnerLook.radius, frame.height / 2)
+        layer.borderWidth = 1 / UIScreen.main.scale
+        // Behind the rows wherever the table puts the new ones; the page's background behind that.
+        layer.zPosition = -1
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        layer.borderColor = TrialGroup.edge.resolvedColor(with: traitCollection).cgColor
+    }
+
+    /// To its new size in step with the rows: `pace` is how one of them moves.
+    fileprivate func move(to new: CGRect, pace: CABasicAnimation?) {
+        let old = frame
+        UIView.performWithoutAnimation { frame = new }
+        let pace = pace ?? {
+            let own = CABasicAnimation()
+            own.duration = 0.3
+            own.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            return own
+        }()
+        for (path, by) in [("bounds.size.height", old.height - new.height), ("position.y", old.midY - new.midY)] where by != 0 {
+            guard let turn = pace.copy() as? CABasicAnimation else { continue }
+            turn.delegate = nil
+            turn.keyPath = path
+            turn.isAdditive = true
+            turn.fromValue = by
+            turn.toValue = 0
+            // No key of its own: one that is still under way goes on, and the two add up.
+            layer.add(turn, forKey: nil)
+        }
+    }
+}
+
+extension InnerLook {
+    /// `change` animates rows into `section` or out of it, and is given what to call once they have come to rest.
+    static func together(_ tableView: UITableView, section: Int, _ change: (@escaping (Bool) -> Void) -> Void) {
+        guard Trial.pages, let table = tableView as? FormTableView, table.window != nil, let from = plate(of: section, in: table) else { return change { _ in } }
+        if table.card?.section != section { table.partCard() }
+        let card = table.card ?? CardPlate(section: section, frame: from)
+        if table.card == nil {
+            table.card = card
+            if let back = table.backgroundView {
+                back.layer.zPosition = -2
+                table.insertSubview(card, aboveSubview: back)
+            } else {
+                table.insertSubview(card, at: 0)
+            }
+            for cell in table.visibleCells where table.indexPath(for: cell)?.section == section {
+                (cell.backgroundView as? InnerCellBack)?.bare = true
+            }
+        }
+        card.moves += 1
+        change { [weak table, weak card] _ in
+            guard let table, let card, table.card === card else { return }
+            card.moves -= 1
+            if card.moves == 0 { table.partCard() }
+        }
+        guard table.card === card else { return }
+        guard let to = plate(of: section, in: table) else { return table.partCard() }
+        card.move(to: to, pace: table.visibleCells.lazy.compactMap { $0.layer.animation(forKey: "position") as? CABasicAnimation }.first)
+    }
+
+    /// The card of `section`: all its rows.
+    private static func plate(of section: Int, in table: UITableView) -> CGRect? {
+        let rows = table.numberOfRows(inSection: section)
+        guard rows > 0, let cell = table.visibleCells.first(where: { table.indexPath(for: $0)?.section == section }) else { return nil }
+        let top = table.rectForRow(at: IndexPath(row: 0, section: section)).minY, end = table.rectForRow(at: IndexPath(row: rows - 1, section: section)).maxY
+        return CGRect(x: cell.frame.minX, y: top, width: cell.frame.width, height: end - top)
+    }
+}
+
 /// PTLab 3.41 (the owner, for the second time: straight lines over a server in «Изменить» until it is moved to another
 /// place): the table dresses a row as it lifts it, and `InnerLook.reorder` is asked only once the row passes
 /// another. So while a finger is down on such a list, until the row has come down, and as the list appears, the
@@ -1241,6 +1330,22 @@ final class InnerCellBack: UIView {
     var lifted = false
     /// The next shape comes in a quick turn (a row's corners as rows move past it).
     var easeNext = false
+    /// PTLab 3.41: the whole card is drawn behind the rows just now (`CardPlate`).
+    var bare = false {
+        didSet {
+            guard bare != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            veilParts()
+            CATransaction.commit()
+        }
+    }
+
+    private func veilParts() {
+        fill.isHidden = bare && !shade
+        edge.isHidden = shade || lifted || bare
+    }
+
     private let fill = CAShapeLayer()
     private let edge = CAShapeLayer()
 
@@ -1311,7 +1416,7 @@ final class InnerCellBack: UIView {
             edge.add(fade, forKey: "corners")
         }
         fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
-        edge.isHidden = shade || lifted
+        veilParts()
         // The hairline along the outside only: none between the rows of one capsule.
         let inset = edge.lineWidth / 2
         let path = UIBezierPath()

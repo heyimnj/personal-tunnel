@@ -765,9 +765,12 @@ enum LabFilm {
             library.subscriptions.append(Subscription(id: own, name: first.name, nodes: [first], updatedAt: Date()))
         }
         func key(_ server: String) -> RuleGroup.ServerKey { RuleGroup.ServerKey(subscription: remote.id, server: server) }
+        // The longest name there is, for the rows it has to fit.
+        let long = app.library.subscriptions.flatMap { held in held.nodes.map { (held.id, $0) } }.max { $0.1.name.count < $1.1.name.count }
         let rules = [
             RuleGroup(name: "Яндекс", entries: ["yandex.ru", "ya.ru", "kinopoisk.ru"], target: .direct),
             RuleGroup(name: "Claude", entries: ["claude.ai", "anthropic.com"], target: .proxy, via: key(remote.nodes[1].id)),
+            RuleGroup(name: "Длинный", entries: ["example.org"], target: .proxy, via: long.map { RuleGroup.ServerKey(subscription: $0.0, server: $0.1.id) }),
             RuleGroup(name: "Банки", entries: ["swedbank.ee"], target: .proxy, scope: .chosen(subscriptions: [remote.id], servers: [])),
             RuleGroup(name: "Новое", entries: ["example.com"]),
             RuleGroup(name: "Озон", entries: ["ozon.ru"], target: .proxy, via: key("gone")),
@@ -788,11 +791,13 @@ enum LabFilm {
             root.present(pages, animated: false)
             say("connection")
             await pause(2)
+            gaps(connection)
             Prefs.killSwitch = true
             Prefs.autoConnect = true
             connection.rebuild()
             say("kill switch on")
             await pause(1.6)
+            gaps(connection)
             end(connection)
             await pause(1.4)
 
@@ -801,10 +806,17 @@ enum LabFilm {
             pages.pushViewController(networks, animated: false)
             say("my networks")
             await pause(1.6)
-            await enter("Cafe", in: networks)
-            view(FormCross.self, in: networks.tableView)?.sendActions(for: .touchUpInside)
+            gaps(networks)
+            // Five times slower once, for the frames between.
+            let slow = theme == "dark"
+            await enter("Cafe", in: networks, slow: slow)
             say("one taken away")
-            await pause(1.4)
+            if slow { window.layer.speed = 0.2 }
+            view(FormCross.self, in: networks.tableView)?.sendActions(for: .touchUpInside)
+            await pause(slow ? 3 : 1.4)
+            window.layer.speed = 1
+            await pause(0.4)
+            gaps(networks)
             pages.popViewController(animated: false)
 
             Prefs.ruleGroups = rules
@@ -817,12 +829,15 @@ enum LabFilm {
                 row.labSwipe(true)
                 await pause(1.4)
                 say("and deleted")
+                if slow { window.layer.speed = 0.2 }
                 row.flyAway()
-                await pause(1.4)
+                await pause(slow ? 4 : 1.4)
+                window.layer.speed = 1
             } else { print("FILM: no rule to swipe") }
             end(list)
             say("rules, the end")
             await pause(1.6)
+            gaps(list)
             list.navigationItem.rightBarButtonItem?.primaryAction?.performWithSender(nil, target: nil)
             await pause(1.6)
             if let editor = pages.topViewController as? RuleEditorViewController {
@@ -832,7 +847,8 @@ enum LabFilm {
                     name.text = language == "ru" ? "Банки" : "Banks"
                     name.sendActions(for: .editingChanged)
                 } else { print("FILM: no field for the name") }
-                await enter("seb.ee, lhv.ee swedbank.ee", in: editor)
+                gaps(editor)
+                await enter("seb.ee, lhv.ee swedbank.ee", in: editor, slow: slow)
                 view(FormCross.self, in: editor.tableView)?.sendActions(for: .touchUpInside)
                 say("a domain taken away")
                 await pause(1.4)
@@ -847,6 +863,10 @@ enum LabFilm {
             pages.pushViewController(RuleEditorViewController(rules[1].id), animated: false)
             say("a rule with a server")
             await pause(2)
+            pages.popViewController(animated: false)
+            pages.pushViewController(RuleEditorViewController(rules[2].id), animated: false)
+            say("a long name")
+            await pause(2)
             pages.popToViewController(connection, animated: false)
 
             Prefs.autoUpdateSubscriptions = true
@@ -854,6 +874,7 @@ enum LabFilm {
             pages.pushViewController(subscriptions, animated: false)
             say("subscriptions")
             await pause(2)
+            gaps(subscriptions)
             end(subscriptions)
             await pause(1.4)
             Prefs.autoUpdateSubscriptions = false
@@ -873,6 +894,7 @@ enum LabFilm {
             pages.pushViewController(privacy, animated: false)
             say("privacy")
             await pause(2.2)
+            gaps(privacy)
             root.dismiss(animated: false)
             await pause(0.8)
         }
@@ -896,6 +918,25 @@ enum LabFilm {
         table.setContentOffset(CGPoint(x: 0, y: max(-table.adjustedContentInset.top, bottom)), animated: false)
     }
 
+    /// How far a group's name stands over its card, and its note under it: the same on every page.
+    private static func gaps(_ page: UITableViewController) {
+        let table = page.tableView!
+        func text(_ view: UIView?) -> CGRect? {
+            guard let view, let label = Self.view(UILabel.self, in: view) else { return nil }
+            return label.convert(label.textRect(forBounds: label.bounds, limitedToNumberOfLines: 0), to: table)
+        }
+        func round(_ value: CGFloat) -> String { String(format: "%.1f", Double(value)) }
+        for section in 0..<table.numberOfSections where table.numberOfRows(inSection: section) > 0 {
+            let rows = table.numberOfRows(inSection: section)
+            let top = table.rectForRow(at: IndexPath(row: 0, section: section)).minY, end = table.rectForRow(at: IndexPath(row: rows - 1, section: section)).maxY
+            let whole = table.rect(forSection: section)
+            var line = "FILM: gaps \(page.title ?? "") \(section): over \(round(top - whole.minY)), under \(round(whole.maxY - end))"
+            if let name = text(table.headerView(forSection: section)) { line += ", name \(round(name.height)) high \(round(top - name.maxY)) above" }
+            if let note = text(table.footerView(forSection: section)) { line += ", note \(round(note.height)) high \(round(note.minY - end)) below" }
+            print(line)
+        }
+    }
+
     private static func nameField(in root: UIView) -> UITextField? {
         if let field = root as? UITextField { return field is FormAdder ? nil : field }
         return root.subviews.lazy.compactMap { nameField(in: $0) }.first
@@ -903,14 +944,17 @@ enum LabFilm {
 
     /// As a hand types in a list's own field, «Return» at the end.
     @MainActor
-    private static func enter(_ text: String, in page: UITableViewController) async {
+    private static func enter(_ text: String, in page: UITableViewController, slow: Bool = false) async {
         guard let field = FormAdder.first(in: page.tableView) else { return print("FILM: no field on \(type(of: page))") }
         field.becomeFirstResponder()
         await pause(1.2)
         field.text = text
         await pause(0.8)
+        let window = field.window
+        if slow { window?.layer.speed = 0.2 }
         _ = field.delegate?.textFieldShouldReturn?(field)
-        await pause(1.6)
+        await pause(slow ? 3 : 1.6)
+        window?.layer.speed = 1
         print("FILM: typed «\(text)»: left «\(field.text ?? "")», the keyboard \(field.isFirstResponder ? "stays" : "went")")
     }
 

@@ -364,10 +364,20 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // (`.top`: the rows below slide up into its place); a list that changes shape
         // (the last rule gone, «Пока нет правил» in its place) fades to its new rows.
         // PTLab 3.41: in one card with others; its note may go with it, and the table draws a note anew only with the rest.
-        let card = InnerLook.on && dressed
+        let card = Trial.pages && dressed
         if Self.differ(old, new, only: [path], by: -1), !card || new[path.section].footer == old[path.section].footer {
-            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: card ? .fade : .top) }
-            if card { InnerLook.settle(tableView) }
+            guard card else { return tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: .top) } }
+            // What the row says goes first: the ones below pass over it.
+            if let cell = tableView.cellForRow(at: path) {
+                UIView.animate(withDuration: 0.12) {
+                    cell.contentView.alpha = 0
+                    cell.accessoryView?.alpha = 0
+                }
+            }
+            InnerLook.together(tableView, section: path.section) { done in
+                tableView.performBatchUpdates({ tableView.deleteRows(at: [path], with: .fade) }, completion: done)
+            }
+            InnerLook.settle(tableView)
         } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
             tableView.performBatchUpdates { tableView.deleteSections(IndexSet(integer: path.section), with: .top) }
         } else {
@@ -389,8 +399,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if typing { FormAdder.first(in: tableView)?.becomeFirstResponder() }
             return
         }
-        guard !paths.isEmpty else { return }
-        tableView.performBatchUpdates { tableView.insertRows(at: paths, with: .fade) }
+        guard let section = paths.first?.section else { return }
+        InnerLook.together(tableView, section: section) { done in
+            tableView.performBatchUpdates({ tableView.insertRows(at: paths, with: .fade) }, completion: done)
+        }
         if dressed { InnerLook.settle(tableView) }
         // The field below them stays in sight above the keyboard.
         guard let last = paths.last, last.section < sections.count, last.row + 1 < sections[last.section].rows.count else { return }
@@ -566,6 +578,41 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         Self.applyFont(to: view)
     }
 
+    /// PTLab 3.41: iOS makes a note as tall as it would be in the system's font, and ours stood 8 to 22 pt under its card, on
+    /// each page its own; a group's long name kept an empty line over it. A view that holds its text itself is as tall as that.
+    override func tableView(_: UITableView, viewForFooterInSection section: Int) -> UIView? {
+        dressed ? Self.note(sections[section].footer) : nil
+    }
+
+    override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
+        dressed ? Self.name(sections[section].header, in: tableView) : nil
+    }
+
+    static func note(_ text: String?) -> UIView? {
+        guard Trial.pages, let text else { return nil }
+        return caption(text, .groupedFooter())
+    }
+
+    /// Only a name for which iOS would take a line more; the rest stay as they are.
+    static func name(_ text: String?, in table: UITableView) -> UIView? {
+        guard Trial.pages, let text else { return nil }
+        let content = UIListContentConfiguration.groupedHeader()
+        let room = table.bounds.width - table.layoutMargins.left - table.layoutMargins.right - 32
+        guard (text as NSString).size(withAttributes: [.font: content.textProperties.font]).width > room else { return nil }
+        return caption(text, content)
+    }
+
+    private static func caption(_ text: String, _ content: UIListContentConfiguration) -> UIView {
+        var content = content
+        content.text = text
+        content.textProperties.font = Theme.font(13)
+        content.textProperties.color = .secondaryLabel
+        content.textProperties.transform = .none
+        let view = UITableViewHeaderFooterView(reuseIdentifier: nil)
+        view.contentConfiguration = content
+        return view
+    }
+
     static func applyFont(to view: UIView) {
         guard let view = view as? UITableViewHeaderFooterView else { return }
         if var content = view.contentConfiguration as? UIListContentConfiguration {
@@ -653,7 +700,60 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
         }
         cell.contentConfiguration = content
+        if let button = cell.accessoryView as? UIButton {
+            let info = infos[indexPath] != nil
+            fit(button, beside: title, info: info, in: cell)
+            // Another value chosen in the menu takes the old one's place without the row being made anew.
+            (button as? MenuButton)?.fit = { [weak self, weak button, weak cell] in
+                if let button, let cell { self?.fit(button, beside: title, info: info, in: cell) }
+            }
+        }
         return cell
+    }
+
+    /// PTLab 3.41: Medeo is wide, and a long value broke its setting's name in the middle of a word («Примен-ять»). Where the
+    /// two all but fit on a line, both are a little smaller; else the value takes two lines, and past that is cut short. The
+    /// name gives way last, and by whole words.
+    private func fit(_ button: UIButton, beside title: String, info: Bool, in cell: UITableViewCell) {
+        guard Trial.pages, var content = cell.contentConfiguration as? UIListContentConfiguration,
+              var look = button.configuration, let value = look.title, !value.isEmpty else { return }
+        let sign = content.image.map { $0.size.width + content.imageToTextPadding } ?? 0
+        // The arrows after the value, the «?» after the name, and what iOS leaves around it all.
+        let arrows: CGFloat = 16, mark: CGFloat = info ? 21 : 0
+        let room = tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right - sign - arrows - 48
+        func width(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: Theme.font(size)]).width) }
+        let name = width(title, 17) + mark, said = width(value, 17)
+        var size: CGFloat = 17, limit: CGSize?
+        look.titleLineBreakMode = .byTruncatingTail
+        if name + said > room {
+            let scale = room / (name + said)
+            if scale >= 0.91 {
+                size = (34 * scale).rounded(.down) / 2
+            } else {
+                let font = Theme.font(17), wide = max(room - name, room * 0.4)
+                let box = (value as NSString).boundingRect(with: CGSize(width: wide, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                           attributes: [.font: font], context: nil)
+                let whole = value.split(separator: " ").allSatisfy { width(String($0), 17) <= wide }
+                if said > wide, whole, box.height < font.lineHeight * 2.6 {
+                    look.titleLineBreakMode = .byWordWrapping
+                    limit = CGSize(width: ceil(box.width) + arrows + 1, height: ceil(box.height) + 2)
+                } else {
+                    limit = CGSize(width: min(wide, said) + arrows, height: ceil(font.lineHeight) + 2)
+                }
+            }
+        }
+        let font = Theme.font(size)
+        look.titleAlignment = .trailing
+        look.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var attributes = attributes
+            attributes.font = font
+            return attributes
+        }
+        button.configuration = look
+        if let limit { button.frame.size = limit } else { button.sizeToFit() }
+        content.textProperties.font = font
+        if info { content.attributedText = Self.titleWithInfo(title, mark: self.look == .cards ? "questionmark.circle" : "info.circle", size: size) }
+        cell.contentConfiguration = content
     }
 
     private static func dim(_ cell: UITableViewCell, locked: Bool) {
@@ -727,9 +827,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
         case let .adder(placeholder, keyboard, add):
             let field = FormAdder(placeholder: placeholder, keyboard: keyboard, add: add)
-            let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol ?? "plus", tinted: true), field].compactMap { $0 })
+            // The sign, the text and what ends the row stand where the other rows have them.
+            let stack = UIStackView(.horizontal, spacing: 16, alignment: .center, [Self.iconView(symbol ?? "plus", tinted: true), field].compactMap { $0 })
             cell.contentView.addSubview(stack)
-            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 20, bottom: 11, right: 16))
+            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 20))
             stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
             return cell
         case let .link(own, title, _):
@@ -814,6 +915,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 button.needsRedraw = false
                 UIView.performWithoutAnimation {
                     configure(button)
+                    button.fit?()
                     button.superview?.setNeedsLayout()
                     button.superview?.layoutIfNeeded()
                 }
@@ -950,7 +1052,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
             let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol, tinted: look == .cards && inner != .big), label, field].compactMap { $0 })
             cell.contentView.addSubview(stack)
-            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 20, bottom: 11, right: 16))
+            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: accented ? 16 : 20, bottom: 11, right: accented ? 20 : 16))
             stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
             return cell
         case let .text(title, placeholder, get, set, keyboard):
@@ -1019,12 +1121,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     /// 3.5.23 (the owner): a small ⓘ after the title of a setting that has a description.
-    static func titleWithInfo(_ title: String, mark name: String = "info.circle") -> NSAttributedString {
-        let text = NSMutableAttributedString(string: title + " ", attributes: [.font: Theme.font(17), .foregroundColor: Theme.text])
+    static func titleWithInfo(_ title: String, mark name: String = "info.circle", size: CGFloat = 17) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: title + " ", attributes: [.font: Theme.font(size), .foregroundColor: Theme.text])
         if let mark = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular))?
             .withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal) {
             let attachment = NSTextAttachment(image: mark)
-            let font = Theme.font(17)
+            let font = Theme.font(size)
             attachment.bounds = CGRect(x: 0, y: (font.capHeight - mark.size.height) / 2, width: mark.size.width, height: mark.size.height)
             text.append(NSAttributedString(attachment: attachment))
         }
@@ -1187,6 +1289,25 @@ final class FormTableView: UITableView {
         veil?.place(over: bounds, bar: safeAreaInsets.top)
         onLayout?()
         onLayoutDock?()
+    }
+
+    /// PTLab 3.41: the card whose rows are on the move (`InnerLook.together`).
+    var card: CardPlate?
+
+    /// The rows have come to rest and draw their card themselves again.
+    func partCard() {
+        guard let card else { return }
+        self.card = nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for cell in visibleCells { (cell.backgroundView as? InnerCellBack)?.bare = false }
+        card.removeFromSuperview()
+        CATransaction.commit()
+    }
+
+    override func reloadData() {
+        partCard()
+        super.reloadData()
     }
 
     /// PTLab 3.41: a list being put in order (`LiftWatch`).
@@ -1354,13 +1475,16 @@ final class FormEntryRow: SwipeRow {
         let texts = UIStackView(.vertical, spacing: 2, alignment: .fill, [name, small])
         let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [texts, state, chevron])
         sliding.addSubview(line)
-        let left = 20 - Self.margin, right = 16 - Self.margin, side: CGFloat = 0.45
+        let left = 16 - Self.margin, right = 20 - Self.margin
+        let whole = width - 2 * Self.margin - left - right
+        let open = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        // «Сервера больше нет» is long: a short name leaves it more than its share.
+        let after = ceil(chevron.sizeThatFits(open).width) + 16
+        let side = min(0.6, max(0.45, (whole - ceil(name.sizeThatFits(open).width) - after) / max(whole, 1)))
         line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: left, bottom: 0, right: right))
         state.widthAnchor.constraint(lessThanOrEqualTo: line.widthAnchor, multiplier: side).isActive = true
         // As tall as its two or three lines of text at this width.
-        let whole = width - 2 * Self.margin - left - right
-        let open = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let rest = whole - min(ceil(state.sizeThatFits(open).width), whole * side) - ceil(chevron.sizeThatFits(open).width) - 16
+        let rest = whole - min(ceil(state.sizeThatFits(open).width), whole * side) - after
         let texted = name.sizeThatFits(open).height + 2 + small.sizeThatFits(CGSize(width: max(60, rest), height: .greatestFiniteMagnitude)).height
         contentHeight = max(48, ceil(texted) + 8)
         actions = [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.flyAway() }]
@@ -1376,6 +1500,7 @@ final class FormCross: UIButton {
         super.init(frame: CGRect(x: 0, y: 0, width: 20, height: 44))
         setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
         tintColor = .secondaryLabel
+        contentHorizontalAlignment = .trailing
         accessibilityLabel = label
         addAction(UIAction { _ in action() }, for: .touchUpInside)
     }
@@ -1441,6 +1566,8 @@ final class FormAdder: UITextField, UITextFieldDelegate {
 /// then, not while the menu hangs from it).
 final class MenuButton: UIButton {
     var onMenuEnd: (() -> Void)?
+    /// PTLab 3.41: makes room for the value beside its setting's name.
+    var fit: (() -> Void)?
     var needsRedraw = false
     private(set) var isMenuOpen = false
 
