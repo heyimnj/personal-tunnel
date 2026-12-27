@@ -8,8 +8,11 @@ STUN и такой, каким звонок ищет путь к серверу 
 import hashlib
 import hmac
 import os
+import re
 import socket
+import ssl
 import struct
+import subprocess
 import sys
 import time
 import zlib
@@ -59,9 +62,45 @@ def tcp(address):
         return f"{type(error).__name__} через {time.time() - started:.1f} с"
 
 
+def stun_tcp(address):
+    """STUN по TCP: как есть (TURN) и с длиной впереди (ICE по TCP, RFC 4571)."""
+    said = []
+    for name, framed in (("как есть", False), ("ICE", True)):
+        packet, transaction = binding(framed)
+        try:
+            with socket.create_connection(address, timeout=5) as client:
+                client.settimeout(3)
+                client.sendall((struct.pack("!H", len(packet)) if framed else b"") + packet)
+                data = client.recv(2048)
+                said.append(f"{name}: " + (f"{len(data)} байт, {'STUN' if transaction in data else data[:24].hex()}" if data else "закрыл"))
+        except OSError as error:
+            said.append(f"{name}: {type(error).__name__}")
+    return "; ".join(said)
+
+
+def tls(address):
+    """Чей сертификат на этом порту. Имя не проверяется: спрашиваем по адресу."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    started = time.time()
+    try:
+        with socket.create_connection(address, timeout=5) as client, context.wrap_socket(client) as secure:
+            took = (time.time() - started) * 1000
+            text = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-subject", "-issuer", "-ext", "subjectAltName"],
+                                  input=secure.getpeercert(True), capture_output=True).stdout.decode(errors="replace")
+            return f"{secure.version()} за {took:.0f} мс; " + re.sub(r"\s+", " ", text)[:600]
+    except OSError as error:
+        return f"{type(error).__name__}: {error}"
+
+
 for place in sys.argv[1:]:
     host, port = place.rsplit(":", 1)
     address = (socket.gethostbyname(host), int(port))
     print(f"{place}: STUN — {udp(address, False)}; ICE — {udp(address, True)}")
     for other in dict.fromkeys((address[1], 443)):
-        print(f"{host}:{other}: TCP — {tcp((address[0], other))}")
+        state = tcp((address[0], other))
+        print(f"{host}:{other}: TCP — {state}")
+        if state.startswith("открыт"):
+            print(f"{host}:{other}: TLS — {tls((address[0], other))}")
+            print(f"{host}:{other}: STUN по TCP — {stun_tcp((address[0], other))}")
