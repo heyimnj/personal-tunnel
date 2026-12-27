@@ -83,7 +83,8 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(first?["outbound"], "proxy")
         XCTAssertEqual(first?["domain"], ["panel.example.su"])
         XCTAssertEqual(first?["ip_cidr"], ["203.0.113.9/32"])
-        XCTAssertEqual(config.at("dns", "rules")?.arrayValue?.first?["server"], "dns-remote")
+        XCTAssertEqual(config.at("dns", "rules")?[0], ["domain": ["panel.example.su"], "query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"])
+        XCTAssertEqual(config.at("dns", "rules")?[1], ["domain": ["panel.example.su"], "server": "dns-remote"])
         XCTAssertEqual(config.at("dns", "reverse_mapping"), true)
     }
 
@@ -136,38 +137,39 @@ final class ConfigBuilderTests: XCTestCase {
         var options = TunnelOptions()
         let standard = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         let rules = standard.at("route", "rules")?.arrayValue ?? []
-        XCTAssertEqual(rules[2]["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-standard"])
-        XCTAssertEqual(rules[2]["action"], "reject")
-        // 3.0.5: apps' own encrypted DNS is refused by name, port and address, ahead of the bypass rules.
-        XCTAssertEqual(rules[3]["rule_set"], ["pt-doh"])
+        XCTAssertEqual(rules[3]["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-standard"])
         XCTAssertEqual(rules[3]["action"], "reject")
-        XCTAssertEqual(rules[4]["port"], 853)
+        // 3.0.5: apps' own encrypted DNS is refused by name, port and address, ahead of the bypass rules.
+        XCTAssertEqual(rules[4]["rule_set"], ["pt-doh"])
         XCTAssertEqual(rules[4]["action"], "reject")
-        XCTAssertEqual(rules[5]["port"], [443, 853])
-        XCTAssertEqual(rules[5]["ip_cidr"]?.arrayValue?.contains("1.1.1.1/32"), true)
+        XCTAssertEqual(rules[5]["port"], 853)
         XCTAssertEqual(rules[5]["action"], "reject")
-        XCTAssertEqual(rules[6]["ip_is_private"], true)
+        XCTAssertEqual(rules[6]["port"], [443, 853])
+        XCTAssertEqual(rules[6]["ip_cidr"]?.arrayValue?.contains("1.1.1.1/32"), true)
+        XCTAssertEqual(rules[6]["action"], "reject")
+        XCTAssertEqual(rules[7]["ip_is_private"], true)
+        // No name has an IPv6 address (`testNoIPv6InsideTheTunnel`), then the blocked ones.
         let dns = standard.at("dns", "rules")?.arrayValue ?? []
-        XCTAssertEqual(dns[0]["answer"], ["*. 300 IN A 0.0.0.0"])
-        XCTAssertEqual(dns[1]["answer"], ["*. 300 IN AAAA ::"])
+        XCTAssertEqual(dns[1]["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-standard"])
+        XCTAssertEqual(dns[1]["answer"], ["*. 300 IN A 0.0.0.0"])
         XCTAssertEqual(dns[2]["rcode"], "NOERROR")
         XCTAssertEqual(dns[3]["rule_set"], ["pt-doh"])
         XCTAssertEqual(dns[3]["answer"], ["*. 300 IN A 0.0.0.0"])
-        XCTAssertEqual(dns[5]["rcode"], "NOERROR")
+        XCTAssertEqual(dns[4]["rcode"], "NOERROR")
         let paths = (standard.at("route", "rule_set")?.arrayValue ?? []).compactMap { $0["path"]?.stringValue }
         XCTAssertEqual(paths.filter { !$0.contains("/ru-") }, ["@rules/ad-block.srs", "@rules/ad-ru.srs", "@rules/ad-standard.srs", "@rules/doh.srs"])
         options.adBlockLevel = .extended
         let extended = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        XCTAssertEqual(extended.at("route", "rules")?[2]?["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-extended"])
+        XCTAssertEqual(extended.at("route", "rules")?[3]?["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-extended"])
         options.adBlockLevel = .basic
         let basic = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        XCTAssertEqual(basic.at("route", "rules")?[2]?["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-basic"])
+        XCTAssertEqual(basic.at("route", "rules")?[3]?["rule_set"], ["pt-ad-block", "pt-ad-ru", "pt-ad-basic"])
         XCTAssertTrue((basic.at("route", "rule_set")?.arrayValue ?? []).contains { $0["path"] == "@rules/ad-light.srs" })
         // Without the encrypted DNS guard only the ad rules remain.
         options.blockEncryptedDNS = false
         let open = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        XCTAssertEqual(open.at("route", "rules")?[3]?["ip_is_private"], true)
-        // The ad rules' three and the Russian names' two (no IPv6 answers, then Yandex's resolver: 3.7 beta 5).
+        XCTAssertEqual(open.at("route", "rules")?[4]?["ip_is_private"], true)
+        // No IPv6 addresses, the ad rules' two and the Russian names' two (no IPv6 answers, then Yandex's resolver: 3.7 beta 5).
         XCTAssertEqual(open.at("dns", "rules")?.arrayValue?.count, 5)
         XCTAssertFalse(open.serialized(pretty: false).contains("pt-doh"))
         // Every bundled file the levels name exists in the extension's Rules folder.
@@ -328,13 +330,40 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(rules[0]["outbound"], "direct")
         XCTAssertEqual(rules[0]["domain"], ["a.example.com", "a.example.com"])
         XCTAssertEqual(rules[1]["ip_cidr"], ["1.2.3.4/32", "2001:db8::1/128"])
-        XCTAssertEqual(rules[2]["action"], "sniff")
+        XCTAssertEqual(rules[3]["action"], "sniff")
         XCTAssertEqual(config.at("dns", "rules")?[0]?["server"], "dns-direct")
         XCTAssertEqual(config.at("dns", "reverse_mapping"), true)
         // Without addresses nothing changes.
         let plain = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
         XCTAssertNil(plain.at("dns", "reverse_mapping"))
-        XCTAssertEqual(plain.at("route", "rules")?[0]?["action"], "sniff")
+        XCTAssertEqual(plain.at("route", "rules")?[1]?["action"], "sniff")
+    }
+
+    /// 5.0 beta 2: a server seldom has IPv6, and an app connected to such an address never tried IPv4.
+    /// Names get none, a public one is refused before `sniff` accepts the connection — but the servers'
+    /// own (they are dialled past the VPN), DNS (answered here) and the owner's own networks.
+    func testNoIPv6InsideTheTunnel() throws {
+        var options = TunnelOptions()
+        options.serverHosts = ["a.example.com", "2001:db8::1"]
+        let config = try ConfigBuilder.build(subscription: try subscription(), selected: nil, options: options)
+        let rules = config.at("route", "rules")?.arrayValue ?? []
+        XCTAssertEqual(rules[1]["ip_cidr"], ["2001:db8::1/128"])
+        XCTAssertEqual(rules[1]["outbound"], "direct")
+        XCTAssertEqual(rules[2], ["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"], "action": "reject", "no_drop": true])
+        XCTAssertEqual(rules[3]["action"], "sniff")
+        let dns = config.at("dns", "rules")?.arrayValue ?? []
+        XCTAssertEqual(dns[0], ["domain": ["a.example.com"], "server": "dns-direct"])
+        XCTAssertEqual(dns[1], ["query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"])
+        // The servers' addresses, resolved outside the tunnel, as before.
+        XCTAssertEqual(config.at("route", "default_domain_resolver", "strategy"), "prefer_ipv4")
+
+        options.rules = [RoutingRule("2001:db8:5::/48", .proxy), RoutingRule("203.0.113.0/24", .direct)]
+        let own = try ConfigBuilder.build(subscription: try subscription(), selected: nil, options: options).at("route", "rules")?.arrayValue ?? []
+        XCTAssertEqual(own[2]["type"], "logical")
+        XCTAssertEqual(own[2]["mode"], "and")
+        XCTAssertEqual(own[2]["action"], "reject")
+        XCTAssertEqual(own[2]["rules"], [["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"]], ["ip_cidr": ["2001:db8:5::/48"], "invert": true]])
+        XCTAssertTrue(own.contains { $0["ip_cidr"] == ["2001:db8:5::/48"] && $0["outbound"] == "proxy" })
     }
 
     /// 3.3 (PT-09): the presets of the resolver setting.
@@ -399,11 +428,11 @@ final class ConfigBuilderTests: XCTestCase {
         var options = TunnelOptions()
         let full = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         let rules = full.at("route", "rules")?.arrayValue ?? []
-        XCTAssertEqual(rules[0]["action"], "sniff")
-        XCTAssertEqual(rules[1]["action"], "hijack-dns")
-        XCTAssertEqual(rules[2]["action"], "reject")
-        XCTAssertEqual(rules[6]["ip_is_private"], true)
-        XCTAssertEqual(rules[7]["outbound"], "direct")
+        XCTAssertEqual(rules[1]["action"], "sniff")
+        XCTAssertEqual(rules[2]["action"], "hijack-dns")
+        XCTAssertEqual(rules[3]["action"], "reject")
+        XCTAssertEqual(rules[7]["ip_is_private"], true)
+        XCTAssertEqual(rules[8]["outbound"], "direct")
         XCTAssertEqual(full.at("route", "rule_set")?.arrayValue?.count, 7)
         XCTAssertEqual(full.at("dns", "final"), "dns-remote")
         // 3.1.0: certificates checked against Mozilla's roots, as Xray-core does.
@@ -466,14 +495,14 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(server(bare, "dns-direct-https")?["servers"], ["dns-direct-1", "dns-direct-2"])
         XCTAssertEqual(server(bare, "dns-direct-1")?["server"], "9.9.9.9")
         XCTAssertNil(server(bare, "dns-ru"))
-        // 3.5.17: sniff, DNS and the QUIC refusal (on by default).
-        XCTAssertEqual(bare.at("route", "rules")?.arrayValue?.count, 3)
+        // 3.5.17: sniff, DNS and the QUIC refusal (on by default); 5.0 beta 2: before them, no IPv6.
+        XCTAssertEqual(bare.at("route", "rules")?.arrayValue?.count, 4)
         XCTAssertEqual(bare.at("route", "rules")?.arrayValue?.last, quicRule)
         options.blockQUIC = false
         let quic = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        XCTAssertEqual(quic.at("route", "rules")?.arrayValue?.count, 2)
+        XCTAssertEqual(quic.at("route", "rules")?.arrayValue?.count, 3)
         XCTAssertNil(bare.at("route", "rule_set"))
-        XCTAssertNil(bare.at("dns", "rules"))
+        XCTAssertEqual(bare.at("dns", "rules")?.arrayValue?.count, 1)
     }
 
     func testRuleSetsAreRelocated() throws {

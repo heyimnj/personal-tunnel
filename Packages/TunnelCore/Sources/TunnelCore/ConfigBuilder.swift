@@ -346,6 +346,7 @@ public enum ConfigBuilder {
 
         var ruleSets: [JSONValue] = []
         var routeRules: [JSONValue] = [
+            Self.refusingIPv6(except: RuleInput.ordered(options.rules).flatMap(\.networks)),
             ["action": "sniff"],
             ["protocol": "dns", "action": "hijack-dns"],
         ]
@@ -368,8 +369,12 @@ public enum ConfigBuilder {
             if !panels.addresses.isEmpty { rule["ip_cidr"] = JSONValue(panels.addresses) }
             // First of all: before the servers' own direct rules and any bypass.
             routeRules.insert(.object(rule), at: 0)
-            if !panels.domains.isEmpty { dnsRules.insert(["domain": JSONValue(panels.domains), "server": "dns-remote"], at: 0) }
+            if !panels.domains.isEmpty {
+                dnsRules.insert(contentsOf: [Self.noAddress6(["domain": JSONValue(panels.domains)]), ["domain": JSONValue(panels.domains), "server": "dns-remote"]], at: 0)
+            }
         }
+        // Every other name: see `refusingIPv6`. The servers' own names, above, keep theirs.
+        dnsRules.append(Self.noAddress6([:]))
         func local(_ tag: String) -> JSONValue {
             ["tag": .string(tag), "type": "local", "format": "binary", "path": .string(RuleSet.pathPrefix + (RuleSet.files[tag] ?? tag))]
         }
@@ -424,10 +429,9 @@ public enum ConfigBuilder {
             let sets = options.adBlockLevel.ruleSets
             ruleSets.append(contentsOf: sets.map(local))
             routeRules.append(["rule_set": JSONValue(sets), "action": "reject", "no_drop": true])
-            // A blocked name resolves to 0.0.0.0 / :: (an answer, not a refusal: apps
-            // that retry on a refusal give up at once), other record types to nothing.
+            // A blocked name resolves to 0.0.0.0 (an answer, not a refusal: apps that
+            // retry on a refusal give up at once), other record types to nothing.
             dnsRules.append(["rule_set": JSONValue(sets), "query_type": ["A"], "action": "predefined", "answer": ["*. 300 IN A 0.0.0.0"]])
-            dnsRules.append(["rule_set": JSONValue(sets), "query_type": ["AAAA"], "action": "predefined", "answer": ["*. 300 IN AAAA ::"]])
             dnsRules.append(["rule_set": JSONValue(sets), "action": "predefined", "rcode": "NOERROR"])
             if options.blockEncryptedDNS {
                 // An app or browser with its own encrypted DNS (and Safari through iCloud
@@ -440,7 +444,6 @@ public enum ConfigBuilder {
                 routeRules.append(["port": 853, "action": "reject", "no_drop": true])
                 routeRules.append(["ip_cidr": JSONValue(RuleSet.encryptedDNSAddresses), "port": [443, 853], "action": "reject", "no_drop": true])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["A"], "action": "predefined", "answer": ["*. 300 IN A 0.0.0.0"]])
-                dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "query_type": ["AAAA"], "action": "predefined", "answer": ["*. 300 IN AAAA ::"]])
                 dnsRules.append(["rule_set": [.string(RuleSet.encryptedDNS)], "action": "predefined", "rcode": "NOERROR"])
             }
         }
@@ -576,12 +579,32 @@ public enum ConfigBuilder {
         return String(hash, radix: 16)
     }
 
+    /// 5.0 beta 2 (Claude's voice mode silent, «A TLS error» in the leak test): most servers have no
+    /// IPv6, and the tunnel accepts a connection before the server has been asked. An app that took
+    /// a site's IPv6 address was connected, cut off a moment later and never tried IPv4 — what
+    /// had stopped Yandex Maps past the VPN (`withoutIPv6`), through it. Inside the tunnel there is
+    /// IPv4 alone now, as in the other clients: names get no IPv6 address, and a connection to a
+    /// public one is refused at its first packet, before `sniff` accepts it, so the app
+    /// turns to IPv4 at once. Not DNS (it is answered here) and not the owner's own networks.
+    static func refusingIPv6(except networks: [String]) -> JSONValue {
+        let match: JSONValue = ["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"]]
+        let refusal: [String: JSONValue] = ["action": "reject", "no_drop": true]
+        let own = networks.filter { $0.contains(":") }
+        guard !own.isEmpty else { return .object((match.objectValue ?? [:]).merging(refusal) { $1 }) }
+        return .object(["type": "logical", "mode": "and", "rules": [match, ["ip_cidr": JSONValue(own), "invert": true]]].merging(refusal) { $1 })
+    }
+
+    /// The names in `match` have no IPv6 address (an empty answer, given at once, not asked for).
+    static func noAddress6(_ match: [String: JSONValue]) -> JSONValue {
+        .object(match.merging(["query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"]) { $1 })
+    }
+
     /// 3.7 beta 5 (the owner's friend: Yandex Maps did not load): a name that leaves
     /// past the VPN gets no IPv6 address from the tunnel's DNS — an empty answer to
     /// AAAA and HTTPS (its `ipv6hint`). Maps dialled its server over IPv6, the core
     /// sent that past the VPN into a network with no IPv6 («no route to host»), and
     /// the app, whose connection the tunnel had already accepted, never fell back to
-    /// IPv4. Through the VPN nothing changes.
+    /// IPv4. Through the VPN: `refusingIPv6`.
     static func withoutIPv6(_ match: [String: JSONValue]) -> JSONValue {
         var rule = match
         rule["query_type"] = ["AAAA", "HTTPS"]

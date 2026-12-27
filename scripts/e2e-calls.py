@@ -7,6 +7,8 @@
 «Телефон» и «интернет» — в разных сетевых пространствах, между ними провод из двух TUN. В «интернете» сервер
 VLESS и медиасерверы, которые отвечают, с какого адреса к ним пришли: видно, прошёл пакет через VPN или мимо.
 Звонок держит один сокет и шлёт с него на разные адреса: частный адрес собеседника, российский, ретранслятор.
+Последние проверки — «IPv6, которого у сервера нет». IPv6 может не быть и на этой машине, поэтому его место занимает
+сеть IPv4 (LIKE_IPV6): она подставляется в правило приложения вместо 2000::/3, а сервер в неё не ходит.
 STACK=gvisor (так работает Kill Switch) | mixed; без него — как в конфигурации."""
 import fcntl, json, os, socket, struct, subprocess, sys, tempfile, threading, time
 
@@ -14,6 +16,7 @@ VPN, PHONE = "192.0.2.1", "10.99.0.2"
 RELAY, RELAY2, OTHER = ("203.0.113.10", 443), ("203.0.113.20", 50000), ("203.0.113.20", 443)
 PRIVATE, RUSSIAN = ("10.1.2.3", 443), ("77.88.55.88", 3478)
 MEDIA = [RELAY, RELAY2, OTHER, PRIVATE, RUSSIAN, ("203.0.113.10", 3478), ("203.0.113.10", 53)]
+LIKE_IPV6 = "198.51.100.0/24"
 UUID = "11111111-2222-3333-4444-555555555555"
 
 def address(value): return struct.pack("HH4s8x", socket.AF_INET, 0, socket.inet_aton(value))
@@ -53,13 +56,37 @@ def internet(core, work, link):
     for at in MEDIA: threading.Thread(target=media, args=(at,), daemon=True).start()
     path = os.path.join(work, "server.json")
     json.dump({"log": {"level": "info"}, "inbounds": [{"type": "vless", "listen": VPN, "listen_port": 30001, "users": [{"uuid": UUID}]}],
-               "outbounds": [{"type": "direct", "tag": "direct"}]}, open(path, "w"))
+               "outbounds": [{"type": "direct", "tag": "direct"}], "route": {"rules": [{"ip_cidr": [LIKE_IPV6], "action": "reject"}]}}, open(path, "w"))
     subprocess.Popen([core, "run", "-c", path, "-D", work], stdout=open(path + ".log", "w"), stderr=subprocess.STDOUT)
     print("готов", flush=True); time.sleep(120)
 
 def stun(): return struct.pack("!HHI12s", 1, 0, 0x2112A442, os.urandom(12))
 def voice(size=160): return struct.pack("!BBHII", 0x80, 111, 7, 960, 1) + os.urandom(size)
 def dtls(): return bytes([22, 254, 253, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 1]) + os.urandom(59)
+
+def connect(to):
+    """Что видит программа, которая пошла на адрес, до которого сервер не достаёт."""
+    link = socket.socket(); link.settimeout(3)
+    try: link.connect(to)
+    except ConnectionRefusedError: return "отказ сразу"
+    except OSError as error: return f"нет соединения: {error}"
+    try:
+        link.sendall(bytes([22, 3, 1, 0, 80, 1, 0, 0, 76]) + os.urandom(76))
+        return "принято и оборвано" if not link.recv(100) else "ответ"
+    except OSError: return "принято и оборвано"
+def send(to):
+    link = control(); link.connect(to); link.settimeout(1.5)
+    try:
+        link.send(stun()); return "ответ" if link.recv(4096) else "пусто"
+    except ConnectionRefusedError: return "отказ сразу"
+    except OSError: return "тишина"
+def addresses6(name, server=("172.19.0.2", 53)):
+    """Ответ DNS туннеля на вопрос об адресе IPv6: код и число записей."""
+    link = control(); link.settimeout(2)
+    link.sendto(struct.pack("!6H", 7, 0x0100, 1, 0, 0, 0) + b"".join(bytes([len(part)]) + part.encode() for part in name.split(".")) + b"\0" + struct.pack("!2H", 28, 1), server)
+    try: _, flags, _, count, _, _ = struct.unpack("!6H", link.recv(512)[:12])
+    except OSError: return "нет ответа"
+    return f"код {flags & 15}, адресов {count}"
 
 class Call:
     def __init__(self): self.socket = control()
@@ -90,6 +117,7 @@ def main(core, fixture):
     ours = lambda rule: not any(mark in str(rule) for mark in ("rule.example", "gone.example", "203.0.113."))
     config["route"]["rules"] = list(filter(ours, config["route"]["rules"]))
     config["dns"]["rules"] = list(filter(ours, config["dns"].get("rules", [])))
+    config = json.loads(json.dumps(config).replace("2000::/3", LIKE_IPV6))
     for outbound in config["outbounds"]:
         if outbound["type"] == "vless": outbound.update(server=VPN, server_port=30001)
     path, log = os.path.join(work, "client.json"), os.path.join(work, "client.log")
@@ -125,6 +153,9 @@ def main(core, fixture):
     for index in range(200): call.socket.sendto(voice(90 + index % 900), RELAY); time.sleep(0.02)
     reader.join()
     check("разговор 4 с после частного адреса: пакетов вернулось через VPN", returned[0], 200)
+    check("«IPv6», до которого сервер не достаёт: TCP", connect(("198.51.100.7", 443)), "отказ сразу")
+    check("   UDP", send(("198.51.100.7", 443)), "отказ сразу")
+    check("   адрес IPv6 у имени", addresses6("claude.example"), "код 0, адресов 0")
     client.terminate(); net.terminate()
     print("журнал ядра:", log)
     sys.exit(wrong and 1)
