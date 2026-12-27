@@ -661,6 +661,12 @@ enum LabFilm {
                       view.isHidden ? "hidden" : "", view.alpha < 1 ? "alpha \(view.alpha)" : "", shadow > 0 ? "shadow \(shadow)" : "",
                       view.layer.borderWidth > 0 ? "border \(view.layer.borderWidth)" : "", view === cell ? "← the first server" : "")
             }
+            // Drawn without a view of its own.
+            for (host, name) in [(table as UIView, "table"), (cell, "row"), (cell.contentView, "content")] {
+                for layer in host.layer.sublayers ?? [] where !(layer.delegate is UIView) {
+                    print("FILM:   a layer of the \(name): \(type(of: layer)) \(layer.frame) \(layer.isHidden ? "hidden" : "")")
+                }
+            }
             for view in table.subviews where !(view is UITableViewCell) || view === cell {
                 line(view, 0)
                 guard view === cell else { continue }

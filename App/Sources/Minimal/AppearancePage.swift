@@ -20,7 +20,13 @@ final class LookDraft {
         backgrounds = [:]
     }
 
-    func set(_ part: Part, _ hex: String?, dark: Bool) { changes[Key(part: part, dark: dark)] = hex.map { .hex($0) } ?? .reset }
+    /// A colour put back to what is saved is no change.
+    func set(_ part: Part, _ hex: String?, dark: Bool) {
+        let name = Self.stored(part), own = Prefs.defaults.string(forKey: name + (dark ? ".dark" : ".light"))
+        let saved: Bool
+        if let hex { saved = own?.caseInsensitiveCompare(hex) == .orderedSame } else { saved = own == nil && Prefs.defaults.string(forKey: name) == nil }
+        changes[Key(part: part, dark: dark)] = saved ? nil : hex.map { .hex($0) } ?? .reset
+    }
 
     private static func stored(_ part: Part) -> String {
         switch part {
@@ -72,7 +78,12 @@ final class LookDraft {
         return Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
     }
 
-    func setBackground(_ hexes: [String], dark: Bool) { backgrounds[dark] = hexes }
+    func setBackground(_ hexes: [String], dark: Bool) {
+        // The dark theme with none of its own takes one with any change, the same as the light one's too.
+        let follows = dark && Prefs.defaults.object(forKey: "personal.modern.customBackground.dark") == nil
+        let saved = Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
+        backgrounds[dark] = !follows && hexes == saved ? nil : hexes
+    }
 
     static func plain(dark: Bool) -> UIColor { Theme.background.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)) }
 
@@ -410,14 +421,20 @@ class LookPage: FormViewController {
         refresh()
     }
 
-    /// `density`: while the slider moves.
-    func refresh(density: Double = Prefs.cardFill) {
+    /// While the slider moves: the picture alone.
+    func show(density: Double) {
         for miniature in miniatures {
-            miniature.draft = draft
-            miniature.dark = dark
             miniature.density = density
             miniature.setNeedsDisplay()
         }
+    }
+
+    func refresh() {
+        for miniature in miniatures {
+            miniature.draft = draft
+            miniature.dark = dark
+        }
+        show(density: Prefs.cardFill)
         if themes.dark != dark { themes.dark = dark } else { themes.paint() }
         if let button = saveItem.customView as? UIButton, var config = button.configuration {
             // In the accent as it would be saved, for the theme on the screen.
@@ -466,7 +483,7 @@ final class LookViewController: LookPage {
             FormSection(L("Карточки аналитики"), [
                 .symbol("chart.bar", paint(L("Цвет"), .cards)),
                 .custom(height: LookDensityRow.height) { [weak self] in
-                    LookDensityRow(Prefs.cardFill, moved: { self?.refresh(density: $0) }, ended: { Prefs.cardFill = $0 })
+                    LookDensityRow(Prefs.cardFill, moved: { self?.show(density: $0) }, ended: { Prefs.cardFill = $0 })
                 },
             ]),
             FormSection(L("Тема, шрифт и язык"), [
@@ -570,7 +587,8 @@ final class LookBackgroundViewController: LookPage {
         let dark = self.dark, own = draft.background(dark: dark)
         let plain = LookDraft.plain(dark: dark).hexString
         let colors = own.isEmpty ? [plain] : own
-        func change(_ next: [String]) { draft.setBackground(next, dark: dark) }
+        // The plain colour alone is no background of one's own.
+        func change(_ next: [String]) { draft.setBackground(next == [plain] ? [] : next, dark: dark) }
         var rows: [FormRow] = colors.indices.map { index in
             .paint(title: Self.place(index, of: colors.count), get: { UIColor(hex: colors[index]) ?? .black },
                    set: { color in
@@ -581,7 +599,7 @@ final class LookBackgroundViewController: LookPage {
                    reset: {
                        var next = colors
                        next[index] = plain
-                       change(next.count == 1 ? [] : next)
+                       change(next)
                    })
         }
         if colors.count < Prefs.maxBackgroundColors {

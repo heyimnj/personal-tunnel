@@ -1126,29 +1126,42 @@ extension InnerLook {
     /// belongs to this look: the shadow is taken off and the table's lines and shadow pieces
     /// are hidden, on the rows and on the table alike, every time the row moves.
     static func clearLift(in tableView: UITableView) {
-        func plain(_ view: UIView) {
+        func plain(_ view: UIView, in host: UIView) {
             if view.layer.shadowOpacity > 0 { view.layer.shadowOpacity = 0 }
-            if !view.isHidden, dresses(view) { view.isHidden = true }
+            if !view.isHidden, dresses(view, host) { view.isHidden = true }
         }
         for view in tableView.subviews {
-            plain(view)
+            plain(view, in: tableView)
             for inner in view.subviews {
-                plain(inner)
-                if view is UITableViewCell || inner is UITableViewCell { inner.subviews.forEach(plain) }
+                plain(inner, in: view)
+                if view is UITableViewCell || inner is UITableViewCell { inner.subviews.forEach { plain($0, in: inner) } }
             }
         }
     }
-    /// Whether a view is a line or a shadow of the table's own: told by its class, once for each.
-    private static func dresses(_ view: UIView) -> Bool {
-        let kind = ObjectIdentifier(type(of: view))
-        if let known = kinds[kind] { return known }
-        let name = NSStringFromClass(type(of: view))
-        let dresses = name.contains("Separator") || name.contains("Shadow")
-        kinds[kind] = dresses
-        return dresses
+    /// Whether a view is a line or a shadow of the table's own: by the name of its class or, whatever this iOS calls
+    /// it, by its shape — a strip as wide as the row in the row or in the table itself.
+    private static func dresses(_ view: UIView, _ host: UIView) -> Bool {
+        switch kind(of: view) {
+        case .dress: return true
+        case .ours: return false
+        case .system:
+            guard host is UITableViewCell || host is UITableView, !(view is UITableViewHeaderFooterView) else { return false }
+            return view.frame.height > 0 && view.frame.height <= 24 && view.frame.width >= host.bounds.width * 0.8
+        }
     }
 
-    private static var kinds: [ObjectIdentifier: Bool] = [:]
+    private enum Kind { case dress, system, ours }
+    /// Told once for each class.
+    private static var kinds: [ObjectIdentifier: Kind] = [:]
+
+    private static func kind(of view: UIView) -> Kind {
+        let id = ObjectIdentifier(type(of: view))
+        if let known = kinds[id] { return known }
+        let name = NSStringFromClass(type(of: view))
+        let kind: Kind = Bundle(for: type(of: view)) == .main ? .ours : name.contains("Separator") || name.contains("Shadow") ? .dress : .system
+        kinds[id] = kind
+        return kind
+    }
 
     /// PTLab 3.30 (the owner: the corners rounded at once): let go, a row turns its corners on
     /// its way to its place, as the others do while it is moved.
