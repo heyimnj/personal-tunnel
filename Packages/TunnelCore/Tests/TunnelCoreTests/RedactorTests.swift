@@ -65,10 +65,13 @@ final class RedactorTests: XCTestCase {
             XCTAssertEqual(Redactor.hideDestinations(text), text)
         }
         for (text, shown) in [
-            ("open connection to 203.0.113.7:443 using outbound/vless[A]: EOF", "open connection to <назначение> using outbound/vless[A]: EOF"),
-            ("inbound connection to printer:631", "inbound connection to <назначение>"),
+            ("open connection to 203.0.113.7:443 using outbound/vless[A]: EOF", "open connection to <назначение>:443 using outbound/vless[A]: EOF"),
+            ("inbound connection to printer:631", "inbound connection to <назначение>:631"),
             ("inbound connection to site.example", "inbound connection to <назначение>"),
-            ("connection to [2001:db8::5]:53, again", "connection to <назначение>, again"),
+            ("connection to [2001:db8::5]:53, again", "connection to <назначение>:53, again"),
+            ("tunneling request to tcp:www.example.com:443 via proxy", "tunneling request to tcp:<назначение>:443 via proxy"),
+            ("no rule for [udp:203.0.113.7:3478]", "no rule for [udp:<назначение>:3478]"),
+            ("dispatched request to udp:site.example", "dispatched request to udp:<назначение>"),
         ] {
             XCTAssertEqual(Redactor.hideDestinations(text), shown)
         }

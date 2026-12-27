@@ -39,8 +39,8 @@ public enum Redactor {
 
     /// 3.3 (PT-16): text that leaves the app — a copied log, a report, a crash
     /// report. Secrets go (`redact`), the user's servers go (`hideServers`), the
-    /// destinations of connections become `<назначение>`, and every IP address but
-    /// the tunnel's own becomes `<адрес>`.
+    /// destinations of connections become `<назначение>` (their port stays: it tells a call
+    /// from a site), and every IP address but the tunnel's own becomes `<адрес>`.
     public static func forSharing(_ text: String, hosts: Set<String>) -> String {
         hideAddresses(hideDestinations(hideServers(redact(text), hosts: hosts)), keeping: tunnelAddresses)
     }
@@ -51,9 +51,9 @@ public enum Redactor {
     private static let destinations: [(NSRegularExpression, String)] = [
         // sing-box: «inbound connection to www.example.com:443», «outbound packet connection to 1.2.3.4:53».
         // 5.0 beta 2: what follows must look like a place («the secure connection to fail.» is iOS's own sentence).
-        (try! NSRegularExpression(pattern: #"(?i)(connection to )(?=\[|\S*:\d|\S*\.[0-9a-z])(\[[0-9a-f:.]+\]|[^\s\[\]]+?)(:\d+)?(?=$|[\s,;)])"#), "$1<назначение>"),
+        (try! NSRegularExpression(pattern: #"(?i)(connection to )(?=\[|\S*:\d|\S*\.[0-9a-z])(\[[0-9a-f:.]+\]|[^\s\[\]]+?)(:\d+)?(?=$|[\s,;)])"#), "$1<назначение>$3"),
         // Xray-core: «tunneling request to tcp:www.example.com:443», «for [tcp:1.2.3.4:443]».
-        (try! NSRegularExpression(pattern: #"(?i)(request to |for \[)(tcp|udp):[^\s\]]+"#), "$1$2:<назначение>"),
+        (try! NSRegularExpression(pattern: #"(?i)(request to |for \[)(tcp|udp):[^\s\]]+?(:\d+)?(?=$|[\s\]])"#), "$1$2:<назначение>$3"),
     ]
 
     /// Where connections went: the sites the user opened.

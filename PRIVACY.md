@@ -169,7 +169,7 @@ HWID, блокировки приложения, своего шрифта, па
   - значения полей `uuid`, `password`, `username`, `token`, `auth`, ключи, `short_id`, `pbk`, `sid`, `psk`, `hwid`,
     `id` и подобные, в том числе внутри экранированного JSON; все UUID;
   - имена ваших серверов;
-  - адреса сайтов, к которым шли соединения (`<назначение>`);
+  - адреса сайтов, к которым шли соединения (`<назначение>`; остаётся номер порта);
   - все IP-адреса, кроме адресов самого туннеля (`<адрес>`).
 
 ## 6. Блокировка рекламы
@@ -383,7 +383,7 @@ is deleted.
   - the values of `uuid`, `password`, `username`, `token`, `auth`, keys, `short_id`, `pbk`, `sid`, `psk`, `hwid`, `id`
     and the like, escaped JSON included; every UUID;
   - your servers' names;
-  - the addresses of the sites connections went to (`<destination>`);
+  - the addresses of the sites connections went to (`<destination>`; the port number stays);
   - every IP address but the tunnel's own (`<address>`).
 
 ## 6. Ad blocking
