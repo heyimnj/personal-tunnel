@@ -1244,7 +1244,7 @@ extension InnerLook {
             } else {
                 table.insertSubview(card, at: 0)
             }
-            for cell in table.visibleCells where table.indexPath(for: cell)?.section == section {
+            for cell in table.cells where table.indexPath(for: cell)?.section == section {
                 (cell.backgroundView as? InnerCellBack)?.bare = true
             }
         }
@@ -1256,13 +1256,13 @@ extension InnerLook {
         }
         guard table.card === card else { return }
         guard let to = plate(of: section, in: table) else { return table.partCard() }
-        card.move(to: to, pace: table.visibleCells.lazy.compactMap { $0.layer.animation(forKey: "position") as? CABasicAnimation }.first)
+        card.move(to: to, pace: table.cells.lazy.compactMap { $0.layer.animation(forKey: "position") as? CABasicAnimation }.first)
     }
 
     /// The card of `section`: all its rows.
-    private static func plate(of section: Int, in table: UITableView) -> CGRect? {
+    private static func plate(of section: Int, in table: FormTableView) -> CGRect? {
         let rows = table.numberOfRows(inSection: section)
-        guard rows > 0, let cell = table.visibleCells.first(where: { table.indexPath(for: $0)?.section == section }) else { return nil }
+        guard rows > 0, let cell = table.cells.first(where: { table.indexPath(for: $0)?.section == section }) else { return nil }
         let top = table.rectForRow(at: IndexPath(row: 0, section: section)).minY, end = table.rectForRow(at: IndexPath(row: rows - 1, section: section)).maxY
         return CGRect(x: cell.frame.minX, y: top, width: cell.frame.width, height: end - top)
     }

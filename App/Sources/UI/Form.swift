@@ -375,7 +375,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 }
             }
             InnerLook.together(tableView, section: path.section) { done in
-                tableView.performBatchUpdates({ tableView.deleteRows(at: [path], with: .fade) }, completion: done)
+                self.change(from: old, to: new, completion: done) { self.tableView.deleteRows(at: [path], with: .fade) }
             }
             InnerLook.settle(tableView)
         } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
@@ -384,14 +384,30 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             UIView.transition(with: tableView, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
         }
     }
+
+    /// The table may have a layout due as it is told of a change, and asks for its old rows then: the list changes with it.
+    private func change(from old: [FormSection], to new: [FormSection], completion: @escaping (Bool) -> Void, _ rows: @escaping () -> Void) {
+        func list(_ list: [FormSection]) {
+            quietly = true
+            sections = list
+            quietly = false
+        }
+        list(old)
+        tableView.performBatchUpdates({
+            list(new)
+            rows()
+        }, completion: completion)
+    }
+
     /// PTLab 3.41: rows that came slide in, and nothing else is redrawn: a field being typed in keeps the keyboard.
     func rebuild(insertingRowsAt paths: [IndexPath]) {
         let old = sections
         quietly = true
         sections = build()
         quietly = false
+        let new = sections
         guard isViewLoaded else { return }
-        guard Self.differ(old, sections, only: paths, by: 1) else {
+        guard Self.differ(old, new, only: paths, by: 1) else {
             // Something else changed as well.
             let typing = FormAdder.first(in: tableView)?.isFirstResponder == true
             tableView.reloadData()
@@ -401,7 +417,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
         guard let section = paths.first?.section else { return }
         InnerLook.together(tableView, section: section) { done in
-            tableView.performBatchUpdates({ tableView.insertRows(at: paths, with: .fade) }, completion: done)
+            self.change(from: old, to: new, completion: done) { self.tableView.insertRows(at: paths, with: .fade) }
         }
         if dressed { InnerLook.settle(tableView) }
         // The field below them stays in sight above the keyboard.
@@ -1294,13 +1310,16 @@ final class FormTableView: UITableView {
     /// PTLab 3.41: the card whose rows are on the move (`InnerLook.together`).
     var card: CardPlate?
 
+    /// The cells there are. `visibleCells` may lay the table out first, and ask for rows the list has already lost.
+    var cells: [UITableViewCell] { subviews.compactMap { $0 as? UITableViewCell } }
+
     /// The rows have come to rest and draw their card themselves again.
     func partCard() {
         guard let card else { return }
         self.card = nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for cell in visibleCells { (cell.backgroundView as? InnerCellBack)?.bare = false }
+        for cell in cells { (cell.backgroundView as? InnerCellBack)?.bare = false }
         card.removeFromSuperview()
         CATransaction.commit()
     }
