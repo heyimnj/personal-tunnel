@@ -1096,3 +1096,20 @@
 "Интернет не отвечает и через VPN, поэтому проверить нельзя. Попробуйте, когда VPN заработает." = "The internet does not answer through the VPN either, so there is nothing to compare with. Try again once the VPN works.";
 "мимо VPN не выпускает" = "lets nothing out past the VPN";
 "VPN не включён" = "The VPN is off";
+/* PTLab 3.41 */
+"Раскладка" = "Layout";
+"Цвета тёмной темы" = "Dark theme colors";
+"Цвета светлой темы" = "Light theme colors";
+"Акцент" = "Accent";
+"Текст" = "Text";
+"Верхняя панель" = "Top bar";
+"Карточки аналитики" = "Analytics cards";
+"Плотность" = "Density";
+"Тема, шрифт и язык" = "Theme, font and language";
+"Импорт TTF / OTF" = "Import TTF / OTF";
+"Свой" = "Custom";
+"Цвета обеих тем, фон, плотность карточек и шрифт вернутся к исходным." = "Both themes’ colors, the background, the cards’ density and the font go back to the defaults.";
+"Без AMOLED фон тёмно-серый." = "Without AMOLED the background is dark grey.";
+"Чёрный фон (AMOLED)" = "Black background (AMOLED)";
+"Для какой темы цвета" = "Whose theme the colors are for";
+"Как будут выглядеть главная и аналитика" = "How Home and Analytics will look";

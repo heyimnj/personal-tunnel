@@ -29,6 +29,15 @@ enum Trial {
     /// both, PTLab and the app. No `#if LAB` for it: only something still to be chosen may have one.
     static var bar: Bar { .underline }
     static var settings: Settings { .labelled }
+    /// PTLab 3.41: «Внешний вид» by the owner's mock-up (27.12: «не в ПТБ, а в ПТЛ»). Once accepted — `true` for both,
+    /// and the old pages (`AppearanceViewController`, `GlassSettingsViewController`, `BackgroundViewController`) go.
+    static var appearance: Bool {
+        #if LAB
+        return true
+        #else
+        return false
+        #endif
+    }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
@@ -680,7 +689,7 @@ enum TrialSettings {
         func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ tint: UIColor, _ make: @escaping () -> UIViewController) -> Item {
             Item(symbol: symbol, title: title, short: short, value: value, tint: tint) { push(make()) }
         }
-        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { AppearanceViewController() }
+        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { AppearanceViewController.page() }
         var ads = item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking), .systemRed) { AdBlockViewController() }
         if look == .switches {
             appearance.kind = .themes

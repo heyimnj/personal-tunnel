@@ -118,7 +118,7 @@ final class MinimalSettingsViewController: FormViewController {
             SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue, wide: true) { [weak self] in self?.push(SubscriptionsViewController()) },
         ]
         let rest: [SettingsTile] = [
-            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
             SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
             SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
             SettingsTile(symbol: "lock", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
@@ -152,7 +152,7 @@ final class MinimalSettingsViewController: FormViewController {
             SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
         ]
         let app: [SettingsTile] = [
-            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
             SettingsTile(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
             SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
             SettingsTile(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
@@ -249,7 +249,7 @@ final class MinimalSettingsViewController: FormViewController {
         }
         return [
             FormSection([
-                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController()) },
+                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
             ]),
             FormSection([
                 .link(symbol: "folder", title: L("Управление подписками")) { [weak self] in self?.push(SubscriptionsViewController()) },
@@ -771,6 +771,9 @@ final class SettingsRestView: UIView {
 /// card background's density is under «Фон»; the background is a colour, not a switch.
 final class AppearanceViewController: ColorsViewController {
     override init() { super.init(title: L("Внешний вид"), background: true) }
+
+    /// PTLab 3.41: the new page where it is on.
+    static func page() -> UIViewController { Trial.appearance ? LookViewController() : AppearanceViewController() }
 
     override func build() -> [FormSection] {
         [

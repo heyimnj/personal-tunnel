@@ -566,6 +566,7 @@ enum LabFilm {
             App.shared.connect()
             await pause(6)
         }
+        await appearance(root, caption)
         await refusedServer(root, caption)
         await analytics(root, caption)
         for theme in ["dark", "light"] {
@@ -596,6 +597,44 @@ enum LabFilm {
         print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
         print("FILM: done")
         exit(0)
+    }
+
+    /// PTLab 3.41: the new «Внешний вид» and «Фон», both themes, a change before and after the ✓.
+    @MainActor
+    private static func appearance(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        let theme = Prefs.theme
+        for name in ["light", "dark"] {
+            Prefs.theme = name
+            await pause(0.8)
+            caption.show("\(name): appearance", from: CACurrentMediaTime())
+            let page = LookViewController()
+            let pages = UINavigationController(rootViewController: page)
+            root.present(pages, animated: false)
+            await pause(2)
+            page.draft.set(.accent, "5B5BD6", dark: name == "dark")
+            page.draft.setBackground(name == "dark" ? ["39829A", "000000"] : ["9C98D8", "E9E7F8"], dark: name == "dark")
+            page.rebuild()
+            await pause(2)
+            page.tableView.setContentOffset(CGPoint(x: 0, y: page.tableView.contentSize.height - page.tableView.bounds.height + page.tableView.safeAreaInsets.bottom), animated: false)
+            await pause(2)
+            let background = LookBackgroundViewController(page)
+            pages.pushViewController(background, animated: false)
+            await pause(2)
+            background.draft.setBackground([], dark: name == "dark")
+            background.rebuild()
+            await pause(2)
+            background.draft.setBackground(name == "dark" ? ["39829A", "000000"] : ["9C98D8", "E9E7F8"], dark: name == "dark")
+            background.draft.save()
+            pages.popViewController(animated: false)
+            page.tableView.setContentOffset(CGPoint(x: 0, y: -page.tableView.adjustedContentInset.top), animated: false)
+            await pause(2)
+            root.dismiss(animated: false)
+            await pause(1.5)
+        }
+        Prefs.resetThemedColors()
+        Prefs.resetBackgrounds()
+        Prefs.theme = theme
+        await pause(0.8)
     }
 
     /// 5.0 beta 5: a rule's server the core refused, on the rules' pages.

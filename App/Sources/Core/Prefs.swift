@@ -67,7 +67,8 @@ enum Prefs {
     static let defaultGlassStyle = "regular"
     static let defaultOpacity = 1.0
     static var glassStyle: String {
-        get { defaults.string(forKey: "personal.glassStyle") ?? defaultGlassStyle }
+        // PTLab 3.41: «Стекло и прозрачность» is gone; what was chosen there no longer counts.
+        get { Trial.appearance ? defaultGlassStyle : defaults.string(forKey: "personal.glassStyle") ?? defaultGlassStyle }
         set { defaults.set(newValue, forKey: "personal.glassStyle"); appearanceChanged.fire() }
     }
 
@@ -83,7 +84,7 @@ enum Prefs {
         defaults.string(forKey: "personal.topBarHex" + (dark ? ".dark" : ".light"))
     }
 
-    static func opacity(_ key: String) -> Double { min(1, max(0.05, double(key, 1))) }
+    static func opacity(_ key: String) -> Double { Trial.appearance ? defaultOpacity : min(1, max(0.05, double(key, 1))) }
     static func setOpacity(_ value: Double, _ key: String) {
         defaults.set(value, forKey: key)
         appearanceChanged.fire()
@@ -121,7 +122,7 @@ enum Prefs {
 
     /// «Сбросить всё»: every themed colour, both themes and the shared value.
     static func resetThemedColors() {
-        for key in [accentKey(.minimal), accentKey(.classic), "personal.modern.cardHex", "personal.textHex", "personal.panelHex"] {
+        for key in [accentKey(.minimal), accentKey(.classic), "personal.modern.cardHex", "personal.textHex", "personal.panelHex", "personal.topBarHex"] {
             for suffix in ["", ".light", ".dark"] { defaults.removeObject(forKey: key + suffix) }
         }
         appearanceChanged.fire()
