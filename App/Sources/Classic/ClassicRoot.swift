@@ -170,7 +170,10 @@ final class ClassicHomeViewController: UIViewController {
         app.core.status.observe(self) { [weak self] status in
             self?.traffic.text = Classic.traffic((status?.downlinkTotal ?? 0) + (status?.uplinkTotal ?? 0))
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        // 5.0 beta 3: in the common modes; in the default one the clock stood while a finger was on the list.
+        let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(clock, forMode: .common)
+        timer = clock
         rebuild()
     }
 

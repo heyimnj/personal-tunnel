@@ -555,7 +555,8 @@ enum LabFilm {
     }
 
     /// PTBeta 5.0 beta 2: the two pages the owner sent pictures of — «Куда уходит трафик» with its buttons and
-    /// «Диагностика». Its checks are real here too: the simulator's own network answers.
+    /// «Диагностика». Its checks are real here too: the simulator's own network answers. Beta 3: the speed test as
+    /// well, and analytics under a finger.
     @MainActor
     private static func checks(_ window: UIWindow) async {
         await pause(2.5)
@@ -565,6 +566,7 @@ enum LabFilm {
             App.shared.connect()
             await pause(6)
         }
+        await analytics(root, caption)
         for theme in ["dark", "light"] {
             Prefs.theme = theme
             await pause(1)
@@ -573,23 +575,62 @@ enum LabFilm {
             await pause(2.5)
             root.dismiss(animated: true)
             await pause(1)
-            caption.show("\(theme): diagnostics", from: CACurrentMediaTime())
-            let page = ModernDiagnosticsViewController()
-            root.present(UINavigationController(rootViewController: page), animated: true)
-            await pause(1)
-            page.perform(NSSelectorFromString("check"))
-            await pause(8)
-            page.perform(NSSelectorFromString("checkLeaks"))
-            await pause(12)
-            page.perform(NSSelectorFromString("copyReport"))
-            for line in (UIPasteboard.general.string ?? "").split(separator: "\n") { print("FILM: \(theme):", line) }
-            root.dismiss(animated: true)
-            await pause(1)
         }
+        caption.show("diagnostics", from: CACurrentMediaTime())
+        let page = ModernDiagnosticsViewController()
+        root.present(UINavigationController(rootViewController: page), animated: true)
+        await pause(1)
+        page.perform(NSSelectorFromString("check"))
+        await pause(8)
+        page.perform(NSSelectorFromString("measureSpeed"))
+        await pause(22)
+        page.perform(NSSelectorFromString("checkLeaks"))
+        await pause(12)
+        page.perform(NSSelectorFromString("copyReport"))
+        for line in (UIPasteboard.general.string ?? "").split(separator: "\n") { print("FILM:", line) }
+        root.dismiss(animated: true)
+        await pause(1)
         let second = try? await LeakTest.mullvad()
         print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
         print("FILM: done")
         exit(0)
+    }
+
+    /// The owner (27.12): «until I lift the finger, the data does not refresh». Analytics stands, then its list goes up
+    /// and down as under a finger: the main run loop is in the mode a finger puts it in. How often what is written
+    /// there changed is printed, and how long the main thread was at it.
+    @MainActor
+    private static func analytics(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        guard let home = page("MinimalHomeViewController", in: root) as? MinimalHomeViewController,
+              let shown = page("MinimalAnalyticsViewController", in: root)?.view, let list = view(HandoffScrollView.self, in: shown) else {
+            return print("FILM: no analytics")
+        }
+        home.labShow(1)
+        await pause(2)
+        for held in [false, true] {
+            let name = held ? "analytics: held" : "analytics: stands", time: TimeInterval = 6
+            caption.show(name, from: CACurrentMediaTime())
+            let end = CACurrentMediaTime() + time
+            let reader = LabReader(shown, until: end), log = LabMotionLog(name)
+            log.watch(until: end)
+            if held {
+                for turn in 0 ..< 4 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + Double(turn) * time / 4) {
+                        LabScroll.go(list, speed: turn % 2 == 0 ? 260 : -260, for: time / 4)
+                    }
+                }
+                // Not from here: this is the main queue's own turn, and it has to go on meanwhile.
+                RunLoop.main.perform(inModes: [.common]) {
+                    while CACurrentMediaTime() < end { RunLoop.main.run(mode: .tracking, before: Date(timeIntervalSinceNow: 0.1)) }
+                }
+            }
+            await pause(time + 1.5)
+            print("FILM: \(name): written anew \(reader.changes.count) times in \(Int(time)) s: \(reader.changes.joined(separator: ", "))")
+            withExtendedLifetime(log) {}
+        }
+        for line in App.shared.core.logs where line.text.contains("[lab] analytics") { print("FILM:", line.text) }
+        home.labShow(0)
+        await pause(1.5)
     }
 
     private static func page(_ name: String, in root: UIViewController) -> UIViewController? {
@@ -731,6 +772,39 @@ private final class LabProbe: UIView {
     }
 }
 
+/// Reads what is written on a page twenty times a second, whatever the main run loop is busy with: when it changed, and
+/// how many of its labels did.
+private final class LabReader {
+    private weak var page: UIView?
+    private let start = CACurrentMediaTime()
+    private var last: [String]
+    private(set) var changes: [String] = []
+
+    init(_ page: UIView, until end: CFTimeInterval) {
+        self.page = page
+        last = Self.labels(page)
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] timer in
+            guard let self, CACurrentMediaTime() < end else { return timer.invalidate() }
+            self.read()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private static func labels(_ root: UIView) -> [String] {
+        if let text = (root as? UILabel)?.text { return [text] }
+        return root.subviews.flatMap { labels($0) }
+    }
+
+    private func read() {
+        guard let page else { return }
+        let now = Self.labels(page)
+        defer { last = now }
+        guard now != last else { return }
+        let count = now.count == last.count ? zip(now, last).filter { $0 != $1 }.count : now.count
+        changes.append(String(format: "%.2f s: %d", CACurrentMediaTime() - start, count))
+    }
+}
+
 /// Takes a list along as a flick does, so many points a second.
 private final class LabScroll: NSObject {
     private weak var list: UIScrollView?
@@ -742,6 +816,7 @@ private final class LabScroll: NSObject {
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         (list as? ServerListView)?.labScrolls = true
+        (list as? HandoffScrollView)?.labScrolls = true
     }
 
     private init(_ list: UIScrollView, speed: CGFloat, end: CFTimeInterval) {
@@ -753,11 +828,13 @@ private final class LabScroll: NSObject {
     @objc private func tick(_ link: CADisplayLink) {
         guard let list, link.targetTimestamp < end else {
             (list as? ServerListView)?.labScrolls = false
+            (list as? HandoffScrollView)?.labScrolls = false
             link.invalidate()
             return
         }
         let step = min(1 / 30, link.targetTimestamp - link.timestamp)
-        list.contentOffset.y = min(list.contentSize.height - list.bounds.height, list.contentOffset.y + speed * step)
+        let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+        list.contentOffset.y = max(-list.adjustedContentInset.top, min(bottom, list.contentOffset.y + speed * step))
     }
 }
 

@@ -1224,7 +1224,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private static let routesShown = 4
 
     /// 3.5: a change of style while the page shows: its clock stops with it.
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        partsLink?.invalidate()
+    }
 
     var isAtTop: Bool { scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1 }
 
@@ -1657,7 +1660,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         applyBackdrops()
         // 3.5.12: kept ready off screen from the start (see `everySecond`), and drawn
         // once soon after the app comes back, when the core's data flows again.
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
+        startClock()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.firstPending = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self?.flush() }
@@ -1743,16 +1746,33 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     }
 
     /// The list itself moves, or a finger is on it.
-    private var listMoving: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating || topAnimator != nil }
+    private var listMoving: Bool { scroll.isTracking || scroll.isDragging || scroll.isDecelerating }
 
-    /// Draws what came, if the page is on screen and nothing moves; otherwise the
+    /// 5.0 beta 3: Home's page is under a finger, which may hold it half way (set by Home).
+    var isHeld: () -> Bool = { false }
+
+    /// The page is on a short way of its own, to the top or between Home and analytics: nothing is drawn till it is there.
+    private var onItsWay: Bool { topAnimator != nil || moving && !isHeld() }
+
+    /// Draws what came, if the page is on screen and not on its way anywhere; otherwise the
     /// next second's turn does. `force`: the session clock is due too. `asked`: the page is wanted in a moment.
+    ///
+    /// 5.0 beta 3 (the owner: «until I lift the finger, the data does not refresh»): it used to wait for the list
+    /// to stand still too. Now it is drawn while the list moves, a part a frame (`refreshInParts`).
     private func flush(force: Bool = false, asked: Bool = false) {
-        guard !moving, !listMoving, behind || force else { return }
-        guard visible || asked || mayDrawUnseen else { return }
+        guard !onItsWay, behind || force else { return }
+        guard visible || moving || asked || mayDrawUnseen else { return }
         behind = false
-        refresh()
+        if listMoving || moving { refreshInParts() } else { refresh() }
         if App.shared.core.status.value != nil, App.shared.tunnel.connectedSince.value != nil { firstPending = false }
+    }
+
+    /// Once a second. 5.0 beta 3: in the common modes; in the default one it stood while a finger was on any list.
+    private func startClock() {
+        guard timer == nil else { return }
+        let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
+        RunLoop.main.add(clock, forMode: .common)
+        timer = clock
     }
 
     /// 3.5.12 (the owner: as before 3.5, the page must be ready before it is
@@ -1762,10 +1782,13 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private var offscreenTurn = false
 
     private func everySecond() {
-        if visible {
+        // Half way between Home and analytics it is seen too.
+        if visible || moving {
             flush(force: true)
             return
         }
+        // Unseen, never under a finger on another page: its frames are that page's.
+        guard RunLoop.main.currentMode != .tracking else { return }
         offscreenTurn.toggle()
         guard offscreenTurn, viewIfLoaded?.window != nil, UIApplication.shared.applicationState == .active else { return }
         flush()
@@ -1839,13 +1862,52 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
     /// Everything as it is now, at once.
     private func refresh() {
+        dropParts()
+        for part in 0 ..< Self.parts { draw(part) }
+    }
+
+    /// The page in parts, each small enough for a 120 Hz frame of a list that moves.
+    private static let parts = 5
+
+    private func draw(_ part: Int) {
         let client = App.shared.core
-        show(client.status.value)
-        showTimeline()
-        showGraph(client.history.value)
-        show(client.samples.value)
-        show(client.connections.value)
-        tick()
+        switch part {
+        case 0:
+            tick()
+            show(client.status.value)
+        case 1: showGraph(client.history.value)
+        case 2: show(client.samples.value)
+        case 3: show(client.connections.value)
+        default: showTimeline()
+        }
+    }
+
+    /// The parts still to be drawn, and the frames they go on.
+    private var partsLeft = 0 ..< 0
+    private var partsLink: CADisplayLink?
+
+    /// 5.0 beta 3: the figures at once, the charts on the next frames. All of them in one frame made it late (3.5.11).
+    private func refreshInParts() {
+        draw(0)
+        partsLeft = 1 ..< Self.parts
+        guard partsLink == nil else { return }
+        let link = CADisplayLink(target: PartsTicker(self), selector: #selector(PartsTicker.tick))
+        link.preferredFrameRateRange = .full
+        link.add(to: .main, forMode: .common)
+        partsLink = link
+    }
+
+    fileprivate func nextPart() {
+        // Let go in the middle: the rest once the page is where it was going.
+        guard !onItsWay else { return }
+        if let part = partsLeft.popFirst() { draw(part) }
+        if partsLeft.isEmpty { dropParts() }
+    }
+
+    private func dropParts() {
+        partsLeft = 0 ..< 0
+        partsLink?.invalidate()
+        partsLink = nil
     }
 
     /// 3.5.28 (the owner): the session's columns large at the top; under a thin rule
@@ -1996,11 +2058,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Drawn now (Home calls this once the page stands still); the timer runs
         // all the time (see `everySecond`).
         if value { flush(force: true) }
-        if timer == nil {
-            timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                self?.everySecond()
-            }
-        }
+        startClock()
     }
 
     private func tick() {
@@ -2671,6 +2729,13 @@ private final class BackdropTicker: NSObject {
     weak var owner: MinimalAnalyticsViewController?
     init(_ owner: MinimalAnalyticsViewController) { self.owner = owner }
     @objc func tick() { owner?.alignBackdrops() }
+}
+
+/// The same, for the parts of a refresh under a finger.
+private final class PartsTicker: NSObject {
+    weak var owner: MinimalAnalyticsViewController?
+    init(_ owner: MinimalAnalyticsViewController) { self.owner = owner }
+    @objc func tick() { owner?.nextPart() }
 }
 
 /// PTLab 2.35 (the owner): «Куда уходит трафик» — every site of the session, the

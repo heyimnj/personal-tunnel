@@ -500,6 +500,10 @@ final class ModernDiagnosticsViewController: UIViewController {
                     let result = try await test.run()
                     let caption = Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route
                     self.set(direction, .passed(figure: Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)), caption: caption))
+                } catch let failure as SpeedTest.Failure where failure.refused {
+                    // 5.0 beta 3: the service's refusal read as a line that does not answer.
+                    passed = false
+                    self.set(direction, .warning(figure: L("отказ"), caption: Lf("Сервис проверки скорости отказал (%@). Дело не в соединении: попробуйте позже", failure.reason)))
                 } catch {
                     passed = false
                     self.set(direction, .failed((error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))

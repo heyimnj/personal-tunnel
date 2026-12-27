@@ -170,6 +170,8 @@ final class DiagnosticsViewController: UIViewController {
                 do {
                     let result = try await test.run()
                     set(Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)) + " · " + Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route)
+                } catch let failure as SpeedTest.Failure where failure.refused {
+                    set(Lf("Сервис проверки скорости отказал (%@). Дело не в соединении: попробуйте позже", failure.reason))
                 } catch {
                     set(Lf("Не отвечает: %@", (error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))
                 }

@@ -5,7 +5,7 @@ import TunnelCore
 /// connection one way — bytes from or to speed.cloudflare.com for up to 8 s, along
 /// the route the app's own traffic takes (the tunnel while it runs). Nothing is kept:
 /// the bytes are counted and dropped.
-final class SpeedTest: NSObject, URLSessionDataDelegate {
+final class SpeedTest {
     enum Direction { case download, upload }
 
     struct Result {
@@ -16,10 +16,64 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
 
     struct Failure: Error {
         let reason: String
+        /// The service answered, but would not serve (HTTP 403, 429, 5xx): the connection works.
+        var refused = false
     }
 
     static let host = "speed.cloudflare.com"
-    static let duration: TimeInterval = 8
+    /// Before a refused request is sent once more.
+    private static let pause: UInt64 = 2_000_000_000
+
+    private let direction: Direction
+    private let progress: @MainActor (Double) -> Void
+    private let lock = NSLock()
+    private var current: SpeedRequest?
+    private var cancelled = false
+
+    /// `progress`: the rate of the last second, on the main thread, at most four times a second.
+    init(_ direction: Direction, progress: @escaping @MainActor (Double) -> Void) {
+        self.direction = direction
+        self.progress = progress
+    }
+
+    /// 5.0 beta 3 (the owner's report: «HTTP 403», and 94.6 Mbit/s a minute later): the service
+    /// refuses a request now and then; it is asked once more, over a new connection.
+    func run() async throws -> Result {
+        do {
+            return try await attempt()
+        } catch let failure as Failure where failure.refused {
+            try? await Task.sleep(nanoseconds: Self.pause)
+            return try await attempt()
+        }
+    }
+
+    private func attempt() async throws -> Result {
+        let request = SpeedRequest(direction, progress: progress)
+        guard take(request) else { throw Failure(reason: L("Отменено")) }
+        return try await request.run()
+    }
+
+    private func take(_ request: SpeedRequest) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        current = request
+        return !cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let request = current
+        lock.unlock()
+        request?.cancel()
+    }
+}
+
+/// One request of the speed test, counted.
+private final class SpeedRequest: NSObject, URLSessionDataDelegate {
+    private typealias Failure = SpeedTest.Failure
+
+    private static let duration: TimeInterval = 8
     /// More than 8 s carry on most lines; a faster one ends early, measured all the same.
     /// 3.7 beta 2: under 100 MB — the server answers 100 000 000 and more with HTTP 403.
     private static let downloadBytes = 90_000_000
@@ -27,8 +81,7 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
     /// No first byte by then: the test fails.
     private static let connectTimeout: TimeInterval = 10
 
-    private let direction: Direction
-    /// The rate of the last second, on the main thread, at most four times a second.
+    private let direction: SpeedTest.Direction
     private let progress: @MainActor (Double) -> Void
     private let lock = NSLock()
     private var meter = SpeedMeter()
@@ -36,16 +89,16 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
     private var baseline: Int64 = 0
     private var lastReport = Date.distantPast
     private var session: URLSession?
-    private var continuation: CheckedContinuation<Result, Error>?
+    private var continuation: CheckedContinuation<SpeedTest.Result, Error>?
     private var cancelled = false
 
-    init(_ direction: Direction, progress: @escaping @MainActor (Double) -> Void) {
+    init(_ direction: SpeedTest.Direction, progress: @escaping @MainActor (Double) -> Void) {
         self.direction = direction
         self.progress = progress
     }
 
-    func run() async throws -> Result {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Result, Error>) in
+    func run() async throws -> SpeedTest.Result {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<SpeedTest.Result, Error>) in
             lock.lock()
             if cancelled {
                 lock.unlock()
@@ -66,11 +119,11 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
             let task: URLSessionTask
             switch direction {
             case .download:
-                var request = URLRequest(url: URL(string: "https://\(Self.host)/__down?bytes=\(Self.downloadBytes)")!)
+                var request = URLRequest(url: URL(string: "https://\(SpeedTest.host)/__down?bytes=\(Self.downloadBytes)")!)
                 request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
                 task = session.dataTask(with: request)
             case .upload:
-                var request = URLRequest(url: URL(string: "https://\(Self.host)/__up")!)
+                var request = URLRequest(url: URL(string: "https://\(SpeedTest.host)/__up")!)
                 request.httpMethod = "POST"
                 request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                 task = session.uploadTask(with: request, from: Data(count: Self.uploadBytes))
@@ -118,9 +171,10 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if direction == .download, !(200..<300).contains(code) {
+        // 5.0 beta 3: the upload's code too — refused, it ended with «Нет данных».
+        guard (200..<300).contains(code) else {
             completionHandler(.cancel)
-            finish(failure: "HTTP \(code)")
+            finish(failure: "HTTP \(code)", refused: true)
             return
         }
         completionHandler(.allow)
@@ -141,13 +195,14 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
         finish(failure: error?.localizedDescription)
     }
 
-    /// Once: the figure if anything was measured, else the reason.
-    private func finish(failure: String?) {
+    /// Once: the figure if anything was measured, else the reason. A refused request has no
+    /// figure: what it had sent by then went into the phone's own buffers.
+    private func finish(failure: String?, refused: Bool = false) {
         lock.lock()
         guard let continuation else { lock.unlock(); return }
         self.continuation = nil
         let measured = meter.steadyMbps
-        let result = Result(mbps: measured ?? 0, bytes: meter.bytes, seconds: meter.seconds)
+        let result = SpeedTest.Result(mbps: measured ?? 0, bytes: meter.bytes, seconds: meter.seconds)
         let session = self.session
         self.session = nil
         let stopped = cancelled
@@ -155,10 +210,10 @@ final class SpeedTest: NSObject, URLSessionDataDelegate {
         lock.unlock()
         // Breaks the session's hold on its delegate.
         session?.invalidateAndCancel()
-        if !stopped, let measured, measured > 0, long {
+        if !stopped, !refused, let measured, measured > 0, long {
             continuation.resume(returning: result)
         } else {
-            continuation.resume(throwing: Failure(reason: failure ?? L("Нет данных")))
+            continuation.resume(throwing: Failure(reason: failure ?? L("Нет данных"), refused: refused && !stopped))
         }
     }
 }

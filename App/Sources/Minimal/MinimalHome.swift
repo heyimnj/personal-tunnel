@@ -21,6 +21,12 @@ final class HandoffScrollView: UIScrollView {
         didSet { if contentOffset != oldValue { onScroll?() } }
     }
 
+    #if LAB
+    /// The film moves the list itself, as a finger would (`LabFilm`).
+    var labScrolls = false
+    override var isDragging: Bool { labScrolls || super.isDragging }
+    #endif
+
     private var anchor: CGFloat?
     /// How far past its top the list stood when the pull began (a drag that
     /// caught it in the bounce after a flick); the pull starts from there.
@@ -212,6 +218,7 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         analytics.onPull = { [weak self] pull in self?.pullPage(pull) }
         analytics.onPullEnd = { [weak self] velocity in self?.releasePage(velocity) }
         analytics.acceptsDrag = { [weak self] upward in self?.analyticsTakesDrag(upward: upward) ?? true }
+        analytics.isHeld = { [weak self] in self.map { $0.pullingPage || $0.pager.isDragging } ?? false }
         connection.onChooseServer = { [weak self] in
             self?.present(MinimalServersViewController.wrapped(), animated: true)
         }
@@ -364,6 +371,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
         let limit = self.pager.contentSize.height - self.pager.bounds.height
         self.pager.contentOffset = CGPoint(x: 0, y: max(0, min(limit, y)))
     }
+
+    #if LAB
+    /// For the film (`LabFilm`).
+    func labShow(_ page: Int) { go(to: page, animated: true, byTap: true) }
+    #endif
 
     /// `velocity`: the page offset's speed in points per second (from the finger),
     /// carried into the spring.
