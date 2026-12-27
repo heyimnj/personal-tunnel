@@ -19,23 +19,23 @@ on:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
       film:
-        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; checks — «Куда уходит трафик» и «Диагностика»; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем; compare — тот же путь у двух версий по очереди на одной машине"
+        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; checks — «Куда уходит трафик» и «Диагностика»; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем; compare — тот же путь у двух версий по очереди на одной машине; stun — только спросить серверы звонков из base (scripts/stun-probe.py)"
         default: "no"
       base:
-        description: "Для compare: коммит, с которым сравнить"
+        description: "Для compare: коммит, с которым сравнить; для stun: адреса с портами через пробел"
         default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","profile","ways","log","compare"]'), inputs.film) && inputs.film || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","profile","ways","log","compare","stun"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","profile","ways","log","compare"]'), inputs.film) }}
+    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","profile","ways","log","compare","stun"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -115,6 +115,18 @@ jobs:
           path: build/xcodebuild.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # Голосовой режим Claude через VPN (27.12): отвечает ли его сервер вообще. У контейнера сессии UDP наружу закрыт.
+  stun:
+    name: Серверы звонков
+    if: inputs.film == 'stun'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: python3 scripts/stun-probe.py $ADDRESSES
+        env:
+          ADDRESSES: ${{ inputs.base }}
 
   # PTLab 3.37 (владелец: «можешь симулировать ситуацию или как угодно»): PTLab сам подключается, открывает и
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
