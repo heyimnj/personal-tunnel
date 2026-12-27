@@ -581,7 +581,8 @@ enum LabFilm {
         root.present(UINavigationController(rootViewController: page), animated: true)
         await pause(1)
         page.perform(NSSelectorFromString("check"))
-        await pause(8)
+        // The speed test does not start while a check goes on: each of its steps waits 8 s at most.
+        await pause(18)
         page.perform(NSSelectorFromString("measureSpeed"))
         await pause(22)
         page.perform(NSSelectorFromString("checkLeaks"))
