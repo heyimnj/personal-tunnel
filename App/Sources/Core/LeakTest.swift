@@ -32,7 +32,7 @@ enum LeakTest {
     }
 
     /// A name made up for the test is asked for over HTTPS: who looked it up comes in the answer.
-    private static func mullvad() async throws -> DNSLeakReport? {
+    static func mullvad() async throws -> DNSLeakReport? {
         var request = URLRequest(url: URL(string: "https://\(UUID().uuidString.lowercased()).dnsleak.am.i.mullvad.net/")!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (resolvers, _) = try await session.data(for: request)

@@ -59,6 +59,7 @@ enum LabFilm {
             case "ways": await ways(window)
             case "log": await log(window)
             case "parts": await parts(window)
+            case "checks": await checks(window)
             default: await run(window)
             }
         }
@@ -549,6 +550,44 @@ enum LabFilm {
             }
         }
         for line in profile.report() { print("PROFILE:", line) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// PTBeta 5.0 beta 2: the two pages the owner sent pictures of — «Куда уходит трафик» with its buttons and
+    /// «Диагностика». Its checks are real here too: the simulator's own network answers.
+    @MainActor
+    private static func checks(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController else { exit(1) }
+        let caption = LabFilmCaption(in: window)
+        if App.shared.tunnel.state.value != .connected {
+            App.shared.connect()
+            await pause(6)
+        }
+        for theme in ["dark", "light"] {
+            Prefs.theme = theme
+            await pause(1)
+            caption.show("\(theme): sites", from: CACurrentMediaTime())
+            root.present(SitesTrafficViewController.wrapped(), animated: true)
+            await pause(2.5)
+            root.dismiss(animated: true)
+            await pause(1)
+            caption.show("\(theme): diagnostics", from: CACurrentMediaTime())
+            let page = ModernDiagnosticsViewController()
+            root.present(UINavigationController(rootViewController: page), animated: true)
+            await pause(1)
+            page.perform(NSSelectorFromString("check"))
+            await pause(8)
+            page.perform(NSSelectorFromString("checkLeaks"))
+            await pause(12)
+            page.perform(NSSelectorFromString("copyReport"))
+            for line in (UIPasteboard.general.string ?? "").split(separator: "\n") { print("FILM: \(theme):", line) }
+            root.dismiss(animated: true)
+            await pause(1)
+        }
+        let second = try? await LeakTest.mullvad()
+        print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
         print("FILM: done")
         exit(0)
     }
