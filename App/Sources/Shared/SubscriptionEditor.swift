@@ -14,7 +14,7 @@ final class SubscriptionEditorViewController: UITableViewController {
     private let labels: [String: ServerLabels.Label]
     /// The list redraws in the new order.
     var onSaved: (() -> Void)?
-    /// PTLab 3.22: the inner pages' variant (nil — as in the app): 1 signs in colour,
+    /// PTLab 3.22: the inner pages' variant (nil — the classic style): 1 signs in colour,
     /// 2 the name above the field and the sorting as segments, 3 a big name and the
     /// sorting as pills, 4 sorting and saving in a glass bar at the bottom.
     private let look = Trial.innerOn

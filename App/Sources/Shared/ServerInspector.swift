@@ -114,7 +114,9 @@ final class ServerInspectorViewController: FormViewController {
         var actions = [InfoLook.Action(symbol: "bolt", title: L("Пинг")) { App.shared.ping(node: node, in: subscription) }]
         if link != nil { actions.append(InfoLook.Action(symbol: "qrcode", title: "QR") { [weak self] in self?.showQR(link, name: name) }) }
         actions.append(InfoLook.Action(symbol: "curlybraces", title: "JSON") { [weak self] in
-            self?.copy(link == nil ? ServerExport.text([node])?.text : ServerInspection.safeJSON(node), done: L("JSON скопирован."))
+            // Without a link this is the server itself, its keys in it: it imports again. The words tell the two apart.
+            guard link == nil else { self?.copy(ServerInspection.safeJSON(node), done: L("JSON скопирован.")); return }
+            self?.copy(ServerExport.text([node])?.text, done: L("JSON сервера скопирован."))
         })
         var sections: [FormSection] = []
         let delayText = testing ? "…" : (delay.map { "\($0)" } ?? (failed ?? "—"))
@@ -158,7 +160,7 @@ final class ServerInspectorViewController: FormViewController {
     }
 
     /// PTLab 2.33 (the owner's note): «Надёжность за сутки» — answered share, median
-    /// delay, an hour by hour bar. In PTLab only, until the owner chooses.
+    /// delay, an hour by hour bar. The classic style's; the modern one has it in `composed`.
     private func reliability() -> [FormSection] {
         let key = LatencyService.key(subscriptionID, tag)
         #if LAB

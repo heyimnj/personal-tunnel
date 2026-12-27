@@ -1,12 +1,12 @@
 import TunnelCore
 import UIKit
 
-/// PTLab 2.78–2.79 (the owner, 12.12): trial layouts of the modern style, each behind its
-/// own switch in the lab menu. 2.79 (the owner's verdict on 2.78): the flat lists of the
+/// PTLab 2.78–2.79 (the owner, 12.12): trial layouts of the modern style; each had its
+/// own switch in the lab menu until it was chosen. 2.79 (the owner's verdict on 2.78): the flat lists of the
 /// servers and the settings are gone — the app's rounded rows stay; what is kept is the
 /// bar of words (Home and Settings only, rounder, at the app's sizes), the servers of an
 /// open subscription in the colour of its card with the chosen one on the accent, and the
-/// traffic ring on the subscription. The shipped app and the classic style see none of it.
+/// traffic ring on the subscription. The classic style sees none of it.
 enum Trial {
     /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
     enum Bar: String { case off, pill, underline }
@@ -24,29 +24,13 @@ enum Trial {
 
     /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
     /// 4.0 (the owner's choice of 13.12): the app has the underline, mock-up 5 of the settings,
-    /// the «strip» server panel and spring «а»; the lab keeps its switches.
-    static var bar: Bar {
-        #if LAB
-        .underline
-        #else
-        .underline
-        #endif
-    }
-    static var settings: Settings {
-        #if LAB
-        .labelled
-        #else
-        .labelled
-        #endif
-    }
+    /// the «strip» server panel and spring «а».
+    /// 5.0 (the owner, 27.12: all there is in PTLab goes into the beta): what is chosen here is the look of
+    /// both, PTLab and the app. No `#if LAB` for it: only something still to be chosen may have one.
+    static var bar: Bar { .underline }
+    static var settings: Settings { .labelled }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
-    static var cardRows: Bool {
-        #if LAB
-        true
-        #else
-        true
-        #endif
-    }
+    static var cardRows: Bool { true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
     /// 2.85 (the owner: «the diagram is not needed after all»): off, no switch.
     static var ring: Bool { false }
@@ -115,13 +99,7 @@ enum Trial {
     }
 
     static let closeSpringKey = "pt.lab.trial.closeSpring"
-    static var closeSpring: CloseSpring {
-        #if LAB
-        .soft
-        #else
-        .soft
-        #endif
-    }
+    static var closeSpring: CloseSpring { .soft }
 
     /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12; 2.92: 1 and 4): «strip» — a
     /// closed subscription shows its servers' count and best ping, a coloured edge along the
@@ -130,7 +108,7 @@ enum Trial {
     enum Servers: String, CaseIterable { case off, strip, tinted }
     static let serversKey = "pt.lab.trial.servers"
     /// PTLab 3.20 (the owner chose mock-ups А, Б, В of 14.12, «settings and info stuff»):
-    /// the rows of the settings pages and the info sheets. «off» — as in the app;
+    /// the rows of the settings pages and the info sheets. «off» — as the classic style has them;
     /// «cards» (А) — signed cards, a coloured sign per row, descriptions under «?»;
     /// «single» (Б) — one item, one card, its description under it, the info as a hero card;
     /// «summary» (В) — the page's switches as pills on top, the info as tiles.
@@ -145,34 +123,17 @@ enum Trial {
     /// at the bottom, the rarer groups folded under «Ещё».
     enum Inner: String, CaseIterable { case cards, compact, big, dock }
     static let innerKey = "pt.lab.trial.inner"
-    /// The variant where the trial looks are on (the lab, the modern style); nil — as in the app.
+    /// The variant in the modern style; nil — the classic one.
     static var innerOn: Inner? { forms == .cards ? inner : nil }
     static var inner: Inner {
         // PTLab 3.23 (the owner chose 1 «cards» for «Управление подписками», 14.12): no
         // switch any more.
         .cards
     }
-    static var forms: Forms {
-        #if LAB
-        guard Prefs.style == .minimal else { return .off }
-        // PTLab 3.22 (the owner chose А, 14.12): no switch any more.
-        return .cards
-        #else
-        return .off
-        #endif
-    }
-    /// Read on every frame of the list's layout (`headerHeight`): kept, dropped on `set`.
-    private static var keptServers: Servers?
-    static var servers: Servers {
-        #if !LAB
-        return .strip
-        #else
-        if let kept = keptServers { return kept }
-        let value = Servers.strip
-        keptServers = value
-        return value
-        #endif
-    }
+    /// PTLab 3.22 (the owner chose А, 14.12): no switch any more. 5.0: in the app too.
+    static var forms: Forms { Prefs.style == .minimal ? .cards : .off }
+    /// Read on every frame of the list's layout (`headerHeight`).
+    static var servers: Servers { .strip }
 
     /// A subscription's own colour (the «strip» edge and bar, the «tinted» card).
     static func tint(_ id: Int64) -> UIColor {
@@ -184,7 +145,6 @@ enum Trial {
 
     static func set(_ value: Any, for key: String) {
         UserDefaults.standard.set(value, forKey: key)
-        keptServers = nil
         Prefs.appearanceChanged.fire()
     }
 }
