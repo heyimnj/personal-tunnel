@@ -260,7 +260,7 @@ enum Theme {
     private static func custom() -> UIFontDescriptor? {
         guard let file = Prefs.fontFile, !file.isEmpty else { return nil }
         if let cached = customDescriptor, cached.file == file { return cached.descriptor }
-        let url = fontsDirectory.appendingPathComponent(file)
+        let url = (file == Prefs.bundledFont ? Prefs.bundledFontURL : nil) ?? fontsDirectory.appendingPathComponent(file)
         guard let descriptors = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor], let first = descriptors.first else { return nil }
         let descriptor = first as UIFontDescriptor
         customDescriptor = (file, descriptor)

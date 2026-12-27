@@ -2106,8 +2106,9 @@ final class SurfaceView: UIView {
     /// PTLab 3.35: what the VPN goes through is marked in it — the accent, told from the page, a
     /// subscription's card and a server's.
     static var liveColour: UIColor { Theme.accentMark(on: [MinimalServersViewController.page, card, ServerRowView.white]) }
-    /// The colour of its edge now.
-    var edgeColour: UIColor? { isLive ? Self.liveColour : accent }
+    /// The colour of its edge now. PTLab 3.41 (the owner, 27.12): the edge is in the accent as it is chosen, even
+    /// where that all but matches the background; the rest keeps to `liveColour`.
+    var edgeColour: UIColor? { isLive ? Theme.accent : accent }
     private var edgeInk: CGColor? { edgeColour?.resolvedColor(with: traitCollection).cgColor }
     /// The accent on its way round the card (`AccentFlow`), and whom to tell of its end.
     private var flow: (run: AccentFlow, done: () -> Void)?

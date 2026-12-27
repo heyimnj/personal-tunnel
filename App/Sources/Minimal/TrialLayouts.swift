@@ -1,5 +1,6 @@
 import TunnelCore
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// PTLab 2.78–2.79 (the owner, 12.12): trial layouts of the modern style; each had its
 /// own switch in the lab menu until it was chosen. 2.79 (the owner's verdict on 2.78): the flat lists of the
@@ -1127,8 +1128,7 @@ extension InnerLook {
     static func clearLift(in tableView: UITableView) {
         func plain(_ view: UIView) {
             if view.layer.shadowOpacity > 0 { view.layer.shadowOpacity = 0 }
-            let name = NSStringFromClass(type(of: view))
-            if name.contains("Separator") || name.contains("Shadow") { view.isHidden = true }
+            if !view.isHidden, dresses(view) { view.isHidden = true }
         }
         for view in tableView.subviews {
             plain(view)
@@ -1138,6 +1138,18 @@ extension InnerLook {
             }
         }
     }
+    /// Whether a view is a line or a shadow of the table's own: told by its class, once for each.
+    private static func dresses(_ view: UIView) -> Bool {
+        let kind = ObjectIdentifier(type(of: view))
+        if let known = kinds[kind] { return known }
+        let name = NSStringFromClass(type(of: view))
+        let dresses = name.contains("Separator") || name.contains("Shadow")
+        kinds[kind] = dresses
+        return dresses
+    }
+
+    private static var kinds: [ObjectIdentifier: Bool] = [:]
+
     /// PTLab 3.30 (the owner: the corners rounded at once): let go, a row turns its corners on
     /// its way to its place, as the others do while it is moved.
     static func settle(_ tableView: UITableView) {
@@ -1148,6 +1160,60 @@ extension InnerLook {
             }
         }
     }
+}
+
+/// PTLab 3.41 (the owner, for the second time: straight lines over a server in «Изменить» until it is moved to another
+/// place): the table dresses a row as it lifts it, and `InnerLook.reorder` is asked only once the row passes
+/// another. So while a finger is down on such a list, until the row has come down, and as the list appears, the
+/// table's lines and shadow are taken off before every frame. It only listens to the touches and never recognises
+/// anything, so it stands in no other gesture's way.
+final class LiftWatch: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    private var link: CADisplayLink?
+    private var ends: CFTimeInterval = 0
+
+    init(on table: UITableView) {
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+        delegate = self
+        table.addGestureRecognizer(self)
+    }
+
+    func watch(for time: CFTimeInterval) {
+        ends = CACurrentMediaTime() + time
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(takeOffLines))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func takeOffLines() {
+        guard let table = view as? UITableView, table.window != nil, CACurrentMediaTime() < ends else {
+            link?.invalidate()
+            link = nil
+            return
+        }
+        InnerLook.clearLift(in: table)
+    }
+
+    override func touchesBegan(_: Set<UITouch>, with _: UIEvent) { watch(for: .infinity) }
+
+    override func touchesEnded(_: Set<UITouch>, with event: UIEvent) {
+        // The last finger is up.
+        let down = event.touches(for: self)?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
+        if !down { state = .failed }
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { touchesEnded(touches, with: event) }
+
+    override func reset() {
+        super.reset()
+        // The row is on its way down yet.
+        if link != nil { watch(for: 0.6) }
+    }
+
+    func gestureRecognizer(_: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith _: UIGestureRecognizer) -> Bool { true }
 }
 
 final class InnerCellBack: UIView {

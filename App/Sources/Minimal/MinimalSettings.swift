@@ -1149,7 +1149,7 @@ class ColorsViewController: FormViewController {
         if !(Prefs.fontFile ?? "").isEmpty {
             rows.append(.button(title: L("Сбросить шрифт"), destructive: false) { [weak self] in
                 Prefs.fontName = ""
-                Prefs.fontFile = nil
+                Prefs.fontFile = ""
                 self?.rebuild()
             })
         }

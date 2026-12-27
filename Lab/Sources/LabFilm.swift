@@ -60,6 +60,7 @@ enum LabFilm {
             case "log": await log(window)
             case "parts": await parts(window)
             case "checks": await checks(window)
+            case "look": await look(window)
             default: await run(window)
             }
         }
@@ -566,7 +567,6 @@ enum LabFilm {
             App.shared.connect()
             await pause(6)
         }
-        await appearance(root, caption)
         await refusedServer(root, caption)
         await analytics(root, caption)
         for theme in ["dark", "light"] {
@@ -597,6 +597,107 @@ enum LabFilm {
         print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
         print("FILM: done")
         exit(0)
+    }
+
+    /// PTLab 3.41, alone and short: the app's own font, the new «Внешний вид», the edge of the connected subscription in
+    /// a pale accent, a server lifted in «Изменить» and not moved on.
+    @MainActor
+    private static func look(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController else { exit(1) }
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        print("FILM: the font: \(Prefs.fontName), \(Prefs.fontFile ?? "none"), drawn as \(Theme.font(17).fontName)")
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        caption.show("home", from: CACurrentMediaTime())
+        await pause(2)
+        await appearance(root, caption)
+        await paleEdge(root, caption)
+        await liftedRow(root, caption)
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// An accent that all but matches the light page: the connected subscription's edge keeps to it.
+    @MainActor
+    private static func paleEdge(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        let app = App.shared, theme = Prefs.theme
+        Prefs.theme = "light"
+        Prefs.setThemedHex("FAFFD1", Prefs.accentKey(.minimal), dark: false)
+        if app.tunnel.state.value != .disconnected { app.tunnel.stop() }
+        await pause(1.5)
+        await ready()
+        guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { return }
+        root.present(panel, animated: true)
+        await pause(1.5)
+        app.connect()
+        caption.show("a pale accent", from: CACurrentMediaTime() + lead)
+        await pause(lead + 4)
+        panel.dismiss(animated: true)
+        await pause(1)
+        Prefs.resetThemedColors()
+        Prefs.theme = theme
+    }
+
+    /// A server lifted in «Изменить» and not moved on: what the table puts on the row, and what `LiftWatch` leaves of it.
+    @MainActor
+    private static func liftedRow(_ root: UIViewController, _ caption: LabFilmCaption) async {
+        guard let subscription = subscription(9) ?? App.shared.library.subscriptions.first(where: { $0.nodes.count > 3 }) else { return }
+        Prefs.theme = "light"
+        let pages = SubscriptionEditorViewController.wrapped(subscription)
+        root.present(pages, animated: false)
+        guard let table = (pages.viewControllers.first as? UITableViewController)?.tableView as? FormTableView else {
+            return print("FILM: no list to lift a row of")
+        }
+        caption.show("servers, just shown", from: CACurrentMediaTime())
+        await pause(0.4)
+        table.scrollToRow(at: IndexPath(row: 0, section: 2), at: .middle, animated: false)
+        await pause(2.6)
+        guard let cell = table.cellForRow(at: IndexPath(row: 0, section: 2)) else { return print("FILM: no first server") }
+        func tree() {
+            func line(_ view: UIView, _ depth: Int) {
+                let f = view.frame, shadow = view.layer.shadowOpacity
+                print("FILM:  ", String(repeating: "  ", count: depth) + NSStringFromClass(type(of: view)),
+                      "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))×\(String(format: "%.1f", f.height))",
+                      view.isHidden ? "hidden" : "", view.alpha < 1 ? "alpha \(view.alpha)" : "", shadow > 0 ? "shadow \(shadow)" : "",
+                      view.layer.borderWidth > 0 ? "border \(view.layer.borderWidth)" : "", view === cell ? "← the first server" : "")
+            }
+            for view in table.subviews where !(view is UITableViewCell) || view === cell {
+                line(view, 0)
+                guard view === cell else { continue }
+                for inner in view.subviews {
+                    line(inner, 1)
+                    if inner !== cell.contentView { inner.subviews.forEach { line($0, 2) } }
+                }
+            }
+        }
+        func methods(_ kind: AnyClass) -> [String] {
+            var count: UInt32 = 0
+            guard let list = class_copyMethodList(kind, &count) else { return [] }
+            defer { free(list) }
+            return (0..<Int(count)).map { NSStringFromSelector(method_getName(list[$0])) + " " + (method_getTypeEncoding(list[$0]).map { String(cString: $0) } ?? "") }
+                .filter { $0.lowercased().contains("reorder") }
+        }
+        print("FILM: at rest"); tree()
+        for kind in [UITableView.self, UITableViewCell.self] as [AnyClass] { print("FILM: \(kind) can:", methods(kind).joined(separator: " | ")) }
+        let watch = table.gestureRecognizers?.compactMap { $0 as? LiftWatch }.first
+        print("FILM: the watch is \(watch == nil ? "NOT there" : "there")")
+        guard let handle = cell.subviews.first(where: { NSStringFromClass(type(of: $0)).contains("ReorderControl") }) as? UIControl else {
+            return print("FILM: the row has no handle")
+        }
+        // As a finger on the handle does, and it stays there.
+        caption.show("lifted, as the table dresses it", from: CACurrentMediaTime())
+        print("FILM: the handle takes the touch: \(handle.beginTracking(UITouch(), with: nil))")
+        await pause(1.5)
+        print("FILM: lifted"); tree()
+        caption.show("lifted, watched", from: CACurrentMediaTime())
+        watch?.watch(for: 1.5)
+        await pause(1.2)
+        print("FILM: lifted and watched"); tree()
+        await pause(0.8)
+        caption.show("let go where it was", from: CACurrentMediaTime())
+        handle.endTracking(UITouch(), with: nil)
+        await pause(1.5)
+        print("FILM: let go"); tree()
     }
 
     /// PTLab 3.41: the new «Внешний вид» and «Фон», both themes, a change before and after the ✓.

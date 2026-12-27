@@ -235,14 +235,27 @@ enum Prefs {
         set { setThemedHex(newValue, "personal.panelHex") }
     }
 
-    /// File name of the imported font inside Application Support/Fonts.
+    /// PTLab 3.41 (the owner, 27.12): the font that comes with the app (SIL OFL 1.1, the licence lies beside it), its
+    /// own unless another is chosen.
+    static let bundledFont = "MedeoPixel-Square.ttf"
+    static let bundledFontName = "Medeo Pixel Square"
+    static let bundledFontURL: URL? = Trial.appearance ? Bundle.main.url(forResource: bundledFont, withExtension: nil) : nil
+
+    /// File name of the imported font inside Application Support/Fonts, or `bundledFont`; empty: the system's.
+    /// None chosen: the app's own in the modern style; «Классика» stays as 1.5.0.
     static var fontFile: String? {
-        get { defaults.string(forKey: "personal.fontFile") }
+        get {
+            let chosen = defaults.string(forKey: "personal.fontFile")
+            guard bundledFontURL != nil else { return chosen }
+            guard let chosen else { return style == .minimal ? bundledFont : nil }
+            // Imported by hand before it came with the app: the same font, not a second one.
+            return !chosen.isEmpty && defaults.string(forKey: "personal.fontName") == bundledFontName ? bundledFont : chosen
+        }
         set { defaults.set(newValue, forKey: "personal.fontFile"); appearanceChanged.fire() }
     }
 
     static var fontName: String {
-        get { defaults.string(forKey: "personal.fontName") ?? "" }
+        get { fontFile == bundledFont ? bundledFontName : defaults.string(forKey: "personal.fontName") ?? "" }
         set { defaults.set(newValue, forKey: "personal.fontName") }
     }
 

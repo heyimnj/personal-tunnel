@@ -479,7 +479,7 @@ final class LookViewController: LookPage {
                                                                   self?.rebuild()
                                                               }
                                                           })),
-                .symbol("textformat", .picker(title: L("Шрифт"), options: fonts, get: { Self.ownFont ? "own" : "system" }, set: { [weak self] in self?.chooseFont($0) })),
+                .symbol("textformat", .picker(title: L("Шрифт"), options: fonts, get: { Self.ownFont ? "own" : Prefs.fontFile == Prefs.bundledFont ? "bundled" : "system" }, set: { [weak self] in self?.chooseFont($0) })),
                 .symbol("globe", .picker(title: L("Язык"), options: [("system", L("Системный")), ("ru", "Русский"), ("en", "English")], get: { Prefs.language }, set: { Prefs.language = $0 })),
                 .note(L("Системный — язык устройства: русский на русском iPhone, иначе английский.")),
             ]),
@@ -487,18 +487,21 @@ final class LookViewController: LookPage {
         ]
     }
 
-    private static var ownFont: Bool { !(Prefs.fontFile ?? "").isEmpty }
+    private static var ownFont: Bool { !(Prefs.fontFile ?? "").isEmpty && Prefs.fontFile != Prefs.bundledFont }
 
     private var fonts: [(value: String, title: String)] {
-        [("system", L("Системный"))] + (Self.ownFont ? [("own", Prefs.fontName.isEmpty ? L("Свой") : Prefs.fontName)] : []) + [("import", L("Импорт TTF / OTF"))]
+        var fonts: [(value: String, title: String)] = [("system", L("Системный"))]
+        if Prefs.bundledFontURL != nil { fonts.append(("bundled", Prefs.bundledFontName)) }
+        if Self.ownFont { fonts.append(("own", Prefs.fontName.isEmpty ? L("Свой") : Prefs.fontName)) }
+        return fonts + [("import", L("Импорт TTF / OTF"))]
     }
 
     private func chooseFont(_ choice: String) {
         switch choice {
         case "import": FontImporter.shared.present(from: self) { [weak self] in self?.rebuild() }
-        case "system" where Self.ownFont:
+        case "system", "bundled":
             Prefs.fontName = ""
-            Prefs.fontFile = nil
+            Prefs.fontFile = choice == "system" ? "" : Prefs.bundledFont
         default: break
         }
     }

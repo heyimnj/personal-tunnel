@@ -1058,6 +1058,17 @@ final class FormTableView: UITableView {
         onLayoutDock?()
     }
 
+    /// PTLab 3.41: a list being put in order (`LiftWatch`).
+    private weak var lift: LiftWatch?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil, isEditing, InnerLook.on else { return }
+        let watch = lift ?? LiftWatch(on: self)
+        lift = watch
+        watch.watch(for: 1.5)
+    }
+
     override func touchesShouldCancel(in view: UIView) -> Bool {
         view is UISwitch || view is UIButton ? true : super.touchesShouldCancel(in: view)
     }
