@@ -714,7 +714,7 @@ enum LabFilm {
     @MainActor
     private static func lightGround(_ root: UIViewController, _ caption: LabFilmCaption) async {
         let app = App.shared, theme = Prefs.theme, amoled = Prefs.amoled
-        guard let tabs = page("MinimalRootViewController", in: root) as? UITabBarController,
+        guard let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController,
               let home = page("MinimalHomeViewController", in: root) as? MinimalHomeViewController else { return print("FILM: no pages of the app") }
         // As on a phone where the dark theme's background was never saved.
         for key in ["customBackground.dark", "gradientColors.dark"] { Prefs.defaults.removeObject(forKey: "personal.modern." + key) }
@@ -737,9 +737,10 @@ enum LabFilm {
             await shown("analytics", 2.2)
             home.labShow(0)
             await pause(0.8)
-            tabs.selectedIndex = 1
-            await shown("settings")
-            tabs.selectedIndex = 0
+            tabs.labShow(1)
+            await shown("settings", 2.4)
+            tabs.labShow(0)
+            await pause(0.8)
             guard name == "dark" else { continue }
             if black {
                 root.present(MinimalServersViewController.wrapped(), animated: false)

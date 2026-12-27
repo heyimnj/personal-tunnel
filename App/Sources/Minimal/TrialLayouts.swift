@@ -515,6 +515,11 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         view.bringSubviewToFront(bar)
     }
 
+    #if LAB
+    /// For the film (`LabFilm`).
+    func labShow(_ index: Int) { go(to: index) }
+    #endif
+
     private func go(to index: Int) {
         Haptics.click()
         if index == page {
