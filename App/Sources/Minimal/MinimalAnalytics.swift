@@ -1289,6 +1289,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         animator.addCompletion { [weak self, weak animator] _ in
             guard let self, let animator, self.topAnimator === animator else { return }
             self.topAnimator = nil
+            self.soon()
         }
         topAnimator = animator
         animator.startAnimation()
@@ -1338,7 +1339,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             // The unified look draws in the accent: a new one shows at the next turn.
             self.graph.repaint()
             self.timelineShownAt = nil
-            self.behind = true
+            self.behind = Self.everything
             // The delay's zones and colour follow the accent at once.
             self.tintedFor = nil
             self.applyBackdrops()
@@ -1632,20 +1633,20 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
 
         let client = App.shared.core
         // 3.5.11 (the owner: since 3.5 the page changes and the way up stutter; 3.2.11
-        // did not): what comes from the core only marks the page as behind; it is
-        // drawn once a second, all at once, and never while anything moves (see
-        // `flush`). 3.2.11 changed a few labels a second; 3.5 redraws charts and
-        // lays out a much larger page, twice a second (the status and the
-        // connections come apart) — at 120 Hz that cost a frame in any motion.
+        // did not): what comes from the core only marks the page as behind; when it is
+        // drawn, `flush` tells. 3.2.11 changed a few labels a second; 3.5 redraws charts and
+        // lays out a much larger page — at 120 Hz that cost a frame in any motion.
         client.status.observe(self, fireNow: false) { [weak self] value in
             if value == nil { self?.firstPending = true }
             self?.arrived()
         }
-        client.history.observe(self, fireNow: false) { [weak self] _ in self?.behind = true }
-        client.samples.observe(self, fireNow: false) { [weak self] _ in self?.behind = true }
-        client.connections.observe(self, fireNow: false) { [weak self] _ in self?.behind = true }
+        // With the status, a moment after it, and always (the status itself only when it is another).
+        client.history.observe(self, fireNow: false) { [weak self] _ in self?.arrived() }
+        client.samples.observe(self, fireNow: false) { [weak self] _ in self?.arrived() }
+        client.connections.observe(self, fireNow: false) { [weak self] _ in self?.connectionsArrived() }
         App.shared.latency.changed.observe(self) { [weak self] _ in self?.showDelay() }
         App.shared.tunnel.connectedSince.observe(self) { [weak self] _ in
+            self?.startClock()
             self?.arrived()
             // 3.6.24: the connection's kept delay shows once its start is known.
             self?.showDelay()
@@ -1676,10 +1677,39 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     ///
     /// PTLab 3.38 (the owner's log: frames came late just as the VPN connected): unseen, it waits until the connect
     /// button has done showing that; a finger on Home still has it drawn at once (`aboutToShow`).
+    ///
+    /// 5.0 beta 4 (the owner: «sometimes it refreshes every two seconds, not every second»): seen, the page is drawn when
+    /// the core's second comes. It was drawn by a clock of its own; both tick once a second, and side by side the core's
+    /// figures came now before the page's turn, now just after it: the same ones for two seconds, then two seconds at once.
     private func arrived() {
-        behind = true
-        // On the next turn: the history and the samples come right after the status.
-        if firstPending { DispatchQueue.main.asyncAfter(deadline: .now() + (visible ? 0 : 1.5)) { [weak self] in self?.flush() } }
+        behind = Self.everything
+        cameAt = CACurrentMediaTime()
+        if visible || moving { soon() } else if firstPending { soon(1.5) }
+    }
+
+    /// The connections come apart from the status: their bytes once a second too, and each that opens or closes at any
+    /// time. Their card is drawn within a quarter of a second, so it never waits for a second that is not its own.
+    private func connectionsArrived() {
+        behind.insert(Self.connectionsPart)
+        guard visible || moving else { return }
+        soon(max(0, connectionsDrawnAt + 0.25 - CACurrentMediaTime()))
+    }
+
+    private var cameAt: CFTimeInterval = 0
+    private var connectionsDrawnAt: CFTimeInterval = 0
+    /// The earliest drawing that is asked for and has not come yet.
+    private var dueAt = CFTimeInterval.infinity
+
+    /// Draws what is behind in a moment: on the next turn at the soonest (the history and the samples come right after the status).
+    private func soon(_ delay: CFTimeInterval = 0) {
+        let time = CACurrentMediaTime() + delay
+        guard time < dueAt else { return }
+        dueAt = time
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.dueAt = .infinity
+            if self.visible || self.moving || self.firstPending { self.flush() }
+        }
     }
 
     /// PTLab 3.38 (the owner: the connect button lags a little; their video: two pictures late while «Connecting…»):
@@ -1703,12 +1733,15 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         flush(asked: true)
     }
 
-    /// Something came from the core since the page was last drawn.
-    private var behind = true
+    /// The parts of the page (`draw`) something came for since they were drawn.
+    private var behind = everything
     /// Home's page is moving (set by Home).
     var moving = false {
         didSet {
-            guard moving != oldValue, backdropImage != nil else { return }
+            guard moving != oldValue else { return }
+            // What came on the way is drawn now, not with the next second.
+            if !moving, visible { soon() }
+            guard backdropImage != nil else { return }
             // PTLab 2.12: while Home moves the page, the windows follow it each frame.
             if moving {
                 let link = CADisplayLink(target: BackdropTicker(self), selector: #selector(BackdropTicker.tick))
@@ -1754,23 +1787,28 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     /// The page is on a short way of its own, to the top or between Home and analytics: nothing is drawn till it is there.
     private var onItsWay: Bool { topAnimator != nil || moving && !isHeld() }
 
-    /// Draws what came, if the page is on screen and not on its way anywhere; otherwise the
-    /// next second's turn does. `force`: the session clock is due too. `asked`: the page is wanted in a moment.
+    /// Draws what came, if the page is on screen and not on its way anywhere (then it is drawn there). `force`:
+    /// all of it, whatever came. `asked`: the page is wanted in a moment.
     ///
     /// 5.0 beta 3 (the owner: «until I lift the finger, the data does not refresh»): it used to wait for the list
     /// to stand still too. Now it is drawn while the list moves, a part a frame (`refreshInParts`).
     private func flush(force: Bool = false, asked: Bool = false) {
-        guard !onItsWay, behind || force else { return }
+        guard !onItsWay, force || !behind.isEmpty else { return }
         guard visible || moving || asked || mayDrawUnseen else { return }
-        behind = false
-        if listMoving || moving { refreshInParts() } else { refresh() }
+        let parts = force ? Self.everything : behind
+        behind = []
+        if listMoving || moving { refreshInParts(parts) } else { refresh(parts) }
         if App.shared.core.status.value != nil, App.shared.tunnel.connectedSince.value != nil { firstPending = false }
     }
 
     /// Once a second. 5.0 beta 3: in the common modes; in the default one it stood while a finger was on any list.
+    /// 5.0 beta 4: just past the session's own seconds: right at their edge the time shown would skip one now and then.
     private func startClock() {
+        let clock = timer ?? Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
+        if let since = App.shared.tunnel.connectedSince.value {
+            clock.fireDate = since.addingTimeInterval(floor(Date().timeIntervalSince(since)) + 1.02)
+        }
         guard timer == nil else { return }
-        let clock = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.everySecond() }
         RunLoop.main.add(clock, forMode: .common)
         timer = clock
     }
@@ -1784,7 +1822,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private func everySecond() {
         // Half way between Home and analytics it is seen too.
         if visible || moving {
-            flush(force: true)
+            // The session's time goes by this clock, the rest by the core's seconds (`arrived`), while they come.
+            if CACurrentMediaTime() - cameAt > 1.5 { flush(force: true) } else if !onItsWay { tick() }
             return
         }
         // Unseen, never under a finger on another page: its frames are that page's.
@@ -1826,7 +1865,7 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         connectionsTint = tints[4]
 
         timelineShownAt = nil
-        behind = true
+        behind = Self.everything
         showDelay()
         DispatchQueue.main.async { [weak self] in self?.flush(force: true) }
     }
@@ -1860,14 +1899,16 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         return image.withRenderingMode(.alwaysTemplate)
     }
 
-    /// Everything as it is now, at once.
-    private func refresh() {
+    /// These parts as they are now, at once, and those that still waited for a frame.
+    private func refresh(_ parts: Set<Int>) {
+        let now = parts.union(partsLeft)
         dropParts()
-        for part in 0 ..< Self.parts { draw(part) }
+        for part in now.sorted() { draw(part) }
     }
 
     /// The page in parts, each small enough for a 120 Hz frame of a list that moves.
-    private static let parts = 5
+    private static let everything: Set<Int> = [0, 1, 2, connectionsPart, 4]
+    private static let connectionsPart = 3
 
     private func draw(_ part: Int) {
         let client = App.shared.core
@@ -1877,20 +1918,22 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
             show(client.status.value)
         case 1: showGraph(client.history.value)
         case 2: show(client.samples.value)
-        case 3: show(client.connections.value)
+        case Self.connectionsPart:
+            connectionsDrawnAt = CACurrentMediaTime()
+            show(client.connections.value)
         default: showTimeline()
         }
     }
 
     /// The parts still to be drawn, and the frames they go on.
-    private var partsLeft = 0 ..< 0
+    private var partsLeft: Set<Int> = []
     private var partsLink: CADisplayLink?
 
     /// 5.0 beta 3: the figures at once, the charts on the next frames. All of them in one frame made it late (3.5.11).
-    private func refreshInParts() {
-        draw(0)
-        partsLeft = 1 ..< Self.parts
-        guard partsLink == nil else { return }
+    private func refreshInParts(_ parts: Set<Int>) {
+        partsLeft.formUnion(parts)
+        nextPart()
+        guard partsLink == nil, !partsLeft.isEmpty else { return }
         let link = CADisplayLink(target: PartsTicker(self), selector: #selector(PartsTicker.tick))
         link.preferredFrameRateRange = .full
         link.add(to: .main, forMode: .common)
@@ -1900,12 +1943,15 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     fileprivate func nextPart() {
         // Let go in the middle: the rest once the page is where it was going.
         guard !onItsWay else { return }
-        if let part = partsLeft.popFirst() { draw(part) }
+        if let part = partsLeft.min() {
+            partsLeft.remove(part)
+            draw(part)
+        }
         if partsLeft.isEmpty { dropParts() }
     }
 
     private func dropParts() {
-        partsLeft = 0 ..< 0
+        partsLeft = []
         partsLink?.invalidate()
         partsLink = nil
     }
