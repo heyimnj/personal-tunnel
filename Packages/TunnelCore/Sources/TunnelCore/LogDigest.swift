@@ -24,6 +24,14 @@ public enum LogDigest {
     /// many connections differs only by them.
     private static let connection = try! NSRegularExpression(pattern: #"\[\d+ [0-9.]+[a-zµ]*\]\s*"#)
 
+    /// 5.0 beta 2: when the core wrote the line, which it puts before it in milliseconds
+    /// («1798348823123 ERROR[0031] …», core/patches/0014), and the line without it.
+    public static func stamp(_ text: String) -> (date: Date?, text: String) {
+        guard let space = text.firstIndex(of: " "), text.distance(from: text.startIndex, to: space) == 13,
+              let milliseconds = Int64(text[..<space]), milliseconds > 0 else { return (nil, text) }
+        return (Date(timeIntervalSince1970: Double(milliseconds) / 1000), String(text[text.index(after: space)...]))
+    }
+
     public static func dropUptime(_ text: String) -> String {
         uptime.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
     }

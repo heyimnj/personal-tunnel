@@ -392,6 +392,9 @@
 "Ядро туннеля" = "Tunnel core";
 "ядро туннеля" = "tunnel core";
 "Расширение:" = "Extension:";
+"Соединения UDP (звонки, голос):" = "UDP sessions (calls, voice):";
+"без ответа" = "no answer";
+"открыт" = "open";
 "Скопировано строк: %@." = "Lines copied: %@.";
 "Память расширения (%@): %@" = "Extension memory (%@): %@";
 "Память расширения: ещё не измерялась" = "Extension memory: not measured yet";
@@ -495,6 +498,7 @@
 
 /* 3.0.6: the packet tunnel's own lines (TunnelText), translated when shown */
 "запуск, ядро %@" = "start, core %@";
+"запуск, ядро %@, сборка %@" = "start, core %@, build %@";
 "ядро расширения: %@" = "extension core: %@";
 "запуск не удался: %@" = "start failed: %@";
 "остановка, причина %@" = "stop, reason %@";
@@ -566,7 +570,7 @@
 "Куда приложение подключается само" = "Where the app connects by itself";
 "К адресам подписок, которые вы добавили (только https): по вашей команде, по расписанию «Автообновления подписок» (при запуске, при возвращении в приложение, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение), с ним же — за свежими цифрами трафика и срока раз в 30 минут, пока приложение открыто, после подключения VPN, если подписка не загрузилась без него, и один раз после обновления приложения. К серверам VPN. Для пинга, только по вашей команде, — к адресам серверов напрямую, по физической сети, и к www.gstatic.com/generate_204 через сервер; при «Автовыборе» — к нему же каждые 3 минуты. Адреса серверов находятся по DNS over HTTPS через резолверы из «DNS вне туннеля», имена сайтов — через сервер VPN резолвером из «DNS»." = "To the subscription addresses you added (https only): on your command, on the “Update subscriptions automatically” schedule (at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app), with it, for fresh traffic and expiry figures every 30 minutes while the app is open, after the VPN connects if a subscription failed to load without it, and once after an app update. To the VPN servers. For ping, only on your command: to the servers’ addresses directly, over the physical network, and to www.gstatic.com/generate_204 through a server; with “Auto select”, to the latter every 3 minutes. Server addresses are found over DNS over HTTPS by the resolvers of “DNS outside the tunnel”, site names through the VPN server by the resolver of “DNS”.";
 "Только по вашему нажатию в «Диагностике»" = "Only when you tap it in “Diagnostics”";
-"«Проверить соединение» — www.gstatic.com. «Измерить скорость» — speed.cloudflare.com: до 90 МБ загрузки и 30 МБ отдачи, байты только считаются. «Проверить утечки» — bash.ws (выдуманные имена и резолверы, которые их разрешали), api6.ipify.org и ipwho.is (ваш адрес IPv6, его страна и сеть). Каждый из них видит IP, с которого пришёл запрос: IP VPN-сервера, если VPN включён." = "“Check the connection”: www.gstatic.com. “Measure the speed”: speed.cloudflare.com, up to 90 MB down and 30 MB up; the bytes are only counted. “Check for leaks”: bash.ws (made-up names and the resolvers that looked them up), api6.ipify.org and ipwho.is (your IPv6 address, its country and network). Each sees the IP the request came from: the VPN server’s, with the VPN on.";
+"«Проверить соединение» — www.gstatic.com и, чтобы проверить UDP, stun.cloudflare.com и stun.l.google.com. «Измерить скорость» — speed.cloudflare.com: до 90 МБ загрузки и 30 МБ отдачи, байты только считаются. «Проверить утечки» — bash.ws, а если он не ответил, mullvad.net (выдуманные имена и резолверы, которые их разрешали), api6.ipify.org и ipwho.is (ваш адрес IPv6, его страна и сеть). Каждый из них видит IP, с которого пришёл запрос: IP VPN-сервера, если VPN включён." = "“Check the connection”: www.gstatic.com and, to check UDP, stun.cloudflare.com and stun.l.google.com. “Measure the speed”: speed.cloudflare.com, up to 90 MB down and 30 MB up; the bytes are only counted. “Check for leaks”: bash.ws or, if it does not answer, mullvad.net (made-up names and the resolvers that looked them up), api6.ipify.org and ipwho.is (your IPv6 address, its country and network). Each sees the IP the request came from: the VPN server’s, with the VPN on.";
 "Что получает провайдер подписки" = "What the subscription provider gets";
 "Ваш IP-адрес и запрос от имени клиента INCY или Happ: так панели отдают все серверы. С «Передавать данные устройства провайдеру» ещё HWID (у каждой новой подписки свой) и модель iPhone; версию iOS и язык — только если без них панель не отдала серверы. Перед добавлением приложение показывает хост подписки и спрашивает про эти данные." = "Your IP address and a request that introduces itself as the INCY or Happ client: that is how panels hand out every server. With “Share device data with the provider” also an HWID (each new subscription has its own) and the iPhone model; the iOS version and language only if the panel gave no servers without them. Before adding, the app shows the subscription's host and asks about this data.";
 "Передавать данные устройства провайдеру" = "Share device data with the provider";
@@ -936,7 +940,7 @@
 "Cloudflare не выдал WARP (HTTP %@). Возможно, его API недоступен из этой сети." = "Cloudflare did not give WARP (HTTP %@). Its API may be unreachable from this network.";
 "Утечки" = "Leaks";
 "Проверить утечки" = "Check for leaks";
-"Проверка обращается к bash.ws (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос." = "The check asks bash.ws (who resolves the names) and api6.ipify.org and ipwho.is (the IPv6 address): they see the address the request came from.";
+"Проверка обращается к bash.ws, а если он не ответил — к mullvad.net (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос." = "The check asks bash.ws or, if it does not answer, mullvad.net (who resolves the names) and api6.ipify.org and ipwho.is (the IPv6 address): they see the address the request came from.";
 "Утечка DNS: %@" = "DNS leak: %@";
 "IPv6: %@" = "IPv6: %@";
 "резолвер" = "resolver";
@@ -981,6 +985,9 @@
 "Проверить всё" = "Check everything";
 "Соединение" = "Connection";
 "Утечка DNS" = "DNS leak";
+"Звонки (UDP)" = "Calls (UDP)";
+"Звонки и голосовые режимы проходят" = "Calls and voice modes get through";
+"Звонки и голосовые режимы могут не работать" = "Calls and voice modes may not work";
 "Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же." = "A colour is chosen for the theme that is on now, light or dark. Until the other theme has one of its own, it takes this one.";
 "Отменить" = "Cancel";
 "Описание" = "Description";

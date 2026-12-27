@@ -33,6 +33,20 @@ public struct DNSLeakReport: Equatable, Sendable {
         return report
     }
 
+    /// 5.0 beta 2 (the owner: «A TLS error…» for a check): the second service, mullvad.net, asked
+    /// when bash.ws cannot be reached through the VPN's server: who looked its made-up name up,
+    /// and — apart — the address the question came from.
+    public static func parse(mullvad resolvers: Data, address: Data?) -> DNSLeakReport? {
+        guard let list = (try? JSONSerialization.jsonObject(with: resolvers)) as? [[String: Any]] else { return nil }
+        func entry(_ item: [String: Any]) -> Entry {
+            Entry(ip: item["ip"] as? String ?? "", country: item["country"] as? String ?? "", network: item["organization"] as? String ?? "")
+        }
+        var report = DNSLeakReport()
+        report.resolvers = list.map(entry)
+        if let address, let item = (try? JSONSerialization.jsonObject(with: address)) as? [String: Any] { report.addresses = [entry(item)] }
+        return report
+    }
+
     /// Big public resolvers: the tunnel's own DNS goes to one of them through the
     /// VPN, and they answer from the point nearest the VPN's server — not a leak.
     static let publicResolvers = ["cloudflare", "google", "quad9", "opendns", "cisco", "adguard", "nextdns", "yandex", "comss", "controld"]

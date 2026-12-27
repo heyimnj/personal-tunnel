@@ -101,14 +101,25 @@ struct LogLine {
     let id: Int
     let level: Int32
     let text: String
-    /// 3.5: when the app received it. The core's own lines carry no clock time;
-    /// nil: it came with the core's buffer, before the app was listening.
+    /// The app's own lines: when it wrote them. 5.0 beta 2: the core's bring the time they
+    /// were written (core/patches/0014); until then most had none — those that came with the
+    /// core's buffer, from before the app was listening.
     let date: Date?
 
     var fromApp: Bool { text.hasPrefix("[app]") }
 
     /// «12:04:51», or nil without a date.
     var time: String? { date.map(LogLine.clock.string(from:)) }
+
+    /// The same for the copied report: a line of another day with its day.
+    var reportTime: String? { date.map { (Calendar.current.isDateInToday($0) ? LogLine.clock : LogLine.dayAndClock).string(from: $0) } }
+
+    private static let dayAndClock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "dd.MM HH:mm:ss"
+        return formatter
+    }()
 
     static let clock: DateFormatter = {
         let formatter = DateFormatter()
@@ -185,12 +196,11 @@ final class CoreClient {
     func start() {
         guard !running else { return }
         running = true
-        // 3.5: a new session: the app's own lines of long-gone connections go
-        // (the core starts its own log again by itself); the last minutes stay,
-        // they tell how this start came about.
-        let recent = Date().addingTimeInterval(-600)
+        // 3.5: a new session: the lines of long-gone connections go; the last half hour
+        // stays (5.0 beta 2: the core's lines too), it tells how this start came about.
+        let recent = Date().addingTimeInterval(-1800)
         let before = logs.count
-        logs.removeAll { $0.fromApp && ($0.date ?? .distantPast) < recent }
+        logs.removeAll { ($0.date ?? .distantPast) < recent }
         if logs.count != before { logsChanged.fire() }
         if !inBackground { connect() }
     }
@@ -305,28 +315,20 @@ final class CoreClient {
         if let client { work.async { try? client.clearLogs() } }
     }
 
-    /// Every new log stream starts with the core's whole buffer (the core starts
-    /// it again when the tunnel starts). 3.5: lines already received keep the
-    /// time they first came; the others came before the app was listening. The
-    /// app's own lines stay, and everything stands in the order of its time.
-    fileprivate func replaceCoreLines(_ entries: [(Int32, String)]) {
-        var known: [String: [Date?]] = [:]
-        for line in logs where !line.fromApp { known[line.text, default: []].append(line.date) }
-        // `order`: where the line stands. The core's lines come in their own order,
-        // so one without a date stands right after the dated line before it.
-        var next: [(level: Int32, text: String, date: Date?, order: Date)] = logs.filter(\.fromApp).map { ($0.level, $0.text, $0.date, $0.date ?? .distantPast) }
-        var previous = Date.distantPast
-        for (level, text) in entries {
-            var date: Date?
-            if var dates = known[text], !dates.isEmpty {
-                date = dates.removeFirst()
-                known[text] = dates
-            }
-            if let date { previous = max(previous, date) }
-            next.append((level, text, date, date ?? previous))
+    /// Every new log stream starts with the core's whole buffer, and a restarted VPN with a
+    /// new one. 5.0 beta 2 (the owner tried Claude's voice mode, restarted the VPN and sent
+    /// the log: the attempt was not in it): the lines the core no longer has stay, next to
+    /// the app's own, and everything stands in the order of its time.
+    fileprivate func replaceCoreLines(_ entries: [CoreLine]) {
+        struct Key: Hashable {
+            let text: String
+            let date: Date?
         }
-        let sorted = next.enumerated().sorted { left, right in
-            let a = left.element.order, b = right.element.order
+        let again = Set(entries.map { Key(text: $0.text, date: $0.date) })
+        let kept = logs.filter { $0.fromApp || !again.contains(Key(text: $0.text, date: $0.date)) }
+            .map { CoreLine(level: $0.level, text: $0.text, date: $0.date) }
+        let sorted = (kept + entries).enumerated().sorted { left, right in
+            let a = left.element.date ?? .distantPast, b = right.element.date ?? .distantPast
             return a != b ? a < b : left.offset < right.offset
         }
         logs = sorted.map { item in
@@ -436,7 +438,14 @@ final class CoreClient {
 
     /// The app's own lines; cleaned here, they are short and few.
     fileprivate func append(_ entries: [(Int32, String)]) {
-        appendPrepared(entries.map { ($0.0, CoreClient.prepareLine($0.1)) })
+        appendPrepared(entries.map { CoreClient.prepareLine($0.0, $0.1) })
+    }
+
+    /// A line ready to be shown: cleaned, masked, translated.
+    fileprivate struct CoreLine {
+        var level: Int32
+        var text: String
+        var date: Date?
     }
 
     /// A core line about a connection of the app's tests through the tunnel's
@@ -445,19 +454,20 @@ final class CoreClient {
         text.contains("[\(ProbeExit.directTag)]") || text.contains("[\(ProbeExit.inboundTag)]")
     }
 
-    /// Colours and the level word out, the core's seconds since its start out
-    /// (3.5: the line's time is shown instead), masked, translated.
-    fileprivate static func prepareLine(_ text: String) -> String {
-        TunnelText.localize(Redactor.redact(LogDigest.dropUptime(LogText.clean(text))))
+    /// Its time taken off, colours and the level word out, the core's seconds since its
+    /// start out (3.5: the line's time is shown instead), masked, translated.
+    fileprivate static func prepareLine(_ level: Int32, _ text: String) -> CoreLine {
+        let line = LogDigest.stamp(text)
+        return CoreLine(level: level, text: TunnelText.localize(Redactor.redact(LogDigest.dropUptime(LogText.clean(line.text)))), date: line.date)
     }
 
     /// Lines already cleaned and masked (on `parse`).
-    fileprivate func appendPrepared(_ entries: [(Int32, String)]) {
+    fileprivate func appendPrepared(_ entries: [CoreLine]) {
         guard !logsPaused else { return }
         let now = Date()
-        for (level, text) in entries {
+        for entry in entries {
             logCounter += 1
-            logs.append(LogLine(id: logCounter, level: level, text: text, date: now))
+            logs.append(LogLine(id: logCounter, level: entry.level, text: entry.text, date: entry.date ?? now))
         }
         if logs.count > 1500 { logs.removeFirst(logs.count - 1500) }
         logsChanged.fire()
@@ -587,6 +597,7 @@ final class CoreClient {
         while iterator.hasNext() {
             guard let event = iterator.next() else { continue }
             let id = event.id_
+            noteUDP(id, event)
             if let item = event.connection {
                 let route = Self.route(of: item)
                 guard !route.isEmpty else {
@@ -624,6 +635,32 @@ final class CoreClient {
                 counted[id, default: 0] += delta
                 count(delta, by: route, to: siteOf[id])
             }
+        }
+    }
+
+    /// Owned by `parse` (5.0 beta 2: a voice mode stayed silent, and the log could not say
+    /// why): what the last UDP sessions did, by connection. In memory only.
+    private var udpSessions: [String: UDPSession] = [:]
+
+    /// The last UDP sessions, for the copied report: calls and voice modes go over them.
+    var udpLines: [String] { parse.sync { UDPSession.lines(Array(udpSessions.values)) } }
+
+    /// On `parse`: a session that comes whole (new, closed, or again in a new stream's
+    /// snapshot), or the bytes and the end of one. Not the tunnel's DNS and the app's tests.
+    private func noteUDP(_ id: String, _ event: LibboxConnectionEvent) {
+        func date(_ milliseconds: Int64) -> Date? {
+            milliseconds > 0 ? Date(timeIntervalSince1970: Double(milliseconds) / 1000) : nil
+        }
+        if let item = event.connection {
+            guard item.network == "udp", item.outboundType != "dns", item.inbound != ProbeExit.inboundTag else { return }
+            udpSessions[id] = UDPSession(started: date(item.createdAt) ?? Date(), ended: date(max(item.closedAt, event.closedAt)), kind: item.protocol,
+                                         port: UDPSession.port(of: item.destination), way: item.outboundType,
+                                         sent: item.uplinkTotal, received: item.downlinkTotal)
+            if udpSessions.count > 100, let oldest = udpSessions.min(by: { $0.value.started < $1.value.started }) { udpSessions[oldest.key] = nil }
+        } else if udpSessions[id] != nil {
+            udpSessions[id]?.sent += event.uplinkDelta
+            udpSessions[id]?.received += event.downlinkDelta
+            if let ended = date(event.closedAt) { udpSessions[id]?.ended = ended }
         }
     }
 
@@ -670,7 +707,7 @@ final class CoreClient {
             guard replaced || !entries.isEmpty else { return }
             let token = self.token
             owner.parse.async { [weak owner] in
-                let prepared = entries.map { ($0.0, CoreClient.prepareLine($0.1)) }
+                let prepared = entries.map { CoreClient.prepareLine($0.0, $0.1) }
                 owner?.receive(token) { replaced ? $0.replaceCoreLines(prepared) : $0.appendPrepared(prepared) }
             }
         }

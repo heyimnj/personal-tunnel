@@ -10,8 +10,8 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 - Нет аналитики, телеметрии, рекламы, учётных записей и своих серверов. Разработчик не получает ничего.
 - Само приложение подключается только к адресам подписок, которые вы добавили, к вашим VPN-серверам, к
   `www.gstatic.com` для проверки задержки и к выбранным резолверам DNS.
-- Только по вашему нажатию в «Диагностике»: тест скорости — к `speed.cloudflare.com`, проверка утечек — к `bash.ws`,
-  `api6.ipify.org` и `ipwho.is`.
+- Только по вашему нажатию в «Диагностике»: проверка UDP — к `stun.cloudflare.com` и `stun.l.google.com`, тест скорости —
+  к `speed.cloudflare.com`, проверка утечек — к `bash.ws` (если он не ответил — к `mullvad.net`), `api6.ipify.org` и `ipwho.is`.
 - Перед каждым добавлением приложение показывает, что именно добавляется, и спрашивает про данные устройства.
 - Провайдер подписки может получить HWID (свой для каждой новой подписки), модель iPhone, а при необходимости версию
   iOS и язык. Это отключается.
@@ -44,8 +44,10 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 | Куда | Когда | Что видит адресат |
 |------|-------|-------------------|
 | `www.gstatic.com/generate_204` | «Проверить соединение»: запрос через выбранный сервер и через системный маршрут | IP, с которого пришёл запрос (ваш и IP VPN-сервера), и пустой запрос `HEAD` |
+| `stun.cloudflare.com`, `stun.l.google.com` | «Проверить соединение», UDP: запрос, с которого начинаются звонки (STUN), до четырёх раз; идёт тем же путём, что и остальной трафик приложения | IP, с которого пришёл запрос (IP VPN-сервера, если VPN включён), и пустой запрос со случайным номером |
 | `speed.cloudflare.com` | «Измерить скорость»: загрузка (до 90 МБ) и отдача (до 30 МБ), до 8 секунд в каждую сторону; идёт тем же путём, что и остальной трафик приложения (через туннель, если VPN включён) | IP, с которого пришёл запрос (IP VPN-сервера, если VPN включён), и объём данных. Принятые байты только считаются и не сохраняются |
 | `bash.ws` | «Проверить утечки», DNS: приложение получает у `bash.ws` случайный номер проверки, разрешает 8 выдуманных имён вида `1.<номер>.bash.ws` через системный DNS (DNS туннеля, если VPN включён) и забирает результат | IP, с которого пришли запросы, и адреса резолверов, которые разрешали эти имена, с их страной и сетью |
+| `mullvad.net` (`<случайное имя>.dnsleak.am.i.mullvad.net`, `am.i.mullvad.net`) | там же, только если `bash.ws` не ответил: одно выдуманное имя вместо восьми | то же: IP, с которого пришли запросы, и адреса резолверов с их страной и сетью |
 | `api6.ipify.org` | «Проверить утечки», IPv6 | ваш адрес IPv6, если он доходит до сайтов |
 | `ipwho.is` | там же, только если адрес IPv6 есть: страна и сеть этого адреса | IP, с которого пришёл запрос, и сам адрес IPv6 (он передаётся в запросе) |
 
@@ -223,8 +225,8 @@ app actually does with data. It is taken from the source code of this repository
 - No analytics, telemetry, ads, accounts or servers of its own. The developer receives nothing.
 - By itself the app connects only to the subscription addresses you added, your VPN servers, `www.gstatic.com` for
   latency checks and the DNS resolvers you chose.
-- Only when you tap it in “Diagnostics”: the speed test reaches `speed.cloudflare.com`, the leak test `bash.ws`,
-  `api6.ipify.org` and `ipwho.is`.
+- Only when you tap it in “Diagnostics”: the UDP check reaches `stun.cloudflare.com` and `stun.l.google.com`, the speed test
+  `speed.cloudflare.com`, the leak test `bash.ws` (`mullvad.net`, if it does not answer), `api6.ipify.org` and `ipwho.is`.
 - Before anything is added, the app shows what it is and asks about device data.
 - A subscription provider may get an HWID (its own for each new subscription), the iPhone model and, if needed, the
   iOS version and language. This can be turned off.
@@ -257,8 +259,10 @@ app actually does with data. It is taken from the source code of this repository
 | Where | When | What it sees |
 |-------|------|--------------|
 | `www.gstatic.com/generate_204` | “Check the connection”: a request through the chosen server and one over the system route | the IP the request came from (yours and the VPN server's) and an empty `HEAD` request |
+| `stun.cloudflare.com`, `stun.l.google.com` | “Check the connection”, UDP: the question calls start with (STUN), up to four times; it takes the route the rest of the app's traffic takes | the IP the request came from (the VPN server's, with the VPN on) and an empty request with a random number |
 | `speed.cloudflare.com` | “Measure the speed”: a download (up to 90 MB) and an upload (up to 30 MB), up to 8 seconds each way; it takes the route the rest of the app's traffic takes (the tunnel, with the VPN on) | the IP the request came from (the VPN server's, with the VPN on) and the amount of data. The received bytes are only counted, never kept |
 | `bash.ws` | “Check for leaks”, DNS: the app gets a random test number from `bash.ws`, looks up 8 made-up names like `1.<number>.bash.ws` through the system DNS (the tunnel's DNS, with the VPN on) and fetches the result | the IP the requests came from, and the addresses of the resolvers that looked up those names, with their country and network |
+| `mullvad.net` (`<random name>.dnsleak.am.i.mullvad.net`, `am.i.mullvad.net`) | the same, only if `bash.ws` did not answer: one made-up name instead of eight | the same: the IP the requests came from, and the resolvers' addresses with their country and network |
 | `api6.ipify.org` | “Check for leaks”, IPv6 | your IPv6 address, if it reaches websites |
 | `ipwho.is` | the same, only when there is an IPv6 address: that address's country and network | the IP the request came from, and the IPv6 address itself (it is sent in the request) |
 

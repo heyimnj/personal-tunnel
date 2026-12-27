@@ -425,6 +425,18 @@ final class LeakTests: XCTestCase {
         XCTAssertNil(DNSLeakReport.parse(Data("x".utf8)))
     }
 
+    /// 5.0 beta 2: the second service's answers, read into the same report.
+    func testDNSLeakReportOfTheSecondService() throws {
+        let resolvers = #"[{"ip":"198.51.100.1","quad9_dns":false,"mullvad_dns":false,"city":null,"country":"Estonia","organization":"Cloudflare"},{"ip":"198.51.100.2","country":"Russia","organization":"Home Telecom"}]"#
+        let address = #"{"ip":"203.0.113.5","country":"Estonia","city":null,"mullvad_exit_ip":false,"organization":"Hosting Inc"}"#
+        let report = try XCTUnwrap(DNSLeakReport.parse(mullvad: Data(resolvers.utf8), address: Data(address.utf8)))
+        XCTAssertEqual(report.addresses, [DNSLeakReport.Entry(ip: "203.0.113.5", country: "Estonia", network: "Hosting Inc")])
+        XCTAssertEqual(report.resolverSummary, "Cloudflare (Estonia), Home Telecom (Russia)")
+        XCTAssertEqual(DNSLeakReport.summary(report.leaks), "Home Telecom (Russia)")
+        XCTAssertEqual(DNSLeakReport.parse(mullvad: Data("[]".utf8), address: nil)?.resolvers, [])
+        XCTAssertNil(DNSLeakReport.parse(mullvad: Data("<html>".utf8), address: nil))
+    }
+
     /// 3.8.1: a public resolver anywhere, or any in the VPN's country, is not a leak; the provider's DNS at home is.
     func testDNSLeakVerdict() throws {
         func report(_ resolvers: [(String, String)]) throws -> DNSLeakReport {

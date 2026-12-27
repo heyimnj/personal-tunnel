@@ -50,7 +50,8 @@ public enum Redactor {
 
     private static let destinations: [(NSRegularExpression, String)] = [
         // sing-box: «inbound connection to www.example.com:443», «outbound packet connection to 1.2.3.4:53».
-        (try! NSRegularExpression(pattern: #"(?i)(connection to )(\[[0-9a-f:.]+\]|[^\s\[\]]+?)(:\d+)?(?=$|[\s,;)])"#), "$1<назначение>"),
+        // 5.0 beta 2: what follows must look like a place («the secure connection to fail.» is iOS's own sentence).
+        (try! NSRegularExpression(pattern: #"(?i)(connection to )(?=\[|\S*:\d|\S*\.[0-9a-z])(\[[0-9a-f:.]+\]|[^\s\[\]]+?)(:\d+)?(?=$|[\s,;)])"#), "$1<назначение>"),
         // Xray-core: «tunneling request to tcp:www.example.com:443», «for [tcp:1.2.3.4:443]».
         (try! NSRegularExpression(pattern: #"(?i)(request to |for \[)(tcp|udp):[^\s\]]+"#), "$1$2:<назначение>"),
     ]

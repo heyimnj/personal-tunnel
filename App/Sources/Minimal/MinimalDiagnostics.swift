@@ -28,6 +28,9 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// PTLab 2.29 (the owner: memory is no check — always measured, never a mark, and
     /// in the log already): DNS instead — how long a name takes to resolve.
     private var dns: Probe = .idle
+    /// 5.0 beta 2 (Claude's voice mode did not answer through the VPN): calls and voice go over
+    /// UDP, and nothing else here does — a server that passes TCP alone passed every check.
+    private var udp: Probe = .idle
     private var checking = false
     /// Redrawn whole on every change: a handful of rows.
     private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
@@ -172,6 +175,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         probeRow(proxy, L("Сервер отвечает"))
         probeRow(dns, "DNS")
         probeRow(internet, L("Интернет"))
+        probeRow(udp, L("Звонки (UDP)"))
         // 3.10.1 (the owner): the speed last in the list, as it runs last.
         probeRow(dnsLeak, L("Утечка DNS"))
         probeRow(ipv6Leak, "IPv6")
@@ -369,6 +373,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         probeStep(proxy, L("Сервер отвечает"))
         probeStep(dns, "DNS")
         probeStep(internet, L("Интернет"))
+        probeStep(udp, L("Звонки (UDP)"))
     }
 
     // MARK: Actions
@@ -401,7 +406,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             default: break
             }
         }
-        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
+        for keyPath in [\ModernDiagnosticsViewController.proxy, \.dns, \.internet, \.udp, \.download, \.upload, \.dnsLeak, \.ipv6Leak] {
             calm(&self[keyPath: keyPath])
         }
         show()
@@ -414,6 +419,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         proxy = .checking
         dns = .checking
         internet = .checking
+        udp = .checking
         show()
         do {
             let probes = NetworkProbes()
@@ -449,6 +455,13 @@ final class ModernDiagnosticsViewController: UIViewController {
             }
             // 3.10: called off meanwhile — the answer is not shown.
             guard !Task.isCancelled else { self.internet = .idle; return }
+            self.show()
+            if let milliseconds = await UDPProbe.run() {
+                self.udp = .passed(figure: "\(milliseconds) ms", caption: L("Звонки и голосовые режимы проходят"))
+            } else {
+                self.udp = .failed(L("Звонки и голосовые режимы могут не работать"))
+            }
+            guard !Task.isCancelled else { self.udp = .idle; return }
             self.checking = false
             Haptics.result(true)
             self.show()
@@ -616,7 +629,7 @@ final class ModernDiagnosticsViewController: UIViewController {
         let report = [
             "\(TunnelController.appName) \(AboutViewController.version)",
             App.shared.tunnel.state.value.isOn ? L("Туннель запущен") : L("Туннель остановлен"),
-            Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)),
+            Lf("Прокси: %@", Self.text(proxy)), "DNS: " + Self.text(dns), Lf("Интернет: %@", Self.text(internet)), "UDP: " + Self.text(udp),
             Lf("Загрузка: %@", Self.text(download)), Lf("Отдача: %@", Self.text(upload)),
             Lf("Утечка DNS: %@", Self.text(dnsLeak)), Lf("IPv6: %@", Self.text(ipv6Leak)),
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),

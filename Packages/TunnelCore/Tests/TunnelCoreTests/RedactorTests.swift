@@ -59,6 +59,21 @@ final class RedactorTests: XCTestCase {
         XCTAssertTrue(shared.contains("15.1s"))
     }
 
+    /// 5.0 beta 2: the owner's report read «…secure connection to <destination>» where iOS had said «to fail.»
+    func testTheSystemsOwnSentenceIsLeftAlone() {
+        for text in ["A TLS error caused the secure connection to fail.", "unable to open a connection to the server, try again"] {
+            XCTAssertEqual(Redactor.hideDestinations(text), text)
+        }
+        for (text, shown) in [
+            ("open connection to 203.0.113.7:443 using outbound/vless[A]: EOF", "open connection to <назначение> using outbound/vless[A]: EOF"),
+            ("inbound connection to printer:631", "inbound connection to <назначение>"),
+            ("inbound connection to site.example", "inbound connection to <назначение>"),
+            ("connection to [2001:db8::5]:53, again", "connection to <назначение>, again"),
+        ] {
+            XCTAssertEqual(Redactor.hideDestinations(text), shown)
+        }
+    }
+
     /// The core logs at «warn» by default; «info» lasts the diagnostic half hour only.
     func testTheDiagnosticLogLevelEndsByItself() throws {
         XCTAssertEqual(TunnelOptions().logLevel, "warn")

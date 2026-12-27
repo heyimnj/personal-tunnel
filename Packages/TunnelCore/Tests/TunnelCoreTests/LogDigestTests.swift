@@ -8,6 +8,18 @@ final class LogDigestTests: XCTestCase {
         XCTAssertEqual(LogDigest.dropUptime("[app] Подписка"), "[app] Подписка")
     }
 
+    /// 5.0 beta 2: most lines of the owner's log had no time; the core now writes it before each.
+    func testTheCoresTimeIsReadFromTheLine() {
+        let line = LogDigest.stamp("1798348823123 \u{1B}[31mERROR\u{1B}[0m[0031] [2639462006 15.12s] connection: closed")
+        XCTAssertEqual(line.date, Date(timeIntervalSince1970: 1_798_348_823.123))
+        XCTAssertEqual(LogDigest.dropUptime(LogText.clean(line.text)), "[2639462006 15.12s] connection: closed")
+        XCTAssertEqual(LogDigest.stamp("1798348823123 (tunnel) остановка, причина 1").text, "(tunnel) остановка, причина 1")
+        for other in ["ERROR[0031] router: something", "[app] Подписка", "12345 connections", "", "1798348823123"] {
+            XCTAssertNil(LogDigest.stamp(other).date)
+            XCTAssertEqual(LogDigest.stamp(other).text, other)
+        }
+    }
+
     func testRepeatedLinesStandOnceWithTheirCount() {
         let entries = [
             LogDigest.Entry(level: "ERROR", time: "12:00:01", text: "[11 1.2s] connection: dial tcp <host>: i/o timeout"),

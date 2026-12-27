@@ -11,6 +11,7 @@ import Foundation
 public enum TunnelText {
     /// Whole messages; `%@` stands for a value (a reason, an error, a name).
     public static let formats: [String] = [
+        "запуск, ядро %@, сборка %@",
         "запуск, ядро %@",
         "ядро расширения: %@",
         "запуск не удался: %@",

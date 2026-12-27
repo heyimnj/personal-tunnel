@@ -83,7 +83,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 try self.start(options: options)
                 defaults.removeObject(forKey: SharedKey.lastTunnelError)
                 let core = Bundle.main.object(forInfoDictionaryKey: "PersonalTunnelCore") as? String ?? "?"
-                self.event("запуск, ядро \(core)")
+                // 5.0 beta 2: with the build — the beta and the app write into the same log.
+                let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+                self.event("запуск, ядро \(core), сборка \(build)")
                 self.log("ядро расширения: \(core)")
                 self.startMemoryLog()
                 completionHandler(nil)

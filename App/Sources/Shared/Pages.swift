@@ -65,7 +65,7 @@ final class DiagnosticsViewController: UIViewController {
             note(Lf("Загрузка и отдача через %@, до 8 секунд в каждую сторону; расходует до 130 МБ трафика.", SpeedTest.host)),
             leaks, leaksDetail,
             action(L("Проверить утечки"), #selector(checkLeaks)),
-            note(L("Проверка обращается к bash.ws (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос.")),
+            note(L("Проверка обращается к bash.ws, а если он не ответил — к mullvad.net (кто разрешает имена) и к api6.ipify.org и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос.")),
             // 3.5.25 (the owner): no «Открыть журнал службы» — the log opens this page,
             // and the two led into each other without end.
             action(L("Скопировать отчёт"), #selector(copyReport)),
@@ -460,12 +460,15 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
         // 3.5: each line with its time; a line repeated stands once with its count
         // (masked first: lines that differ only by an address are the same then).
         let entries = App.shared.core.logs.map { line in
-            LogDigest.Entry(level: levels.indices.contains(Int(line.level)) ? levels[Int(line.level)] : "LOG", time: line.time, text: line.text)
+            LogDigest.Entry(level: levels.indices.contains(Int(line.level)) ? levels[Int(line.level)] : "LOG", time: line.reportTime, text: line.text)
         }
         var masked = shared(entries.map(\.text))
         if masked.count != entries.count { masked = entries.map { Redactor.forSharing($0.text, hosts: hosts) } }
         let log = LogDigest.collapse(zip(entries, masked).map { LogDigest.Entry(level: $0.level, time: $0.time, text: $1) })
         text += log
+        // 5.0 beta 2: a call or a voice mode that stays silent leaves no error; here it shows.
+        let udp = App.shared.core.udpLines
+        if !udp.isEmpty { text += ["", L("Соединения UDP (звонки, голос):")] + udp }
         if let paths = App.shared.paths {
             // 3.5: only the last three sessions of the extension, not its events of days ago.
             let all = TunnelEvents.read(TunnelEvents.file(paths))

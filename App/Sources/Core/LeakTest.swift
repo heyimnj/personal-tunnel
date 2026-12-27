@@ -3,7 +3,9 @@ import TunnelCore
 
 /// 3.8 beta 6 (the owner): «Проверка утечек» in «Диагностика», on demand only.
 /// DNS: names made up for the test are looked up through the system (the tunnel's
-/// DNS while it runs); bash.ws tells which resolvers asked and from where.
+/// DNS while it runs); bash.ws tells which resolvers asked and from where. 5.0 beta 2
+/// (the owner: «A TLS error caused the secure connection to fail»): bash.ws was in order,
+/// the VPN's server did not reach it — then mullvad.net is asked the same.
 /// IPv6: the device's IPv6 address as a site sees it, its country and network beside
 /// the VPN's (the address the DNS test came from).
 enum LeakTest {
@@ -17,11 +19,28 @@ enum LeakTest {
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForRequest = 8
         return URLSession(configuration: configuration)
     }()
 
     static func dns() async throws -> DNSLeakReport {
+        if let report = try? await bash(), !report.resolvers.isEmpty { return report }
+        try Task.checkCancellation()
+        if let report = try? await mullvad(), !report.resolvers.isEmpty { return report }
+        // Neither the system's words nor its red: a silent service says nothing about a leak.
+        throw ImportError(L("Сервис проверки не ответил."))
+    }
+
+    /// A name made up for the test is asked for over HTTPS: who looked it up comes in the answer.
+    private static func mullvad() async throws -> DNSLeakReport? {
+        var request = URLRequest(url: URL(string: "https://\(UUID().uuidString.lowercased()).dnsleak.am.i.mullvad.net/")!)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (resolvers, _) = try await session.data(for: request)
+        let address = try? await session.data(from: URL(string: "https://am.i.mullvad.net/json")!).0
+        return DNSLeakReport.parse(mullvad: resolvers, address: address)
+    }
+
+    private static func bash() async throws -> DNSLeakReport {
         let (idData, _) = try await session.data(from: URL(string: "https://bash.ws/id")!)
         let id = String(decoding: idData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty, id.allSatisfy({ $0.isLetter || $0.isNumber }) else { throw ImportError(L("Сервис проверки не ответил.")) }
