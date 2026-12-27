@@ -1115,15 +1115,54 @@ final class FilePicker: NSObject, UIDocumentPickerDelegate {
 }
 
 /// «Управление подписками».
+///
+/// PTLab 3.41 (the mock-up the owner approved on 27.12), in the modern style: a line a subscription, its actions on
+/// its own page; the own servers apart. Whether the provider gets the device's data is on «Конфиденциальность» only.
 final class SubscriptionsViewController: FormViewController {
-    init() { super.init(title: L("Управление подписками")) }
+    init() {
+        super.init(title: L("Управление подписками"))
+        accented = Trial.pages
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if accented {
+            let add = UIBarButtonItem(image: UIImage(systemName: "plus"), primaryAction: UIAction { [weak self] _ in if let self { AddServerFlow.present(from: self) } })
+            add.accessibilityLabel = L("Добавить сервер или подписку")
+            navigationItem.rightBarButtonItem = add
+        }
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
     }
 
+    private func page() -> [FormSection] {
+        // Subscriptions without servers are not shown (1.x left empty placeholders behind).
+        let shown = App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }
+        func open(_ id: Int64) -> () -> Void {
+            { [weak self] in self?.navigationController?.pushViewController(SubscriptionDetailsViewController(id), animated: true) }
+        }
+        let subscriptions = shown.filter { !$0.isOwnServer }, servers = shown.filter(\.isOwnServer)
+        var sections: [FormSection] = []
+        if !subscriptions.isEmpty {
+            sections.append(FormSection(L("Подписки"), subscriptions.map { .symbol("folder", .lined(title: $0.name, note: Self.summary($0), action: open($0.id))) }))
+        }
+        if !servers.isEmpty {
+            sections.append(FormSection(L("Свои серверы"), servers.map { .link(symbol: "server.rack", title: $0.name, action: open($0.id)) }))
+        }
+        var update: [FormRow] = [
+            .button(title: L("Обновить подписки"), destructive: false) { App.shared.refreshAll() },
+            .symbol("arrow.clockwise", .toggle(title: L("Автообновление"), get: { Prefs.autoUpdateSubscriptions }, set: { [weak self] in
+                Prefs.autoUpdateSubscriptions = $0
+                self?.rebuild()
+            })),
+            updateNote,
+        ]
+        if Prefs.autoUpdateSubscriptions { update.append(updateTime) }
+        sections.append(FormSection(L("Обновление"), update))
+        return sections
+    }
+
     override func build() -> [FormSection] {
+        if accented { return page() }
         if look == .cards { return trialBuild() }
         var sections = [FormSection([
             .button(title: L("Добавить сервер или подписку"), destructive: false) { [weak self] in
@@ -1179,12 +1218,16 @@ final class SubscriptionsViewController: FormViewController {
     }
 
     private var updateRows: [FormRow] {
-        [
-            .toggle(title: L("Автообновление подписок"), get: { Prefs.autoUpdateSubscriptions }, set: { Prefs.autoUpdateSubscriptions = $0 }),
-            .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную.")),
-            .picker(title: L("Время обновления"), options: Prefs.subscriptionUpdateOptions,
-                    get: { String(Prefs.subscriptionUpdateHour) }, set: { Prefs.subscriptionUpdateHour = Int($0) ?? SubscriptionSchedule.everyDay }),
-        ]
+        [.toggle(title: L("Автообновление подписок"), get: { Prefs.autoUpdateSubscriptions }, set: { Prefs.autoUpdateSubscriptions = $0 }), updateNote, updateTime]
+    }
+
+    private var updateNote: FormRow {
+        .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную."))
+    }
+
+    private var updateTime: FormRow {
+        .picker(title: L("Время обновления"), options: Prefs.subscriptionUpdateOptions,
+                get: { String(Prefs.subscriptionUpdateHour) }, set: { Prefs.subscriptionUpdateHour = Int($0) ?? SubscriptionSchedule.everyDay })
     }
 
     private var topActions: FormSection {
@@ -1332,20 +1375,32 @@ final class SubscriptionsViewController: FormViewController {
     }
 }
 
+private extension Subscription {
+    /// A server added by itself, not the only one of a subscription that is updated.
+    var isOwnServer: Bool { isStandalone && !isRemote }
+}
+
 /// PTLab 3.22, inner pages 2 and 4: one subscription — its numbers and its actions.
+/// PTLab 3.41: this is where a line of «Управление подписками» leads.
 final class SubscriptionDetailsViewController: FormViewController {
     private let id: Int64
 
     init(_ id: Int64) {
         self.id = id
         super.init(title: App.shared.library.subscription(id)?.name ?? L("Подписка"))
+        accented = Trial.pages
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in
             guard let self else { return }
-            if App.shared.library.subscription(self.id) == nil { self.navigationController?.popViewController(animated: true) } else { self.rebuild() }
+            guard let subscription = App.shared.library.subscription(self.id) else {
+                self.navigationController?.popViewController(animated: true)
+                return
+            }
+            if self.title != subscription.name { self.title = subscription.name }
+            self.rebuild()
         }
     }
 
@@ -1357,13 +1412,13 @@ final class SubscriptionDetailsViewController: FormViewController {
     override func build() -> [FormSection] {
         guard let subscription = App.shared.library.subscription(id) else { return [] }
         let id = self.id
-        var rows = SubscriptionsViewController.facts(subscription, signs: true)
-        if let identity = SubscriptionsViewController.identityRow(subscription, signs: true) { rows.append(identity) }
+        // An own server has no numbers of its own.
+        var rows = accented && subscription.isOwnServer ? [] : SubscriptionsViewController.facts(subscription, signs: true)
+        if !accented, let identity = SubscriptionsViewController.identityRow(subscription, signs: true) { rows.append(identity) }
         var actions: [FormRow] = [.symbol("pencil", .button(title: L("Изменить"), destructive: false) { [weak self] in self?.edit() })]
         if subscription.isRemote { actions.append(.symbol("arrow.clockwise", .button(title: L("Обновить"), destructive: false) { App.shared.refresh(id) })) }
-        return [
-            FormSection(footer: subscription.warnings.first, rows),
-            FormSection(actions),
+        return (rows.isEmpty ? [] : [FormSection(footer: subscription.warnings.first, rows)]) + [
+            FormSection(footer: rows.isEmpty ? subscription.warnings.first : nil, actions),
             FormSection([.button(title: L("Удалить"), destructive: true) { [weak self] in
                 guard let self else { return }
                 let alert = UIAlertController(title: nil, message: Lf("Удалить «%@»?", "\(subscription.name)"), preferredStyle: .alert)

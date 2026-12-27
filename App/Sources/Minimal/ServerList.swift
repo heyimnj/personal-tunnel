@@ -257,6 +257,8 @@ private final class ActionPlate: UIView {
     var tint: UIColor = SurfaceView.card {
         didSet { shownTint = -1 }
     }
+    /// PTLab 3.41: the colour is a see-through veil and stays one (drawn at full strength it was a white plate).
+    var veiled = false
     private var shownTint: CGFloat = -1
 
     override init(frame: CGRect) {
@@ -337,7 +339,7 @@ private final class ActionPlate: UIView {
         let colour = SurfaceView.cardShown(frame.width, travel: fullWidth)
         if abs(colour - shownTint) > 0.004 {
             shownTint = colour
-            backgroundColor = tint.withAlphaComponent(colour)
+            backgroundColor = tint.withAlphaComponent(veiled ? colour * tint.resolvedColor(with: traitCollection).cgColor.alpha : colour)
         }
         var right = frame.width - 4
         for button in buttons.reversed() {
@@ -413,6 +415,10 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     /// The card's colour, which the plate takes.
     var tileColor: UIColor = SurfaceView.card {
         didSet { if tileColor != oldValue { plate.tint = tileColor } }
+    }
+    /// It is a see-through veil (`TrialGroup.fill`).
+    var tileVeiled = false {
+        didSet { plate.veiled = tileVeiled }
     }
     var onOpen: ((SwipeRow) -> Void)?
     /// 3.8 beta 4 (the owner, for the rules): with this, a long swipe (past half the

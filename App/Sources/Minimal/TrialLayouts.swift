@@ -39,6 +39,10 @@ enum Trial {
         return false
         #endif
     }
+    /// PTLab 3.41: «Подключение», «Правила», «Управление подписками» and «Конфиденциальность» by the owner's mock-up
+    /// (27.12), in the modern style only: the classic one keeps its own settings and the rules' page as it was. Once
+    /// accepted, `appearance` goes and this is `Prefs.style == .minimal`.
+    static var pages: Bool { appearance && Prefs.style == .minimal }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).

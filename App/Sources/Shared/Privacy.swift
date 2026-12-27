@@ -20,13 +20,19 @@ final class PrivacyViewController: FormViewController {
         ]
         for subscription in App.shared.library.subscriptions where subscription.isRemote {
             let id = subscription.id
-            device.append(.toggle(title: subscription.name, get: { App.shared.library.subscription(id)?.sendsDeviceIdentity ?? true }, set: { value in
+            let row = FormRow.toggle(title: subscription.name, get: { App.shared.library.subscription(id)?.sendsDeviceIdentity ?? true }, set: { value in
                 App.setSendsDeviceData(value, for: id)
-            }))
+            })
+            device.append(Trial.pages ? .symbol("iphone", row) : row)
         }
         // 3.5.23: the HWID is shown here (it was on «Сетевая активность», now gone).
         device.append(.value(title: "HWID", detail: { let id = DeviceIdentity.hwid; return id.count > 8 ? String(id.prefix(4)) + "…" + String(id.suffix(4)) : id }))
-        return [
+        let identity = FormSection(L("Передавать данные устройства провайдеру"),
+                                   footer: L("Передаются HWID и модель iPhone, версия iOS и язык — только если без них панель не отдаёт серверы. Без этих данных некоторые панели не отдают серверы или считают iPhone новым устройством. «Для новых подписок» — значение по умолчанию на экране добавления. Изменение действует со следующего обновления подписки."),
+                                   device)
+        // PTLab 3.41 (the owner, 27.12): in the modern style this comes first, and is nowhere else.
+        var sections: [FormSection] = Trial.pages ? [identity] : []
+        sections += [
             FormSection(L("Что приложение не собирает"), [
                 .note(L("Нет аналитики, телеметрии, рекламы и учётных записей. У приложения нет своего сервера: разработчик ничего не получает.")),
             ]),
@@ -39,9 +45,9 @@ final class PrivacyViewController: FormViewController {
             FormSection(L("Что получает провайдер подписки"), [
                 .note(L("Ваш IP-адрес и запрос от имени клиента INCY или Happ: так панели отдают все серверы. С «Передавать данные устройства провайдеру» ещё HWID (у каждой новой подписки свой) и модель iPhone; версию iOS и язык — только если без них панель не отдала серверы. Перед добавлением приложение показывает хост подписки и спрашивает про эти данные.")),
             ]),
-            FormSection(L("Передавать данные устройства провайдеру"),
-                        footer: L("Передаются HWID и модель iPhone, версия iOS и язык — только если без них панель не отдаёт серверы. Без этих данных некоторые панели не отдают серверы или считают iPhone новым устройством. «Для новых подписок» — значение по умолчанию на экране добавления. Изменение действует со следующего обновления подписки."),
-                        device),
+        ]
+        if !Trial.pages { sections.append(identity) }
+        sections += [
             FormSection(L("Что хранится на iPhone"), [
                 .note(L("Подписки, серверы и их ключи — в общей папке приложения и VPN-расширения (App Group), под защитой файлов iOS; в резервные копии iCloud и компьютера они не попадают. HWID — только в Keychain этого устройства. Своих копий конфигурации ядро не делает. Настройки, «Мои сети» и последние результаты пинга — в UserDefaults; суммы трафика по времени и итог последнего сеанса — без адресов. Короткий журнал расширения — последние 200 строк, без адресов. Статистика по сайтам и соединения — только в памяти. Резервная копия создаётся, только когда вы её сохраните."))
             ]),
@@ -59,6 +65,7 @@ final class PrivacyViewController: FormViewController {
                 .button(title: L("Удалить все данные"), destructive: true) { [weak self] in self?.confirmErase() },
             ]),
         ]
+        return sections
     }
 
     private func confirmErase() {

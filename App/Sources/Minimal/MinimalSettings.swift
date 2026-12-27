@@ -892,6 +892,13 @@ final class NetworkSettingsViewController: FormViewController {
     init(_ part: Part) {
         self.part = part
         super.init(title: part.title)
+        accented = part == .connection && Trial.pages
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Back from «Мои сети»: how many there are.
+        if accented { rebuild() }
     }
 
     private var modeNote: String {
@@ -917,25 +924,71 @@ final class NetworkSettingsViewController: FormViewController {
         ]
     }
 
+    /// What goes past the VPN: here and, since PTLab 3.41, on «Правила».
+    static var bypassNote: String { L("Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN.") }
+    static var localNote: String { L("Принтеры, AirPlay, роутер и другие устройства домашней сети доступны мимо VPN. После изменения переподключите VPN.") }
+
     private func routingSections() -> [FormSection] {
         let changed = { App.shared.networkSettingsChanged() }
         return [
             FormSection(L("Маршрутизация и DNS"), [
                 .toggle(title: L("Обход российских сайтов"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() }),
-                .note(L("Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN.")),
+                .note(Self.bypassNote),
                 .toggle(title: L("Без QUIC через VPN"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() }),
                 .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
                 .toggle(title: L("Не пускать мимо VPN"), get: { Prefs.secureDNS }, set: { Prefs.secureDNS = $0; App.shared.tunnel.applySettings() }),
                 // 3.5.23 (the owner did not remember what it is for).
                 .note(L("iOS не даёт приложениям обойти VPN для адресов, которые идут через туннель: например, отправить DNS-запрос напрямую в сеть Wi-Fi или оператора. Защищает от утечек DNS. С Kill switch и так всё идёт через VPN. Действует со следующего подключения.")),
                 .toggle(title: L("Локальная сеть"), get: { Prefs.localNetwork }, set: { Prefs.localNetwork = $0; changed() }),
-                .note(L("Принтеры, AirPlay, роутер и другие устройства домашней сети доступны мимо VPN. После изменения переподключите VPN.")),
+                .note(Self.localNote),
             ]),
             // 3.9 (the owner): «DNS вне туннеля» moved to «DNS».
         ]
     }
 
+    /// PTLab 3.41, by the mock-up the owner approved (27.12): each group under its own name, the two protections side by
+    /// side. «Обход российских сайтов» and «Локальная сеть» are in «Правила»: they say what goes past the VPN.
+    private func connectionPage() -> [FormSection] {
+        let changed = { App.shared.networkSettingsChanged() }
+        let kill = Prefs.killSwitch
+        let networks = FormRow.symbol("house", .item(title: L("Мои сети"), detail: "\(Prefs.trustedNetworks.count)") { [weak self] in
+            self?.navigationController?.pushViewController(TrustedNetworksViewController(), animated: true)
+        })
+        // With the kill switch on everything goes through the VPN anyway; its own value waits underneath.
+        let only = FormRow.symbol("lock.shield", .toggle(title: L("Не пускать мимо VPN"), get: { Prefs.killSwitch || Prefs.secureDNS },
+                                                         set: { Prefs.secureDNS = $0; App.shared.tunnel.applySettings() }))
+        return [
+            FormSection(L("Автоподключение"), [
+                .symbol("wifi", .toggle(title: L("В неизвестных Wi-Fi"), get: { Prefs.autoConnect }, set: { [weak self] in
+                    Prefs.autoConnect = $0
+                    App.shared.tunnel.applySettings()
+                    self?.rebuild()
+                })),
+                .note(L("VPN включается сам при подключении к Wi-Fi не из «Моих сетей». В своих сетях и по сотовой связи сам не включается. Выключили VPN кнопкой в неизвестной сети — в ней он не включится сам, пока вы снова не включите его.")),
+                Prefs.autoConnect ? networks : .dimmed(locked: false, networks),
+            ]),
+            FormSection(L("Защита"), footer: kill ? L("Kill switch уже включает «Не пускать мимо VPN».") : nil, [
+                .symbol("power", .toggle(title: L("Kill switch"), get: { Prefs.killSwitch }, set: { [weak self] in
+                    Prefs.killSwitch = $0
+                    App.shared.tunnel.applySettings()
+                    self?.rebuild()
+                })),
+                .note(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения.")),
+                kill ? .dimmed(locked: true, only) : only,
+                .note(L("iOS не даёт приложениям обойти VPN для адресов, которые идут через туннель: например, отправить DNS-запрос напрямую в сеть Wi-Fi или оператора. Защищает от утечек DNS. С Kill switch и так всё идёт через VPN. Действует со следующего подключения.")),
+            ]),
+            FormSection(L("Трафик через VPN"), [
+                .symbol("scissors", .picker(title: L("Фрагментация TLS"), options: Prefs.tlsFragmentOptions, get: { Prefs.tlsFragment.rawValue },
+                                            set: { Prefs.tlsFragment = TLSFragment(rawValue: $0) ?? .off; changed() })),
+                .note(Prefs.tlsFragmentNote),
+                .symbol("bolt.slash", .toggle(title: L("Без QUIC"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() })),
+                .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
+            ]),
+        ] + pingSections()
+    }
+
     override func build() -> [FormSection] {
+        if accented { return connectionPage() }
         switch part {
         case .ping: return pingSections()
         case .routing: return routingSections()

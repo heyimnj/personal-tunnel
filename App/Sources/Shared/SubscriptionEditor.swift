@@ -170,6 +170,15 @@ final class SubscriptionEditorViewController: UITableViewController {
         section == 2 ? L("Перетащите сервер за полоски справа. Закреплённые серверы остаются сверху. Новый порядок включает ручную сортировку.") : nil
     }
 
+    /// PTLab 3.41: the groups' names and the note in the app's own font, as on the other pages.
+    override func tableView(_: UITableView, willDisplayHeaderView view: UIView, forSection _: Int) {
+        if Trial.appearance { FormViewController.applyFont(to: view) }
+    }
+
+    override func tableView(_: UITableView, willDisplayFooterView view: UIView, forSection _: Int) {
+        if Trial.appearance { FormViewController.applyFont(to: view) }
+    }
+
     private var wallpaper: UIImageView?
 
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {

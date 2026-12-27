@@ -34,13 +34,26 @@ enum FormRow {
     /// A long value (key, UUID, address) typed under its title and wrapping, so it is
     /// seen whole.
     case text(title: String, placeholder: String, get: () -> String, set: (String) -> Void, keyboard: UIKeyboardType)
+    /// PTLab 3.41: a page with a small line under its name.
+    case lined(title: String, note: String, action: () -> Void)
+    /// PTLab 3.41: the same with what is set on the right (`warns`: in orange, something is missing). Swiped from the
+    /// right it is deleted, inside its card; `delete` changes the data, the list takes the row away itself.
+    case entry(title: String, note: String, value: String, warns: Bool, delete: () -> Void, action: () -> Void)
+    /// PTLab 3.41: one of a list, taken out of it by the ✕ on its right; `remove` changes the data only, as above.
+    case crossed(title: String, remove: () -> Void)
+    /// PTLab 3.41: typed right in the list. «Return», or leaving the field, hands it over; true: taken.
+    case adder(placeholder: String, keyboard: UIKeyboardType, add: (String) -> Bool)
     /// Any row with a symbol in front of it, in the settings' icon style.
     indirect case symbol(String, FormRow)
+    /// PTLab 3.41: a row that changes nothing as things are set now; `locked`: its switch cannot be moved either.
+    indirect case dimmed(locked: Bool, FormRow)
 
     /// The row without its symbol.
     var bare: FormRow {
-        if case let .symbol(_, row) = self { return row.bare }
-        return self
+        switch self {
+        case let .symbol(_, row), let .dimmed(_, row): return row.bare
+        default: return self
+        }
     }
 }
 
@@ -119,6 +132,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     private var quietly = false
     /// PTLab 3.20: the page takes the trial look of its rows (`Trial.forms`); the lab's own page does not.
     var arranges = true
+    /// PTLab 3.41 (the mock-up the owner approved): what is pressed or typed on the page is in the accent's ink.
+    var accented = false
     /// PTLab 3.23: the page wears the inner look (Home's background, the outer capsules) —
     /// the settings' inner pages and the edit pages; not the settings' root (Home's own
     /// background lies under it already) nor the import's question.
@@ -330,6 +345,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return palette[sum % palette.count]
     }
 
+    /// Nothing but these rows has gone (`step` −1) or come (1): the table takes them alone; else it draws everything anew.
+    private static func differ(_ old: [FormSection], _ new: [FormSection], only paths: [IndexPath], by step: Int) -> Bool {
+        old.count == new.count && old.indices.allSatisfy { section in
+            new[section].rows.count - old[section].rows.count == step * paths.filter { $0.section == section }.count
+        }
+    }
+
     /// 3.8 beta 2: the list without one row, the row (or its emptied section) fading
     /// out in place instead of the whole list being redrawn.
     func rebuild(removingRowAt path: IndexPath) {
@@ -341,14 +363,43 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.8 beta 5 (the owner: a jerk once the rule was gone): the row closes up
         // (`.top`: the rows below slide up into its place); a list that changes shape
         // (the last rule gone, «Пока нет правил» in its place) fades to its new rows.
-        if new.count == old.count, path.section < new.count, new[path.section].rows.count == old[path.section].rows.count - 1 {
-            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: .top) }
+        // PTLab 3.41: in one card with others; its note may go with it, and the table draws a note anew only with the rest.
+        let card = InnerLook.on && dressed
+        if Self.differ(old, new, only: [path], by: -1), !card || new[path.section].footer == old[path.section].footer {
+            tableView.performBatchUpdates { tableView.deleteRows(at: [path], with: card ? .fade : .top) }
+            if card { InnerLook.settle(tableView) }
         } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
             tableView.performBatchUpdates { tableView.deleteSections(IndexSet(integer: path.section), with: .top) }
         } else {
             UIView.transition(with: tableView, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
         }
     }
+    /// PTLab 3.41: rows that came slide in, and nothing else is redrawn: a field being typed in keeps the keyboard.
+    func rebuild(insertingRowsAt paths: [IndexPath]) {
+        let old = sections
+        quietly = true
+        sections = build()
+        quietly = false
+        guard isViewLoaded else { return }
+        guard Self.differ(old, sections, only: paths, by: 1) else {
+            // Something else changed as well.
+            let typing = FormAdder.first(in: tableView)?.isFirstResponder == true
+            tableView.reloadData()
+            tableView.layoutIfNeeded()
+            if typing { FormAdder.first(in: tableView)?.becomeFirstResponder() }
+            return
+        }
+        guard !paths.isEmpty else { return }
+        tableView.performBatchUpdates { tableView.insertRows(at: paths, with: .fade) }
+        if dressed { InnerLook.settle(tableView) }
+        // The field below them stays in sight above the keyboard.
+        guard let last = paths.last, last.section < sections.count, last.row + 1 < sections[last.section].rows.count else { return }
+        tableView.scrollToRow(at: IndexPath(row: last.row + 1, section: last.section), at: .none, animated: true)
+    }
+
+    /// PTLab 3.41: the row of a card swiped aside (`FormRow.entry`); one at a time, and a tap anywhere puts it back.
+    private weak var swiped: SwipeRow?
+
     /// 3.5.27 (the owner): a switch whose setting redraws the list (AMOLED, the
     /// app lock) lost its glass press — the list was rebuilt under the finger and the
     /// switch replaced mid-animation. The list now waits for the switch to settle.
@@ -364,7 +415,9 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self else { return }
             self.reloadPending = false
-            self.tableView.reloadData()
+            guard Trial.appearance else { self.tableView.reloadData(); return }
+            // PTLab 3.41: another row dims, or a row comes: not all at once.
+            UIView.transition(with: self.tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
         }
     }
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
@@ -379,6 +432,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         if !scrollView.showsVerticalScrollIndicator { scrollView.showsVerticalScrollIndicator = true }
+        if swiped?.isOpen == true { swiped?.close(animated: true) }
         #if LAB
         if BackSwipe.watched === scrollView {
             BackSwipe.report(scrollView, L("первое касание"))
@@ -512,7 +566,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         Self.applyFont(to: view)
     }
 
-    private static func applyFont(to view: UIView) {
+    static func applyFont(to view: UIView) {
         guard let view = view as? UITableViewHeaderFooterView else { return }
         if var content = view.contentConfiguration as? UIListContentConfiguration {
             content.textProperties.font = Theme.font(13)
@@ -554,8 +608,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let row = sections[indexPath.section].rows[indexPath.row]
+        var row = sections[indexPath.section].rows[indexPath.row]
+        var locked: Bool?
+        if case let .dimmed(still, inner) = row {
+            row = inner
+            locked = still
+        }
         let cell = makeCell(row, symbol: nil)
+        defer { if let locked { Self.dim(cell, locked: locked) } }
         guard var content = cell.contentConfiguration as? UIListContentConfiguration, let title = content.text else { return cell }
         let look = self.look
         if look == .cards, inner == .compact, case let .picker(title, options, get, set) = row.bare, options.count <= 3 {
@@ -596,6 +656,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return cell
     }
 
+    private static func dim(_ cell: UITableViewCell, locked: Bool) {
+        cell.contentView.alpha = 0.45
+        // A switch that is off duty is dimmed by iOS itself.
+        if locked, let toggle = cell.accessoryView as? UISwitch { toggle.isEnabled = false } else { cell.accessoryView?.alpha = 0.45 }
+    }
+
     /// The symbol in front of a hand-built row (fields), as `content.image` is for the rest.
     private static func iconView(_ symbol: String?, tinted: Bool = false) -> UIView? {
         guard let symbol else { return nil }
@@ -607,6 +673,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     private func makeCell(_ row: FormRow, symbol: String?) -> UITableViewCell {
         if case let .symbol(name, inner) = row { return makeCell(inner, symbol: name) }
+        if case let .dimmed(_, inner) = row { return makeCell(inner, symbol: symbol) }
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         cell.backgroundColor = FormViewController.cellColor
         cell.selectionStyle = .none
@@ -615,7 +682,56 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         content.textProperties.color = Theme.text
         if let symbol { content.image = FormViewController.icon(symbol) }
         switch row {
-        case .symbol: break
+        case .symbol, .dimmed: break
+        case let .lined(title, note, _):
+            let image = content.image
+            content = .subtitleCell()
+            content.image = image
+            content.text = title
+            content.textProperties.font = Theme.font(17)
+            content.textProperties.color = Theme.text
+            content.secondaryText = note
+            content.secondaryTextProperties.font = Theme.font(13)
+            content.secondaryTextProperties.color = .secondaryLabel
+            content.textToSecondaryTextVerticalPadding = 2
+            content.directionalLayoutMargins.top = 10
+            content.directionalLayoutMargins.bottom = 10
+            cell.accessoryType = .disclosureIndicator
+            cell.selectionStyle = .default
+        case let .entry(title, note, value, warns, delete, _):
+            cell.selectionStyle = .default
+            cell.contentView.clipsToBounds = true
+            let row = FormEntryRow(title: title, note: note, value: value, warns: warns,
+                                   width: tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right)
+            row.onOpen = { [weak self] row in
+                guard let self, self.swiped !== row else { return }
+                self.swiped?.close(animated: true)
+                self.swiped = row
+            }
+            row.fullSwipe = { [weak self, weak cell] in
+                guard let self else { return }
+                delete()
+                if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
+            }
+            cell.contentView.addSubview(row)
+            row.pin(to: cell.contentView, insets: UIEdgeInsets(top: FormEntryRow.margin, left: 0, bottom: FormEntryRow.margin, right: 0))
+            row.heightAnchor.constraint(equalToConstant: row.contentHeight).isActive = true
+            return cell
+        case let .crossed(title, remove):
+            content.text = title
+            cell.accessoryView = FormCross(Lf("Убрать %@", title)) { [weak self, weak cell] in
+                Haptics.tap()
+                guard let self else { return }
+                remove()
+                if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
+            }
+        case let .adder(placeholder, keyboard, add):
+            let field = FormAdder(placeholder: placeholder, keyboard: keyboard, add: add)
+            let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol ?? "plus", tinted: true), field].compactMap { $0 })
+            cell.contentView.addSubview(stack)
+            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 20, bottom: 11, right: 16))
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
+            return cell
         case let .link(own, title, _):
             content.text = title
             if let own { content.image = FormViewController.icon(own) }
@@ -763,7 +879,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             content.textProperties.color = .secondaryLabel
         case let .button(title, destructive, _):
             content.text = title
-            content.textProperties.color = destructive ? .systemRed : Theme.text
+            content.textProperties.color = destructive ? .systemRed : accented ? Theme.accentInk : Theme.text
             cell.selectionStyle = .default
         case let .value(title, detail):
             content.text = title
@@ -816,6 +932,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             field.spellCheckingType = .no
             field.clearButtonMode = .whileEditing
             field.addAction(UIAction { [weak field] _ in set(field?.text ?? "") }, for: .editingChanged)
+            if accented {
+                field.textColor = Theme.accentInk
+                if keyboard == .default { field.autocapitalizationType = .sentences }
+                // «Done» puts the keyboard away: with something to do at that, the field does it itself.
+                field.returnKeyType = .done
+                field.addAction(UIAction { _ in }, for: .editingDidEndOnExit)
+            }
             if stacked {
                 // 2: the name small above the value.
                 field.textAlignment = .natural
@@ -912,6 +1035,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.23 (the owner: a row stayed dimmed all the way to the next page): the
         // shade goes the moment the finger lifts, as in iOS's own Settings.
         tableView.deselectRow(at: indexPath, animated: false)
+        if let swiped, swiped.isOpen {
+            swiped.close(animated: true)
+            return
+        }
         if let info = infos[indexPath], look != .single, look != .summary, let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
             Haptics.tap()
             InfoBubble.show(info, under: cell, in: view.window ?? view)
@@ -919,9 +1046,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
-        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action):
+        case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action),
+             let .lined(_, _, action), let .entry(_, _, _, _, _, action):
             Haptics.tap()
             action()
+        case .adder:
+            // Beside the field, on the plus.
+            (tableView.cellForRow(at: indexPath)?.contentView).flatMap(FormAdder.first(in:))?.becomeFirstResponder()
         case let .check(_, _, action):
             Haptics.tap()
             action()
@@ -1161,6 +1292,7 @@ final class FormSwipeRow: SwipeRow {
         // PTLab 3.24 (the owner: a new rule stayed a white plate): the inner pages' veil.
         let fill = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
         tileColor = fill
+        tileVeiled = InnerLook.on
         card.backgroundColor = fill
         InnerLook.edge(card)
         card.layer.cornerRadius = 14
@@ -1190,6 +1322,119 @@ final class FormSwipeRow: SwipeRow {
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// PTLab 3.41: a line of a card (`FormRow.entry`) that is swiped aside inside the card, as a server is in its subscription's.
+final class FormEntryRow: SwipeRow {
+    /// The room left for the actions' plate between it and the card's edges.
+    static let margin: CGFloat = 6
+    private static let chevron = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+
+    init(title: String, note: String, value: String, warns: Bool, width: CGFloat) {
+        super.init(frame: .zero)
+        cardInset = Self.margin
+        tileRadius = InnerLook.radius - Self.margin
+        tileColor = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
+        tileVeiled = InnerLook.on
+        let plate = UIView()
+        front.addSubview(plate)
+        host = plate
+        let name = UILabel(title, font: Theme.font(17), color: Theme.text)
+        name.lineBreakMode = .byTruncatingTail
+        let small = UILabel(note, font: Theme.font(13), color: .secondaryLabel)
+        small.numberOfLines = 2
+        let state = UILabel(value, font: Theme.font(15), color: warns ? .systemOrange : .secondaryLabel)
+        state.lineBreakMode = .byTruncatingTail
+        state.setContentHuggingPriority(.required, for: .horizontal)
+        state.setContentCompressionResistancePriority(UILayoutPriority(751), for: .horizontal)
+        let chevron = UIImageView(image: Self.chevron)
+        chevron.tintColor = .tertiaryLabel
+        chevron.setContentHuggingPriority(.required, for: .horizontal)
+        chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let texts = UIStackView(.vertical, spacing: 2, alignment: .fill, [name, small])
+        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [texts, state, chevron])
+        sliding.addSubview(line)
+        let left = 20 - Self.margin, right = 16 - Self.margin, side: CGFloat = 0.45
+        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: left, bottom: 0, right: right))
+        state.widthAnchor.constraint(lessThanOrEqualTo: line.widthAnchor, multiplier: side).isActive = true
+        // As tall as its two or three lines of text at this width.
+        let whole = width - 2 * Self.margin - left - right
+        let open = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+        let rest = whole - min(ceil(state.sizeThatFits(open).width), whole * side) - ceil(chevron.sizeThatFits(open).width) - 16
+        let texted = name.sizeThatFits(open).height + 2 + small.sizeThatFits(CGSize(width: max(60, rest), height: .greatestFiniteMagnitude)).height
+        contentHeight = max(48, ceil(texted) + 8)
+        actions = [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.flyAway() }]
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+}
+
+/// PTLab 3.41: the ✕ of `FormRow.crossed`: small, and taking the finger as widely as any button.
+final class FormCross: UIButton {
+    init(_ label: String, _ action: @escaping () -> Void) {
+        super.init(frame: CGRect(x: 0, y: 0, width: 20, height: 44))
+        setImage(UIImage(systemName: "xmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)), for: .normal)
+        tintColor = .secondaryLabel
+        accessibilityLabel = label
+        addAction(UIAction { _ in action() }, for: .touchUpInside)
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    override func point(inside point: CGPoint, with _: UIEvent?) -> Bool { bounds.insetBy(dx: -14, dy: 0).contains(point) }
+}
+
+/// PTLab 3.41: the field of `FormRow.adder`. What is typed goes at «Return», and the keyboard stays for the next one; what
+/// is left in it goes as the field is left.
+final class FormAdder: UITextField, UITextFieldDelegate {
+    private let add: (String) -> Bool
+    /// Not taken as it stands: it waits to be put right, and is not asked about twice.
+    private var refused: String?
+
+    init(placeholder: String, keyboard: UIKeyboardType, add: @escaping (String) -> Bool) {
+        self.add = add
+        super.init(frame: .zero)
+        self.placeholder = placeholder
+        accessibilityLabel = placeholder
+        font = Theme.font(17)
+        textColor = Theme.accentInk
+        keyboardType = keyboard
+        returnKeyType = .done
+        autocapitalizationType = .none
+        autocorrectionType = .no
+        spellCheckingType = .no
+        smartDashesType = .no
+        clearButtonMode = .whileEditing
+        delegate = self
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    private func hand() {
+        let typed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty, typed != refused else { return }
+        // Emptied first: the list may be drawn anew, and the field left, while it is being taken.
+        text = ""
+        guard !add(typed) else { return }
+        refused = typed
+        text = typed
+    }
+
+    func textFieldShouldReturn(_: UITextField) -> Bool {
+        if (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { resignFirstResponder() } else { hand() }
+        return false
+    }
+
+    func textFieldDidEndEditing(_: UITextField) { hand() }
+
+    static func first(in view: UIView) -> FormAdder? {
+        if let field = view as? FormAdder { return field }
+        for inner in view.subviews { if let found = first(in: inner) { return found } }
+        return nil
+    }
 }
 
 /// 3.8 beta 6: a menu button that says when its menu closes (to redraw its value

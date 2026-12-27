@@ -61,6 +61,7 @@ enum LabFilm {
             case "parts": await parts(window)
             case "checks": await checks(window)
             case "look": await look(window)
+            case "pages": await settings(window)
             default: await run(window)
             }
         }
@@ -742,6 +743,175 @@ enum LabFilm {
         Prefs.resetBackgrounds()
         Prefs.theme = theme
         await pause(0.8)
+    }
+
+    /// PTLab 3.41, alone: the settings pages of the mock-up approved on 27.12, in Russian on light and in English on dark.
+    @MainActor
+    private static func settings(_ window: UIWindow) async {
+        await pause(2.5)
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        guard var remote = subscription(9), let first = remote.nodes.first else { exit(1) }
+        let gb: Int64 = 1_073_741_824
+        remote.url = "https://example.com/lab"
+        remote.info.downloadBytes = 41 * gb
+        remote.info.uploadBytes = 5 * gb
+        remote.info.totalBytes = 90 * gb
+        remote.info.expiresAt = Date().addingTimeInterval(40 * 86_400)
+        var own: Int64 = 0
+        app.store.update { library in
+            library.replace(remote)
+            own = library.allocateID()
+            library.subscriptions.append(Subscription(id: own, name: first.name, nodes: [first], updatedAt: Date()))
+        }
+        func key(_ server: String) -> RuleGroup.ServerKey { RuleGroup.ServerKey(subscription: remote.id, server: server) }
+        let rules = [
+            RuleGroup(name: "Яндекс", entries: ["yandex.ru", "ya.ru", "kinopoisk.ru"], target: .direct),
+            RuleGroup(name: "Claude", entries: ["claude.ai", "anthropic.com"], target: .proxy, via: key(remote.nodes[1].id)),
+            RuleGroup(name: "Банки", entries: ["swedbank.ee"], target: .proxy, scope: .chosen(subscriptions: [remote.id], servers: [])),
+            RuleGroup(name: "Новое", entries: ["example.com"]),
+            RuleGroup(name: "Озон", entries: ["ozon.ru"], target: .proxy, via: key("gone")),
+            RuleGroup(name: "", entries: ["maps.yandex.ru", "tile.openstreetmap.org"], target: .proxy, via: key(remote.nodes[2].id)),
+        ]
+        AppGroup.defaults.set(RuleServers.tag(key(remote.nodes[2].id)), forKey: SharedKey.refusedServers)
+        for (theme, language) in [("light", "ru"), ("dark", "en")] {
+            speak(language)
+            Prefs.theme = theme
+            await pause(1.2)
+            guard let root = window.rootViewController else { exit(1) }
+            func say(_ text: String) { caption.show("\(theme) \(language): \(text)", from: CACurrentMediaTime()) }
+
+            Prefs.killSwitch = false
+            Prefs.autoConnect = false
+            let connection = NetworkSettingsViewController(.connection)
+            let pages = UINavigationController(rootViewController: connection)
+            root.present(pages, animated: false)
+            say("connection")
+            await pause(2)
+            Prefs.killSwitch = true
+            Prefs.autoConnect = true
+            connection.rebuild()
+            say("kill switch on")
+            await pause(1.6)
+            end(connection)
+            await pause(1.4)
+
+            Prefs.trustedNetworks = ["Home Wi-Fi", "Office 5G"]
+            let networks = TrustedNetworksViewController()
+            pages.pushViewController(networks, animated: false)
+            say("my networks")
+            await pause(1.6)
+            await type("Cafe", in: networks)
+            view(FormCross.self, in: networks.tableView)?.sendActions(for: .touchUpInside)
+            say("one taken away")
+            await pause(1.4)
+            pages.popViewController(animated: false)
+
+            Prefs.ruleGroups = rules
+            let list = RulesViewController()
+            pages.pushViewController(list, animated: false)
+            say("rules")
+            await pause(2.2)
+            if let row = view(FormEntryRow.self, in: list.tableView) {
+                say("a rule swiped")
+                row.labSwipe(true)
+                await pause(1.4)
+                say("and deleted")
+                row.flyAway()
+                await pause(1.4)
+            } else { print("FILM: no rule to swipe") }
+            end(list)
+            say("rules, the end")
+            await pause(1.6)
+            list.navigationItem.rightBarButtonItem?.primaryAction?.performWithSender(nil, target: nil)
+            await pause(1.6)
+            if let editor = pages.topViewController as? RuleEditorViewController {
+                say("a new rule")
+                await pause(1)
+                if let name = nameField(in: editor.tableView) {
+                    name.text = language == "ru" ? "Банки" : "Banks"
+                    name.sendActions(for: .editingChanged)
+                } else { print("FILM: no field for the name") }
+                await type("seb.ee, lhv.ee swedbank.ee", in: editor)
+                view(FormCross.self, in: editor.tableView)?.sendActions(for: .touchUpInside)
+                say("a domain taken away")
+                await pause(1.4)
+                editor.view.endEditing(true)
+                await pause(1)
+                end(editor)
+                await pause(1.2)
+                pages.popViewController(animated: true)
+                say("back to the rules")
+                await pause(1.8)
+            } else { print("FILM: «+» opened nothing") }
+            pages.pushViewController(RuleEditorViewController(rules[1].id), animated: false)
+            say("a rule with a server")
+            await pause(2)
+            pages.popToViewController(connection, animated: false)
+
+            Prefs.autoUpdateSubscriptions = true
+            let subscriptions = SubscriptionsViewController()
+            pages.pushViewController(subscriptions, animated: false)
+            say("subscriptions")
+            await pause(2)
+            end(subscriptions)
+            await pause(1.4)
+            Prefs.autoUpdateSubscriptions = false
+            subscriptions.rebuild()
+            say("no automatic updates")
+            await pause(1.4)
+            pages.pushViewController(SubscriptionDetailsViewController(remote.id), animated: false)
+            say("a subscription")
+            await pause(2)
+            pages.popViewController(animated: false)
+            pages.pushViewController(SubscriptionDetailsViewController(own), animated: false)
+            say("an own server")
+            await pause(1.6)
+            pages.popToViewController(connection, animated: false)
+
+            let privacy = PrivacyViewController()
+            pages.pushViewController(privacy, animated: false)
+            say("privacy")
+            await pause(2.2)
+            root.dismiss(animated: false)
+            await pause(0.8)
+        }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// The language the film was started with stands before the stored one.
+    private static func speak(_ language: String) {
+        let defaults = UserDefaults.standard
+        var given = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
+        given["personal.language"] = language
+        defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+        defaults.setVolatileDomain(given, forName: UserDefaults.argumentDomain)
+        Prefs.language = language
+    }
+
+    private static func end(_ page: UITableViewController) {
+        let table = page.tableView!
+        let bottom = table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom
+        table.setContentOffset(CGPoint(x: 0, y: max(-table.adjustedContentInset.top, bottom)), animated: false)
+    }
+
+    private static func nameField(in root: UIView) -> UITextField? {
+        if let field = root as? UITextField { return field is FormAdder ? nil : field }
+        return root.subviews.lazy.compactMap { nameField(in: $0) }.first
+    }
+
+    /// As a hand types in a list's own field, «Return» at the end.
+    @MainActor
+    private static func type(_ text: String, in page: UITableViewController) async {
+        guard let field = FormAdder.first(in: page.tableView) else { return print("FILM: no field on \(Swift.type(of: page))") }
+        field.becomeFirstResponder()
+        await pause(1.2)
+        field.text = text
+        await pause(0.8)
+        _ = field.delegate?.textFieldShouldReturn?(field)
+        await pause(1.6)
+        print("FILM: typed «\(text)»: left «\(field.text ?? "")», the keyboard \(field.isFirstResponder ? "stays" : "went")")
     }
 
     /// 5.0 beta 5: a rule's server the core refused, on the rules' pages.

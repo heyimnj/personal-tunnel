@@ -6,12 +6,22 @@ import UIKit
 /// (its domains, through the VPN or past it, for which connections), then stands
 /// under «Через VPN» or «Напрямую»; 4.1 (the owner): or under the server it sends its
 /// sites through. Shared by both styles. A change reloads the core without reconnecting.
+///
+/// PTLab 3.41 (the mock-up the owner approved on 27.12), in the modern style: what goes past the VPN on top, then the
+/// rules as one list, each with its first domain, where it leads, and in orange what keeps it from working; «+» opens
+/// a new rule at once.
 final class RulesViewController: FormViewController {
-    init() { super.init(title: L("Правила")) }
+    init() {
+        super.init(title: L("Правила"))
+        accented = Trial.pages
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let add = UIBarButtonItem(image: UIImage(systemName: "plus"), primaryAction: UIAction { [weak self] _ in self?.askName() })
+        let add = UIBarButtonItem(image: UIImage(systemName: "plus"), primaryAction: UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.accented { self.navigationController?.pushViewController(RuleEditorViewController(), animated: true) } else { self.askName() }
+        })
         add.accessibilityLabel = L("Новое правило")
         navigationItem.rightBarButtonItem = add
     }
@@ -21,11 +31,86 @@ final class RulesViewController: FormViewController {
         rebuild()
     }
 
+    /// The rules as the page shows them.
+    private var listed: [RuleGroup] = []
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // A domain typed on the rule's page and not confirmed is taken as that page goes, once this one is drawn.
+        if accented, listed != Prefs.ruleGroups { rebuild() }
+    }
+
+    private func page() -> [FormSection] {
+        let changed = { App.shared.networkSettingsChanged() }
+        listed = Prefs.ruleGroups
+        // One without a name and domains is not a rule: its page takes it away.
+        let rules = listed.filter { !$0.name.isEmpty || !$0.entries.isEmpty }
+        let states = rules.map(Self.state)
+        var notes: [String] = []
+        if states.contains(.lost) {
+            notes.append(L("«Сервера больше нет»: сервер правила удалён или пропал из подписки, и сайты правила не открываются. Откройте правило и выберите другой."))
+        }
+        if states.contains(.refused) {
+            notes.append(L("«Не запустился»: ядро не приняло настройки этого сервера. VPN работает, но сайты правила не открываются и через основной сервер не идут. Обновите подписку или выберите другой сервер."))
+        }
+        if rules.isEmpty { notes.append(L("Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru.")) }
+        notes.append(Self.orderNote)
+        var rows: [FormRow] = zip(rules, states).map { rule, state in
+            .entry(title: rule.shownName, note: Self.line(rule), value: state.title, warns: state.warns, delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
+        }
+        if rows.isEmpty { rows = [.dimmed(locked: false, .value(title: L("Пока нет правил"), detail: { "" }))] }
+        return [
+            FormSection(L("Мимо VPN"), [
+                .symbol("arrow.triangle.branch", .toggle(title: L("Российские сайты"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() })),
+                .note(NetworkSettingsViewController.bypassNote),
+                .symbol("wifi.router", .toggle(title: L("Локальная сеть"), get: { Prefs.localNetwork }, set: { Prefs.localNetwork = $0; changed() })),
+                .note(NetworkSettingsViewController.localNote),
+            ]),
+            FormSection(L("Мои правила"), footer: notes.joined(separator: "\n\n"), rows),
+        ]
+    }
+
+    /// Where a rule leads, or what keeps it from working.
+    private enum State: Equatable {
+        case unset, lost, refused
+        case leads(String)
+
+        var warns: Bool { if case .leads = self { return false }; return true }
+        var title: String {
+            switch self {
+            case .unset: return L("Не настроено")
+            case .lost: return L("Сервера больше нет")
+            case .refused: return L("Не запустился")
+            case let .leads(way): return way
+            }
+        }
+    }
+
+    private static func state(_ rule: RuleGroup) -> State {
+        guard let target = rule.target, !rule.entries.isEmpty, rule.scope.picked.map({ !$0.subscriptions.isEmpty || !$0.servers.isEmpty }) ?? true else { return .unset }
+        guard target == .proxy else { return .leads(L("Напрямую")) }
+        guard let via = rule.via else { return .leads(L("Через VPN")) }
+        guard let name = RuleEditorViewController.serverTitle(via) else { return .lost }
+        return App.shared.refusedServers.contains(via) ? .refused : .leads(name)
+    }
+
+    /// «yandex.ru и ещё 2 · только 2 подписки».
+    private static func line(_ rule: RuleGroup) -> String {
+        let line = rule.entries.first.map { rule.entries.count > 1 ? Lf("%@ и ещё %@", $0, "\(rule.entries.count - 1)") : $0 } ?? L("нет доменов")
+        guard let (ids, keys) = rule.scope.picked else { return line }
+        if ids.isEmpty, keys.isEmpty { return line + " · " + L("ничего не выбрано") }
+        // The only one chosen, by its name.
+        let one = ids.count == 1 && keys.isEmpty ? App.shared.library.subscription(ids[0])?.name
+            : ids.isEmpty && keys.count == 1 ? RuleEditorViewController.serverTitle(keys[0]) : nil
+        return line + " · " + Lf("только %@", one ?? RuleEditorViewController.scopeTitle(rule.scope))
+    }
+
     override func build() -> [FormSection] {
+        if accented { return page() }
         let rules = Prefs.ruleGroups
         func rows(_ list: [RuleGroup]) -> [FormRow] {
             list.map { rule in
-                .swipe(title: rule.name, detail: Self.summary(rule), delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
+                .swipe(title: rule.shownName, detail: Self.summary(rule), delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
             }
         }
         let fresh = rules.filter { $0.target == nil }
@@ -60,8 +145,12 @@ final class RulesViewController: FormViewController {
         if !direct.isEmpty {
             sections.append(FormSection(L("Напрямую"), footer: L("Мимо VPN, с вашим настоящим IP."), rows(direct)))
         }
-        sections.append(FormSection(footer: L("Свои правила важнее встроенных и блокировки рекламы: домен из правила не блокируется. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения."), []))
+        sections.append(FormSection(footer: Self.orderNote, []))
         return sections
+    }
+
+    private static var orderNote: String {
+        L("Свои правила важнее встроенных и блокировки рекламы: домен из правила не блокируется. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения.")
     }
 
     /// 5.0 beta 5: the core refused the server's settings; the VPN runs without it.
@@ -105,9 +194,17 @@ final class RulesViewController: FormViewController {
     }
 }
 
+extension RuleGroup {
+    /// PTLab 3.41: a rule may have domains and no name.
+    var shownName: String { name.isEmpty ? L("Без названия") : name }
+}
+
 /// One rule: its name, where it goes, its domains, which connections it is for.
 final class RuleEditorViewController: FormViewController {
     private let ruleID: String
+    /// PTLab 3.41: a new rule waits here, and stands first in the list once it has a name or a domain; one left with
+    /// neither is a rule no more.
+    private var draft: RuleGroup?
     /// 4.1: «Другой сервер» is picked and the server itself not yet; the rule goes the way
     /// it went until it is.
     private var awaitsServer = false
@@ -115,13 +212,44 @@ final class RuleEditorViewController: FormViewController {
 
     init(_ id: String) {
         ruleID = id
-        super.init(title: Prefs.ruleGroups.first { $0.id == id }?.name ?? L("Правило"))
+        super.init(title: Prefs.ruleGroups.first { $0.id == id }.map { $0.name.isEmpty ? L("Новое правило") : $0.name } ?? L("Правило"))
+        accented = Trial.pages
     }
 
-    private var rule: RuleGroup? { Prefs.ruleGroups.first { $0.id == ruleID } }
+    /// «+» (PTLab 3.41).
+    convenience init() {
+        let fresh = RuleGroup(name: "")
+        self.init(fresh.id)
+        draft = fresh
+        title = L("Новое правило")
+    }
+
+    private var rule: RuleGroup? { Prefs.ruleGroups.first { $0.id == ruleID } ?? draft }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        if accented { tableView.keyboardDismissMode = .interactive }
+    }
+
+    /// On its way off the screen: what is typed wrong then is dropped without a question.
+    private var leaves = false
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        leaves = true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard accented, let rule, rule.name.isEmpty, rule.entries.isEmpty, Prefs.ruleGroups.contains(where: { $0.id == ruleID }) else { return }
+        draft = rule
+        Prefs.ruleGroups = Prefs.ruleGroups.filter { $0.id != ruleID }
+        App.shared.networkSettingsChanged()
+    }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        leaves = false
         rebuild()
     }
 
@@ -130,15 +258,22 @@ final class RuleEditorViewController: FormViewController {
     /// rebuilt when it closes).
     private func update(apply: Bool = true, rebuildPage: Bool = true, _ change: (inout RuleGroup) -> Void) {
         var rules = Prefs.ruleGroups
-        guard let index = rules.firstIndex(where: { $0.id == ruleID }) else { return }
-        change(&rules[index])
-        Prefs.ruleGroups = rules
+        if let index = rules.firstIndex(where: { $0.id == ruleID }) {
+            change(&rules[index])
+            Prefs.ruleGroups = rules
+        } else if var fresh = draft {
+            change(&fresh)
+            draft = fresh
+            if !fresh.name.isEmpty || !fresh.entries.isEmpty { Prefs.ruleGroups = [fresh] + rules }
+        } else {
+            return
+        }
         if apply { App.shared.networkSettingsChanged() }
         if rebuildPage { rebuild() }
     }
 
-    override func build() -> [FormSection] {
-        guard let rule else { return [] }
+    /// Where the rule leads and for which connections.
+    private func ways(_ rule: RuleGroup) -> [FormRow] {
         // 3.7 beta 7 (the owner): where and for which connections — floating menus that
         // open from the value, not lists on the page.
         var targets: [(value: String, title: String)] = [(RoutingRule.Target.proxy.rawValue, L("Через VPN")), (Self.otherServer, L("Другой сервер")),
@@ -159,6 +294,56 @@ final class RuleEditorViewController: FormViewController {
         }
         ways.append(.menu(title: L("Применять"), value: { [weak self] in self.map { Self.scopeTitle($0.rule?.scope ?? .all) } ?? "" },
                           menu: { [weak self] refresh in self?.scopeMenu(refresh) ?? UIMenu() }))
+        return ways
+    }
+
+    /// PTLab 3.41, by the mock-up the owner approved (27.12): each domain with its ✕, new ones typed in the list itself.
+    private func page(_ rule: RuleGroup) -> [FormSection] {
+        var domains: [FormRow] = rule.entries.map { entry in
+            .crossed(title: entry) { [weak self] in self?.update(rebuildPage: false) { $0.entries.removeAll { $0 == entry } } }
+        }
+        domains.append(.adder(placeholder: L("Добавить домены"), keyboard: .URL) { [weak self] typed in self?.take(typed) ?? false })
+        return [
+            FormSection([
+                .field(title: L("Название"), placeholder: L("Яндекс Карты"), get: { [weak self] in self?.rule?.name ?? "" }, set: { [weak self] typed in
+                    let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self?.title = name.isEmpty ? L("Новое правило") : name
+                    self?.update(apply: false, rebuildPage: false) { $0.name = name }
+                }, keyboard: .default),
+            ]),
+            FormSection(L("Домены"), footer: L("Домен включает поддомены: ozon.ru — это и www.ozon.ru. Можно указать IP-адрес или подсеть (10.0.0.0/8). Несколько — через пробел или запятую."), domains),
+            FormSection(L("Куда и когда"), footer: Self.wayNote(rule, awaitsServer: awaitsServer), ways(rule)),
+            FormSection([.button(title: L("Удалить правило"), destructive: true) { [weak self] in self?.confirmDelete() }]),
+        ]
+    }
+
+    /// The domains typed in the list; false: not taken, they stay in the field to be put right.
+    private func take(_ text: String) -> Bool {
+        switch RuleInput.parse(text) {
+        case let .failure(failure):
+            if !leaves { refuse(failure) }
+            return false
+        case let .success(entries):
+            let before = rule?.entries ?? []
+            var fresh: [String] = []
+            for entry in entries where !before.contains(entry) && !fresh.contains(entry) { fresh.append(entry) }
+            update(rebuildPage: false) { $0.entries += fresh }
+            rebuild(insertingRowsAt: fresh.indices.map { IndexPath(row: before.count + $0, section: 1) })
+            Haptics.result(true)
+            return true
+        }
+    }
+
+    private func refuse(_ failure: RuleInput.Failure) {
+        let alert = UIAlertController(title: L("Не добавлено"), message: failure.title, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    override func build() -> [FormSection] {
+        guard let rule else { return [] }
+        if accented { return page(rule) }
+        let ways = self.ways(rule)
         var sections: [FormSection] = [
             FormSection([
                 .field(title: L("Название"), placeholder: L("Яндекс Карты"), get: { [weak self] in self?.rule?.name ?? "" }, set: { [weak self] name in
@@ -323,9 +508,7 @@ final class RuleEditorViewController: FormViewController {
     private func add(_ text: String) {
         switch RuleInput.parse(text) {
         case let .failure(failure):
-            let alert = UIAlertController(title: L("Не добавлено"), message: failure.title, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-            present(alert, animated: true)
+            refuse(failure)
         case let .success(entries):
             update { rule in rule.entries += entries.filter { !rule.entries.contains($0) } }
             Haptics.result(true)
@@ -342,10 +525,16 @@ final class RuleEditorViewController: FormViewController {
     }
 
     private func confirmDelete() {
-        let alert = UIAlertController(title: nil, message: Lf("Удалить правило «%@»?", rule?.name ?? ""), preferredStyle: .alert)
+        guard Prefs.ruleGroups.contains(where: { $0.id == ruleID }) else {
+            // Nothing in it yet.
+            navigationController?.popViewController(animated: true)
+            return
+        }
+        let alert = UIAlertController(title: nil, message: Lf("Удалить правило «%@»?", rule?.shownName ?? ""), preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
         alert.addAction(UIAlertAction(title: L("Удалить"), style: .destructive) { [weak self] _ in
             guard let self else { return }
+            self.draft = nil
             Prefs.ruleGroups = Prefs.ruleGroups.filter { $0.id != self.ruleID }
             App.shared.networkSettingsChanged()
             self.navigationController?.popViewController(animated: true)
