@@ -1117,7 +1117,7 @@
 "Свои серверы" = "Own servers";
 "Автообновление" = "Automatic updates";
 "Автовыбор сервера" = "Auto select";
-"При подключении берёт самый быстрый из участвующих серверов, а потом меняет его сам." = "Picks the fastest of the included servers when you connect, then switches by itself.";
+"VPN сам выбирает самый быстрый из участвующих серверов и меняет его, когда нужно." = "The VPN picks the fastest of the included servers by itself and switches when needed.";
 "Включается в панели серверов." = "Turn it on in the servers panel.";
 "Участвуют" = "Included";
 "Участвуют: %@ из %@" = "Included: %@ of %@";
@@ -1128,7 +1128,7 @@
 "Когда менять сервер" = "When to switch";
 "Когда не отвечает" = "When the server stops answering";
 "Ещё и когда есть быстрее" = "Also when there is a faster one";
-"VPN держится за свой сервер, пока тот отвечает. Перестал отвечать — переходит на самый быстрый из остальных." = "The VPN keeps its server as long as it answers. If it stops answering, the VPN switches to the fastest of the others.";
+"VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных." = "The VPN keeps its server as long as it answers, after reconnecting too. If it stops answering, the VPN switches to the fastest of the others.";
 "VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс. IP-адрес при этом меняется чаще." = "The VPN also switches when another included server is at least 30% and 50 ms faster. Your IP address changes more often then.";
 "Отметить все" = "Select all";
 "Снять все" = "Clear all";

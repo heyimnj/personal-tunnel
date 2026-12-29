@@ -81,11 +81,8 @@ final class AutoSelect {
         guard on != Prefs.autoSelect else { return }
         Prefs.autoSelect = on
         Prefs.autoServer = nil
-        // With the VPN on the server stays while it answers; otherwise one is chosen as it connects.
-        if on, app.tunnel.state.value == .connected {
-            hold()
-            look()
-        }
+        // With the VPN on the server stays while it answers. The fastest one is chosen as the VPN connects next.
+        if on { look() }
         changed.fire()
     }
 
@@ -95,7 +92,7 @@ final class AutoSelect {
         let subscriptions = subscriptions, choice = choice
         guard choice.count(in: subscriptions) > 0 else { return false }
         fallen = []
-        // The one it chose last answers, as far as is known: no change without need.
+        // The one it chose last answers, as far as is known: no change without need. One chosen by hand is not kept.
         let next: Key?
         if let current, Prefs.autoServer == Self.text(current) {
             next = choice.next(from: current, of: subscriptions, result: result)

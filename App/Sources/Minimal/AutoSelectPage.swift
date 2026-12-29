@@ -80,7 +80,7 @@ final class AutoSelectViewController: FormViewController {
         }
         sections.append(FormSection(L("Когда менять сервер"), footer: faster
             ? L("VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс. IP-адрес при этом меняется чаще.")
-            : L("VPN держится за свой сервер, пока тот отвечает. Перестал отвечать — переходит на самый быстрый из остальных."), [
+            : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных."), [
                 way(L("Когда не отвечает"), .failure),
                 way(L("Ещё и когда есть быстрее"), .faster),
             ]))
@@ -88,7 +88,7 @@ final class AutoSelectViewController: FormViewController {
         return sections
     }
 
-    private static var what: String { L("При подключении берёт самый быстрый из участвующих серверов, а потом меняет его сам.") }
+    private static var what: String { L("VPN сам выбирает самый быстрый из участвующих серверов и меняет его, когда нужно.") }
 }
 
 /// The servers of a subscription that take part in «Автовыбор»: hundreds of them, so with a search, and all or none at a tap.
