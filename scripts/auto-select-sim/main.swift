@@ -1,0 +1,116 @@
+import Foundation
+import TunnelCore
+
+setvbuf(stdout, nil, _IOLBF, 0)
+func subscription(_ id: Int64, _ names: [String]) -> Subscription {
+    let nodes = names.map { try! ShareLink.parse("vless://00000000-0000-4000-8000-000000000001@\($0).example.com:443?security=tls&type=tcp#\($0)") }
+    return Subscription(id: id, name: "S\(id)", nodes: NodeAssembler.assemble(nodes))
+}
+let scene = CommandLine.arguments[1]
+let big = scene == "provider"
+let one = subscription(1, (1 ... (big ? 30 : 6)).map { "a\($0)" }), two = subscription(2, (1 ... 6).map { "b\($0)" }), three = subscription(3, ["c1", "c2", "c3"])
+let net = Net.shared
+for (i, n) in one.nodes.enumerated() { net.delays[n.id] = (big ? 40 : 60) + i * (big ? 2 : 10) }
+for (i, n) in two.nodes.enumerated() { net.delays[n.id] = 100 + i * 15 }
+for (i, n) in three.nodes.enumerated() { net.delays[n.id] = 220 + i * 20 }
+var library = Library(subscriptions: [one, two, three], activeSubscriptionID: 1)
+library.select(node: "a1", in: 1)
+App.shared = App(library)
+let app = App.shared!
+_ = app.health; _ = app.auto
+app.health.state.observe(app) { say("ring: \($0)") }
+app.auto.told.observe(app, fireNow: false) { if let r = $0 { say("told: \(r)") } }
+
+func at(_ t: Double, _ f: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + t, execute: f) }
+var using: String { app.library.activeNode?.id ?? "-" }
+func end(_ t: Double, _ checks: @escaping () -> [(String, Bool)]) {
+    at(t) {
+        let all = checks()
+        let bad = all.filter { !$0.1 }.map(\.0)
+        print("RESULT \(scene): " + (bad.isEmpty ? "ok" : "FAIL — " + bad.joined(separator: "; ")) + "   (on \(using), changes: \(app.changes.map { String(format: "%.0f s %@", $0.at, $0.to) }.joined(separator: ", ")))")
+        exit(bad.isEmpty ? 0 : 1)
+    }
+}
+func start(auto: Bool = true, pinged: Bool = true) {
+    if pinged { app.pingAll() }
+    at(2) { if auto { app.auto.turn(true) }; app.connect() }
+}
+
+switch scene {
+case "falls":
+    start(); at(8) { net.die(["a1"]) }
+    end(45) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2"), ("the ring is well", app.health.state.value == .ok)] }
+case "provider":
+    // The whole first subscription is silent, thirty servers with the best old pings.
+    start(); at(8) { net.die(one.nodes.map(\.id)) }
+    end(50) { [("one change", app.changes.count == 1), ("the fastest of the other provider", using == "b1")] }
+case "offline":
+    start(); at(8) { net.offline = true }; at(75) { net.offline = false }
+    end(100) { [("no change", app.changes.isEmpty), ("on the same", using == "a1"), ("the ring is well", app.health.state.value == .ok)] }
+case "offline-fresh":
+    // All pinged a moment before the network goes: those answers say nothing of now.
+    start(); at(7) { app.pingAll() }; at(8.5) { net.offline = true }; at(60) { net.offline = false }
+    end(85) { [("no change", app.changes.isEmpty), ("on the same", using == "a1")] }
+case "blip":
+    // The network is gone for a quarter of a minute.
+    start(); at(8) { net.offline = true }; at(23) { net.offline = false }
+    end(50) { [("no change", app.changes.isEmpty), ("the ring is well", app.health.state.value == .ok)] }
+case "late":
+    // Turned on with a server that has been silent for a while.
+    start(auto: false); at(6) { net.die(["a1"]) }; at(35) { say("turned on"); app.auto.turn(true) }
+    end(65) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2")] }
+case "once":
+    // Answers one short test in between, and is silent again.
+    start(); at(8) { net.answerOnce("a1"); net.die(["a1"]) }
+    end(80) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2")] }
+case "tunnel", "tunnel-unseen":
+    // The others answer the app's own tests and are silent in the tunnel.
+    app.seesChange = scene == "tunnel"
+    start(); at(8) { net.dieInTunnel((one.nodes + two.nodes + three.nodes).map(\.id)) }
+    end(150) { [("three changes", app.changes.count == 3), ("all different", Set(app.changes.map(\.to)).count == 3)] }
+case "out":
+    // Its subscription is taken out while the VPN is on.
+    start(); at(8) { say("S1 is out"); app.auto.choice.set(false, for: 1) }
+    end(30) { [("one change", app.changes.count == 1), ("the fastest of the rest", using == "b1")] }
+case "out-offline":
+    start(); at(8) { net.offline = true }; at(9) { say("S1 is out"); app.auto.choice.set(false, for: 1) }; at(40) { net.offline = false }
+    end(95) { [("one change", app.changes.count == 1), ("only once the network is back", (app.changes.first?.at ?? 0) > 40), ("the fastest of the rest", using == "b1")] }
+case "faster":
+    // A ping by hand shows a much faster one; first with «when it does not answer», then with «also when there is a faster one».
+    net.delays["a1"] = 300; net.delays["a2"] = 310
+    library.select(node: "a1", in: 1)
+    app.auto.turn(true); Prefs.autoServer = "1:a1"
+    at(1) { app.connect() }; at(4) { app.pingAll() }
+    at(12) { say("also when there is a faster one: \(app.changes.count) changes so far"); app.auto.choice.switching = .faster }
+    end(30) { [("one change", app.changes.count == 1), ("not before it was asked for", (app.changes.first?.at ?? 0) > 12), ("the fastest", using == "a3")] }
+case "same":
+    // Pings that wander a little change nothing.
+    app.auto.choice.switching = .faster
+    start(); at(8) { net.delays["a1"] = 95; app.pingAll() }; at(16) { net.delays["a1"] = 70; app.pingAll() }
+    end(25) { [("no change", app.changes.isEmpty)] }
+case "untested":
+    // Nobody has pinged anything: the server stays; it falls: a few of each are asked.
+    start(pinged: false); at(8) { net.die(["a1"]) }
+    end(45) { [("one change", app.changes.count == 1), ("one that answers", using == "a2")] }
+case "background":
+    // The app is closed while the server is silent, and opened again.
+    start(); at(8) { net.die(["a1"]) }
+    at(10) { say("closed"); NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil) }
+    at(30) { say("opened, changes so far: \(app.changes.count)"); NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
+    end(75) { [("one change", app.changes.count == 1), ("after it was opened", (app.changes.first?.at ?? 0) > 30), ("the fastest that answers", using == "a2")] }
+case "stops":
+    // The owner turns the VPN off while others are asked.
+    start(); at(8) { net.die(one.nodes.map(\.id)) }
+    app.latency.progress.observe(app, fireNow: false) { p in
+        if p.running, Date().timeIntervalSince(began) > 9 { at(0.5) { if app.tunnel.state.value == .connected { say("the VPN is turned off"); app.tunnel.state.set(.disconnected) } } }
+    }
+    end(45) { [("no change", app.changes.isEmpty)] }
+case "shaky":
+    // A weak network for three minutes: it comes and goes every few seconds.
+    start()
+    var t = 8.0
+    while t < 180 { let off = Double.random(in: 1 ... 12), on = Double.random(in: 1 ... 12); let a = t; at(a) { net.offline = true }; at(a + off) { net.offline = false }; t += off + on }
+    end(200) { [("three changes at most", app.changes.count <= 3)] }
+default: fatalError("no such scene")
+}
+RunLoop.main.run()
