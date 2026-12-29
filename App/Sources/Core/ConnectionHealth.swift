@@ -40,10 +40,7 @@ final class ConnectionHealth {
     private func start() {
         guard !running else { return }
         running = true
-        failures = 0
-        state.set(.unknown)
-        // A moment for the routes to settle, as the subscriptions' refresh waits.
-        if !inBackground { schedule(after: 2) }
+        startOver()
     }
 
     private func stop() {
@@ -55,9 +52,20 @@ final class ConnectionHealth {
         state.set(.unknown)
     }
 
-    /// «Автовыбор» has just heard from the server: the ring does not wait for the next test.
-    func ask() {
-        if running, !inBackground { schedule(after: 0) }
+    /// Another server, or a new session: nothing is known of it yet. A moment for the routes to settle, as the
+    /// subscriptions' refresh waits.
+    func startOver() { goOn(.unknown, after: 2) }
+
+    /// «Автовыбор» has just heard from the server: as good as a test of its own.
+    func answered() { goOn(.ok, after: Self.interval) }
+
+    private func goOn(_ next: State, after delay: TimeInterval) {
+        guard running else { return }
+        // A test still on its way tells of the time before.
+        generation += 1
+        failures = 0
+        state.set(next)
+        if !inBackground { schedule(after: delay) }
     }
 
     private func schedule(after delay: TimeInterval) {

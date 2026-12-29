@@ -97,6 +97,7 @@ final class AutoSelect {
         guard on != Prefs.autoSelect else { return }
         Prefs.autoSelect = on
         Prefs.autoServer = nil
+        fallen = [:]
         // With the VPN on the server stays while it answers. The fastest one is chosen as the VPN connects next.
         if on { look() } else { stopSearch() }
         changed.fire()
@@ -127,11 +128,15 @@ final class AutoSelect {
         hold()
     }
 
-    /// Whether another server should be in its place: it takes no part any more, or there is a faster one and that is enough.
+    /// Whether another server should be in its place: it takes no part any more, it is silent (since before this was turned
+    /// on, say), or there is a faster one and that is enough.
     private func look() {
         guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
-        guard choice.holds(current, in: subscriptions) else {
-            seek(.out)
+        let out = !choice.holds(current, in: subscriptions)
+        if out || app.health.state.value == .failing {
+            // After a search in vain the next one waits, unless a server has answered a ping since.
+            if let again, answering(since: again.since, but: current) == nil { return }
+            seek(out ? .out : .silent)
             return
         }
         let result = { [unowned self] (key: Key) -> ProbeResult? in
@@ -175,11 +180,14 @@ final class AutoSelect {
     private var search: Search?
     /// Asked in vain since it fell: others come next.
     private var inVain: Set<Key> = []
-    private var again: DispatchWorkItem?
+    /// The next search after one in vain, and since when it waits.
+    private var again: (work: DispatchWorkItem, since: Date)?
     /// Did not answer in the tunnel, and when: for a while it does not come back to them, whatever their pings say.
     private var fallen: [Key: Date] = [:]
     private static let rest: TimeInterval = 10 * 60
     private var resting: Set<Key> { Set(fallen.filter { $0.value.timeIntervalSinceNow > -Self.rest }.keys) }
+    /// No more changes than this within that time: when one server after another falls silent, it is not the servers.
+    private static let most = 3
 
     func serverFell() { seek(.silent) }
 
@@ -187,6 +195,12 @@ final class AutoSelect {
     /// them answers either. The server then stays: its address does not change for nothing.
     private func seek(_ why: Reason) {
         guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
+        let falls = fallen.values.filter { $0.timeIntervalSinceNow > -Self.rest }.sorted()
+        if why == .silent, falls.count >= Self.most {
+            app.core.note(L("Автовыбор: за 10 минут замолчали три сервера подряд — похоже, дело не в них. VPN остаётся на этом."), level: 3)
+            searchLater(falls[falls.count - Self.most].timeIntervalSinceNow + Self.rest + 1)
+            return
+        }
         let subscriptions = subscriptions, choice = choice, left = resting.union([current])
         var asked = choice.candidates(of: subscriptions, but: left.union(inVain), limit: Self.asks, result: known)
         if asked.isEmpty, !inVain.isEmpty {
@@ -202,7 +216,7 @@ final class AutoSelect {
         if why == .silent { app.core.note(Lf("Автовыбор: сервер не отвечает, проверяются другие: %@.", "\(nodes.count)"), level: 3) }
         let search = Search(from: current, why: why, asked: asked)
         self.search = search
-        again?.cancel()
+        stopWaiting()
         app.ping(more: nodes)
         for wait in [Self.haste, Self.patience] {
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
@@ -229,14 +243,15 @@ final class AutoSelect {
         if search.back == true {
             app.core.note(L("Автовыбор: сервер снова отвечает, VPN остаётся на нём."))
             stopSearch()
-            app.health.ask()
+            app.health.answered()
             return
         }
         let waited = Date().timeIntervalSince(search.began)
         let all = (search.back != nil || search.why != .silent) && search.asked.allSatisfy { recent($0, waited) != nil }
         guard all || waited >= Self.haste else { return }
-        // Any server that answered just now will do: a ping the owner has asked for may be running too.
-        let next = choice.best(of: subscriptions, but: resting.union([search.from])) { recent($0, waited + 60) ?? .failed(.timeout) }
+        // Any server will do: a ping the owner has asked for may be running too. No answer from before: the network may
+        // have gone after it.
+        let next = answering(since: search.began, but: search.from)
         guard next != nil || all || waited >= Self.patience || !app.latency.progress.value.running else { return }
         self.search = nil
         guard let next else {
@@ -250,10 +265,21 @@ final class AutoSelect {
         go(to: next, search.why)
     }
 
+    /// The fastest of the others that have answered since then.
+    private func answering(since: Date, but server: Key) -> Key? {
+        let age = Date().timeIntervalSince(since)
+        return choice.best(of: subscriptions, but: resting.union([server])) { recent($0, age) ?? .failed(.timeout) }
+    }
+
     private func stopSearch() {
         search = nil
         inVain = []
-        again?.cancel()
+        stopWaiting()
+    }
+
+    private func stopWaiting() {
+        again?.work.cancel()
+        again = nil
     }
 
     private func serverAnswers() {
@@ -263,18 +289,19 @@ final class AutoSelect {
             return
         }
         inVain = []
-        again?.cancel()
+        // One that takes no part is left all the same.
+        if let current, choice.holds(current, in: subscriptions) { stopWaiting() }
     }
 
     /// Once more, if there is still a reason by then.
     private func searchLater(_ wait: TimeInterval) {
         guard isOn else { return }
-        again?.cancel()
+        stopWaiting()
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            if self.app.health.state.value == .failing { self.serverFell() } else { self.look() }
+            self?.again = nil
+            self?.look()
         }
-        again = work
+        again = (work, Date())
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
@@ -285,7 +312,7 @@ final class AutoSelect {
     func arrived() {
         guard going != nil, app.tunnel.state.value == .connected else { return }
         follow(.connected)
-        app.health.ask()
+        app.health.startOver()
     }
 
     /// The change came to nothing: the core has got no configuration for that server.

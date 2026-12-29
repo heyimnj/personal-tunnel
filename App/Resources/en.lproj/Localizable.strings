@@ -1146,3 +1146,4 @@
 "Автовыбор: сервер не отвечает, проверяются другие: %@." = "Auto select: the server does not answer, testing others: %@.";
 "Автовыбор: сервер снова отвечает, VPN остаётся на нём." = "Auto select: the server answers again, the VPN stays on it.";
 "Автовыбор: другие серверы тоже не ответили — похоже, нет интернета. VPN остаётся на прежнем." = "Auto select: the other servers did not answer either, the internet seems to be down. The VPN stays on its server.";
+"Автовыбор: за 10 минут замолчали три сервера подряд — похоже, дело не в них. VPN остаётся на этом." = "Auto select: three servers in a row have fallen silent within 10 minutes, so it is probably not the servers. The VPN stays on this one.";
