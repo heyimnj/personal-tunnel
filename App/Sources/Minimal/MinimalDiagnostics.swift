@@ -40,8 +40,22 @@ final class ModernDiagnosticsViewController: UIViewController {
     private var callServer: String?
     private var callsExit: String?
     private var checking = false
-    /// Redrawn whole on every change: a handful of rows.
-    private let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
+    /// 5.0 beta 6 (the owner, 29.12: the page stutters under the finger while the speed is measured): the lines stay and
+    /// take what changes in them. The whole list was built anew for every figure of the speed test, four times a second.
+    private let tunnelRow = SummaryRow(L("Туннель"), opens: true)
+    private let proxyRow = SummaryRow(L("Сервер отвечает"))
+    private let dnsRow = SummaryRow("DNS")
+    private let internetRow = SummaryRow(L("Интернет"))
+    private let udpRow = SummaryRow(L("Звонки (UDP)"))
+    private let placeRow = SummaryRow(L("Страна сервера"))
+    // 3.10.1 (the owner): the speed last in the list, as it runs last.
+    private let dnsLeakRow = SummaryRow(L("Утечка DNS"), opens: true)
+    private let ipv6LeakRow = SummaryRow("IPv6")
+    private let killSwitchRow = SummaryRow(L("Kill switch"))
+    private let downloadRow = SummaryRow(L("Загрузка"), opens: true)
+    private let uploadRow = SummaryRow(L("Отдача"))
+    /// What the buttons were last drawn for.
+    private var shownBusy: Bool?
     private let checkButton = UIButton(type: .system)
     private let allButton = UIButton(type: .system)
     private let serverLabel = UILabel("", font: Theme.font(.footnote), color: .secondaryLabel, lines: 2)
@@ -51,7 +65,6 @@ final class ModernDiagnosticsViewController: UIViewController {
     private var upload: Probe = .idle
     private var measuring = false
     private var speedTest: SpeedTest?
-    private let speedBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let speedButton = UIButton(type: .system)
     /// 3.8 beta 6 (the owner): «Утечки» — DNS and IPv6, on their own button.
     private var dnsLeak: Probe = .idle
@@ -59,7 +72,6 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// 5.0 beta 5 (the owner): whether iOS lets the app out past the tunnel.
     private var killSwitch: Probe = .idle
     private var leakChecking = false
-    private let leakBody = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
     private let leakButton = UIButton(type: .system)
     private weak var copyButton: UIButton?
 
@@ -106,6 +118,16 @@ final class ModernDiagnosticsViewController: UIViewController {
         card.backgroundColor = .secondarySystemGroupedBackground
         card.layer.cornerRadius = 18
         card.layer.cornerCurve = .continuous
+        let body = UIStackView(.vertical, spacing: 0, alignment: .fill, [])
+        for row in [tunnelRow, proxyRow, dnsRow, internetRow, udpRow, placeRow, dnsLeakRow, ipv6LeakRow, killSwitchRow, downloadRow, uploadRow] {
+            if !body.arrangedSubviews.isEmpty {
+                let rule = UIView()
+                rule.backgroundColor = UIColor.separator
+                rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
+                body.addArrangedSubview(rule)
+            }
+            body.addArrangedSubview(row)
+        }
         card.addSubview(body)
         body.pin(to: card, insets: UIEdgeInsets(top: 4, left: 14, bottom: 4, right: 14))
         content.addArrangedSubview(card)
@@ -178,22 +200,16 @@ final class ModernDiagnosticsViewController: UIViewController {
     }
 
     private func show() {
-        for view in body.arrangedSubviews { view.removeFromSuperview() }
-        serverLabel.text = App.shared.tunnel.state.value.isOn ? serverLine : L("Туннель остановлен")
         let on = App.shared.tunnel.state.value.isOn
-        row(on ? .ok : .idle, L("Туннель"), on ? L("работает") : L("остановлен"), nil)
-        probeRow(proxy, L("Сервер отвечает"))
-        probeRow(dns, "DNS")
-        probeRow(internet, L("Интернет"))
-        probeRow(udp, L("Звонки (UDP)"))
-        probeRow(place, L("Страна сервера"))
-        // 3.10.1 (the owner): the speed last in the list, as it runs last.
-        probeRow(dnsLeak, L("Утечка DNS"))
-        probeRow(ipv6Leak, "IPv6")
-        probeRow(killSwitch, L("Kill switch"))
-        probeRow(download, L("Загрузка"))
-        probeRow(upload, L("Отдача"))
+        serverLabel.text = on ? serverLine : L("Туннель остановлен")
+        tunnelRow.show(on ? .ok : .idle, on ? L("работает") : L("остановлен"))
+        for (probe, row) in [(proxy, proxyRow), (dns, dnsRow), (internet, internetRow), (udp, udpRow), (place, placeRow),
+                             (dnsLeak, dnsLeakRow), (ipv6Leak, ipv6LeakRow), (killSwitch, killSwitchRow), (download, downloadRow), (upload, uploadRow)] {
+            show(probe, in: row)
+        }
         let busy = checking || measuring || leakChecking
+        guard busy != shownBusy else { return }
+        shownBusy = busy
         var filled = UIButton.Configuration.filled()
         filled.baseBackgroundColor = Theme.accent
         filled.baseForegroundColor = Theme.onAccent
@@ -218,73 +234,15 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
-    /// 3.9 («А»): one line of the summary — mark, name, result; a caption under it only
-    /// when something is wrong or worth a look.
-    private func row(_ mark: Mark, _ title: String, _ figure: String?, _ caption: String?) {
-        let circle = UIView()
-        circle.layer.cornerRadius = 11
-        circle.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 22), circle.heightAnchor.constraint(equalToConstant: 22)])
-        var symbol: String?
-        switch mark {
-        case .ok: circle.backgroundColor = .systemGreen; symbol = "checkmark"
-        case .failed: circle.backgroundColor = .systemRed; symbol = "xmark"
-        case .warn: circle.backgroundColor = .systemOrange; symbol = "exclamationmark"
-        case .idle: circle.backgroundColor = UIColor.label.withAlphaComponent(0.12)
-        case .busy: circle.backgroundColor = UIColor.label.withAlphaComponent(0.08)
-        }
-        if let symbol {
-            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)))
-            icon.tintColor = .white
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            circle.addSubview(icon)
-            NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor), icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
-        } else if case .busy = mark {
-            let spinner = UIActivityIndicatorView(style: .medium)
-            spinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-            spinner.startAnimating()
-            spinner.translatesAutoresizingMaskIntoConstraints = false
-            circle.addSubview(spinner)
-            NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: circle.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
-        }
-        let name = UILabel(title, font: Theme.font(.body))
-        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        let value = UILabel(figure ?? "—", font: Theme.digits(Theme.font(.subheadline).pointSize, .regular), color: .secondaryLabel)
-        value.textAlignment = .right
-        value.setContentHuggingPriority(.required, for: .horizontal)
-        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [circle, name, value])
-        var items: [UIView] = [line]
-        if let caption, !caption.isEmpty {
-            var failed = false
-            if case .failed = mark { failed = true }
-            let note = UILabel(caption, font: Theme.font(.caption1), color: failed ? .systemRed : .secondaryLabel, lines: 0)
-            let indent = UIStackView(.horizontal, spacing: 0, alignment: .fill, [note])
-            indent.isLayoutMarginsRelativeArrangement = true
-            indent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 0)
-            items.append(indent)
-        }
-        let cell = UIStackView(.vertical, spacing: 3, alignment: .fill, items)
-        cell.isLayoutMarginsRelativeArrangement = true
-        cell.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 9, leading: 0, bottom: 9, trailing: 0)
-        if !body.arrangedSubviews.isEmpty {
-            let rule = UIView()
-            rule.backgroundColor = UIColor.separator
-            rule.heightAnchor.constraint(equalToConstant: 1 / UIScreen.main.scale).isActive = true
-            body.addArrangedSubview(rule)
-        }
-        body.addArrangedSubview(cell)
-    }
-
-    private func probeRow(_ probe: Probe, _ title: String) {
+    private func show(_ probe: Probe, in row: SummaryRow) {
         switch probe {
-        case .idle: row(.idle, title, nil, nil)
-        case .checking: row(.busy, title, "…", nil)
-        case let .running(figure): row(.busy, title, figure, nil)
-        case let .warning(figure, caption): row(.warn, title, figure, caption)
-        case let .off(reason): row(.idle, title, reason, nil)
-        case let .passed(figure, _): row(.ok, title, figure, nil)
-        case let .failed(reason): row(.failed, title, L("нет ответа"), reason)
+        case .idle: row.show(.idle, nil)
+        case .checking: row.show(.busy, "…")
+        case let .running(figure): row.show(.busy, figure)
+        case let .warning(figure, caption): row.show(.warn, figure, caption)
+        case let .off(reason): row.show(.idle, reason)
+        case let .passed(figure, _): row.show(.ok, figure)
+        case let .failed(reason): row.show(.failed, L("нет ответа"), reason)
         }
     }
 
@@ -292,6 +250,13 @@ final class ModernDiagnosticsViewController: UIViewController {
     @objc private func checkAll() {
         let busy = checking || measuring || leakChecking
         if busy { cancelAll(); return }
+        // 5.0 beta 6 (the owner, 29.12): what the last check found goes as the new one begins, all of it. The leaks and the
+        // speed kept theirs until their turn came.
+        dnsLeak = .idle
+        ipv6Leak = .idle
+        killSwitch = .idle
+        download = .idle
+        upload = .idle
         start { page in
             await page.runCheck()
             guard !Task.isCancelled else { return }
@@ -299,96 +264,6 @@ final class ModernDiagnosticsViewController: UIViewController {
             guard !Task.isCancelled else { return }
             await page.runSpeed()
         }
-    }
-
-    // MARK: Г · Steps
-
-    private enum Mark { case ok, failed, idle, busy, warn }
-
-    private func step(_ mark: Mark, _ title: String, _ detail: String, _ figure: String?, into target: UIStackView? = nil) {
-        let body = target ?? self.body
-        let circle = UIView()
-        circle.layer.cornerRadius = 13
-        circle.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 26), circle.heightAnchor.constraint(equalToConstant: 26)])
-        var symbol: String?
-        switch mark {
-        case .ok: circle.backgroundColor = .systemGreen; symbol = "checkmark"
-        case .failed: circle.backgroundColor = .systemRed; symbol = "xmark"
-        case .warn: circle.backgroundColor = .systemOrange; symbol = "exclamationmark"
-        case .idle: circle.backgroundColor = UIColor.label.withAlphaComponent(0.12)
-        case .busy: circle.backgroundColor = UIColor.label.withAlphaComponent(0.08)
-        }
-        if let symbol {
-            let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
-            icon.tintColor = .white
-            icon.translatesAutoresizingMaskIntoConstraints = false
-            circle.addSubview(icon)
-            NSLayoutConstraint.activate([icon.centerXAnchor.constraint(equalTo: circle.centerXAnchor), icon.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
-        } else if case .busy = mark {
-            let spinner = UIActivityIndicatorView(style: .medium)
-            spinner.transform = CGAffineTransform(scaleX: 0.7, y: 0.7)
-            spinner.startAnimating()
-            spinner.translatesAutoresizingMaskIntoConstraints = false
-            circle.addSubview(spinner)
-            NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: circle.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
-        }
-        let column = UIStackView(.vertical, spacing: 0, alignment: .center, [circle, UIView()])
-        // PTLab 2.27 (the owner: the marks stood crooked): the mark's column is its width.
-        column.widthAnchor.constraint(equalToConstant: 26).isActive = true
-        column.setContentHuggingPriority(.required, for: .horizontal)
-        var failed = false
-        if case .failed = mark { failed = true }
-        let text = UIStackView(.vertical, spacing: 2, alignment: .fill, [
-            UILabel(title, font: Theme.font(.body, .semibold), lines: 0),
-            UILabel(detail, font: Theme.font(.footnote), color: failed ? .systemRed : .secondaryLabel, lines: 0),
-        ])
-        var items: [UIView] = [column, text]
-        if let figure {
-            let value = UILabel(figure, font: Theme.digits(Theme.font(.body).pointSize, .regular))
-            value.setContentHuggingPriority(.required, for: .horizontal)
-            value.setContentCompressionResistancePriority(.required, for: .horizontal)
-            items.append(value)
-        }
-        let line = UIStackView(.horizontal, spacing: 14, alignment: .top, items)
-        text.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        if !body.arrangedSubviews.isEmpty {
-            // The rail from the step before.
-            let rail = UIView()
-            rail.backgroundColor = UIColor.label.withAlphaComponent(0.12)
-            rail.translatesAutoresizingMaskIntoConstraints = false
-            let holder = UIView()
-            holder.addSubview(rail)
-            NSLayoutConstraint.activate([
-                holder.heightAnchor.constraint(equalToConstant: 16),
-                rail.widthAnchor.constraint(equalToConstant: 2), rail.topAnchor.constraint(equalTo: holder.topAnchor, constant: 3),
-                rail.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -3), rail.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 12),
-            ])
-            body.addArrangedSubview(holder)
-        }
-        body.addArrangedSubview(line)
-    }
-
-    private func probeStep(_ probe: Probe, _ title: String, into target: UIStackView? = nil) {
-        switch probe {
-        case .idle: step(.idle, title, L("Не проверено"), nil, into: target)
-        case .checking: step(.busy, title, L("Проверяется…"), nil, into: target)
-        case let .running(figure): step(.busy, title, L("Измеряется…"), figure, into: target)
-        case let .warning(figure, caption): step(.warn, title, caption, figure, into: target)
-        case let .off(reason): step(.idle, title, reason, nil, into: target)
-        case let .passed(figure, caption): step(.ok, title, caption, figure, into: target)
-        case let .failed(reason): step(.failed, title, Lf("Не отвечает: %@", reason), nil, into: target)
-        }
-    }
-
-    private func showSteps() {
-        let on = App.shared.tunnel.state.value.isOn
-        step(on ? .ok : .idle, L("Туннель"), on ? L("запущен") + " · " + serverLine : L("Туннель остановлен"), nil)
-        probeStep(proxy, L("Сервер отвечает"))
-        probeStep(dns, "DNS")
-        probeStep(internet, L("Интернет"))
-        probeStep(udp, L("Звонки (UDP)"))
-        probeStep(place, L("Страна сервера"))
     }
 
     // MARK: Actions
@@ -540,8 +415,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             for direction in [SpeedTest.Direction.download, .upload] {
                 let test = SpeedTest(direction) { [weak self] mbps in
                     guard let self, self.measuring else { return }
-                    self.set(direction, .running(Lf("%@ Мбит/с", SpeedMeter.format(mbps))))
-                    self.show()
+                    self.measured(direction, mbps)
                 }
                 self.speedTest = test
                 self.set(direction, .checking)
@@ -638,14 +512,26 @@ final class ModernDiagnosticsViewController: UIViewController {
         case .download: download = probe
         case .upload: upload = probe
         }
+        show(probe, in: direction == .download ? downloadRow : uploadRow)
+    }
+
+    /// A figure of the speed test, four of them a second: only its own line changes. One that comes after the result is late.
+    private func measured(_ direction: SpeedTest.Direction, _ mbps: Double) {
+        switch direction == .download ? download : upload {
+        case .checking, .running: set(direction, .running(Lf("%@ Мбит/с", SpeedMeter.format(mbps))))
+        default: break
+        }
     }
 
     #if LAB
     /// The film's (`LabFilm`): a figure of the speed test, as one comes while it runs.
     func labMeasure(_ mbps: Double) {
-        measuring = true
-        set(.download, .running(Lf("%@ Мбит/с", SpeedMeter.format(mbps))))
-        show()
+        if !measuring {
+            measuring = true
+            download = .checking
+            show()
+        }
+        measured(.download, mbps)
     }
 
     var labBusy: Bool { checking || measuring || leakChecking }
@@ -718,5 +604,93 @@ final class ModernDiagnosticsViewController: UIViewController {
         UIPasteboard.general.string = Redactor.forSharing(report, hosts: library.serverHosts)
         Haptics.result(true)
         App.shared.notice.value = L("Отчёт скопирован")
+    }
+}
+
+/// 3.9 («А»): one line of the summary — its mark, its name, its result; a caption under it only when something is wrong or
+/// worth a look.
+private final class SummaryRow: UIView {
+    enum Mark { case ok, failed, idle, busy, warn }
+
+    private struct Content: Equatable {
+        var mark: Mark
+        var figure: String
+        var caption: String
+    }
+
+    private let circle = UIView()
+    private let icon = UIImageView()
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let value = UILabel("—", font: Theme.digits(Theme.font(.subheadline).pointSize, .regular), color: .secondaryLabel)
+    private let note = UILabel("", font: Theme.font(.caption1), color: .secondaryLabel, lines: 0)
+    private let indent = UIStackView(.horizontal, spacing: 0, alignment: .fill, [])
+    private var shown: Content?
+
+    /// `opens`: the first line of its part — the connection, the leaks, the speed. 5.0 beta 6 (the owner, 29.12: the three
+    /// could not be told apart): a «•» before it, in the card's margin.
+    init(_ title: String, opens: Bool = false) {
+        super.init(frame: .zero)
+        circle.layer.cornerRadius = 11
+        circle.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([circle.widthAnchor.constraint(equalToConstant: 22), circle.heightAnchor.constraint(equalToConstant: 22)])
+        icon.tintColor = .white
+        spinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+        for view in [icon, spinner] as [UIView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            circle.addSubview(view)
+            NSLayoutConstraint.activate([view.centerXAnchor.constraint(equalTo: circle.centerXAnchor), view.centerYAnchor.constraint(equalTo: circle.centerYAnchor)])
+        }
+        let name = UILabel(title, font: Theme.font(.body))
+        name.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        name.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        value.textAlignment = .right
+        value.setContentHuggingPriority(.required, for: .horizontal)
+        indent.addArrangedSubview(note)
+        indent.isLayoutMarginsRelativeArrangement = true
+        indent.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 0, leading: 32, bottom: 0, trailing: 0)
+        indent.isHidden = true
+        let line = UIStackView(.horizontal, spacing: 10, alignment: .center, [circle, name, value])
+        let column = UIStackView(.vertical, spacing: 3, alignment: .fill, [line, indent])
+        addSubview(column)
+        column.pin(to: self, insets: UIEdgeInsets(top: 9, left: 0, bottom: 9, right: 0))
+        guard opens else { return }
+        let dot = UIView()
+        dot.backgroundColor = .label
+        dot.layer.cornerRadius = 2.5
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(dot)
+        NSLayoutConstraint.activate([
+            dot.widthAnchor.constraint(equalToConstant: 5), dot.heightAnchor.constraint(equalToConstant: 5),
+            dot.centerXAnchor.constraint(equalTo: leadingAnchor, constant: -7), dot.centerYAnchor.constraint(equalTo: circle.centerYAnchor),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder _: NSCoder) { fatalError() }
+
+    func show(_ mark: Mark, _ figure: String?, _ caption: String? = nil) {
+        let next = Content(mark: mark, figure: figure ?? "—", caption: caption ?? "")
+        guard next != shown else { return }
+        if next.mark != shown?.mark { draw(mark) }
+        if next.figure != shown?.figure { value.text = next.figure }
+        if next.caption != shown?.caption {
+            note.text = next.caption
+            indent.isHidden = next.caption.isEmpty
+        }
+        shown = next
+    }
+
+    private func draw(_ mark: Mark) {
+        var symbol: String?
+        switch mark {
+        case .ok: circle.backgroundColor = .systemGreen; symbol = "checkmark"
+        case .failed: circle.backgroundColor = .systemRed; symbol = "xmark"
+        case .warn: circle.backgroundColor = .systemOrange; symbol = "exclamationmark"
+        case .idle: circle.backgroundColor = UIColor.label.withAlphaComponent(0.12)
+        case .busy: circle.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+        }
+        icon.image = symbol.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)) }
+        note.textColor = mark == .failed ? UIColor.systemRed : UIColor.secondaryLabel
+        if mark == .busy { spinner.startAnimating() } else { spinner.stopAnimating() }
     }
 }
