@@ -2,7 +2,7 @@
 """Живой трафик через «Правила» (4.1): TUN закреплённого ядра с конфигурацией приложения (образец
 e2e-local-rules) и два локальных сервера VLESS, каждый отвечает от своего имени. Проверяет, что сайты
 правила и их имена идут через сервер правила, остальные — через сервер подключения, а при отказе или
-пропаже сервера правила его сайты не уходят на другой. Ещё — «Без QUIC через VPN»: отказ сразу, кроме
+пропаже сервера правила его сайты не уходят на другой; заблокированные правилом получают отказ сразу. Ещё — «Без QUIC через VPN»: отказ сразу, кроме
 серверов Apple, через которые ходит Siri (нужен модуль Python cryptography; без него пропускается).
 
 Нужен root (TUN в отдельном сетевом пространстве):
@@ -254,12 +254,24 @@ def main():
     if client.poll() is not None:
         sys.exit("ядро не запустилось: " + open(os.path.join(WORK, "client.log")).read()[-400:])
     elsewhere = lambda text: "server" not in text
+    refused_at_once = lambda text: "server" not in text and not text.startswith("Timeout") and (" через " not in text or float(text.split()[2]) < 1)
+    blocks = any("shut.example" in rule.get("domain_suffix", []) for rule in config["route"]["rules"])
     try:
         for name, which in (("site.example", 1), ("rule.example", 2), ("www.rule.example", 2), ("own.rule.example", 1)):
             ip = resolve(name)
             expect(f"{name}: адрес", ip, f"198.51.100.{which}")
             expect(f"{name}: сайт", get(ip, name), f"server{which}")
         expect("203.0.113.9 по адресу", get("203.0.113.9", "203.0.113.9"), "server2")
+        if blocks:
+            for name in ("shut.example", "www.shut.example"):
+                expect(f"{name}, заблокирован правилом: имя", resolve(name), "0.0.0.0")
+                expect(f"{name}, заблокирован правилом: сайт", get("198.51.100.1", name), refused_at_once)
+            ip = resolve("open.shut.example")
+            expect("open.shut.example, правило точнее: адрес", ip, "198.51.100.1")
+            expect("open.shut.example, правило точнее: сайт", get(ip, "open.shut.example"), "server1")
+            expect("notshut.example, правило не о нём: сайт", get(resolve("notshut.example"), "notshut.example"), "server1")
+            expect("203.0.113.66, заблокирован по адресу", get("203.0.113.66", "203.0.113.66"), refused_at_once)
+            expect("заблокированные имена никому не переданы", [name for which in SERVERS for name in asked[which] if name in ("shut.example", "www.shut.example")], [])
         expect("gone.example, сервера правила нет: имя", resolve("gone.example"), "0.0.0.0")
         expect("gone.example, сервера правила нет: сайт", get("198.51.100.1", "gone.example"), elsewhere)
         expect("имена правил у сервера подключения не спрошены", [name for name in asked[1] if name in ("rule.example", "www.rule.example", "gone.example")], [])

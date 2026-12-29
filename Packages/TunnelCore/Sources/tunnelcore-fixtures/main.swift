@@ -201,8 +201,16 @@ let ruleLocal = Library(subscriptions: try [30001, 30002].enumerated().map { ind
 try write("e2e-local-rules", ruleLocal.subscriptions[0]) { options in
     options.rules = [RoutingRule("rule.example", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local")),
                      RoutingRule("gone.example", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "gone")),
-                     RoutingRule("own.rule.example", .proxy), RoutingRule("203.0.113.0/24", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local"))]
+                     RoutingRule("own.rule.example", .proxy), RoutingRule("203.0.113.0/24", .proxy, via: RuleGroup.ServerKey(subscription: 2, server: "Local")),
+                     // 5.0 beta 8: blocked, but for one name and all but one address of a network that is let through.
+                     RoutingRule("shut.example", .block), RoutingRule("open.shut.example", .proxy), RoutingRule("203.0.113.66", .block)]
     options.ruleServers = ruleLocal.servers(for: options.rules)
+}
+// 5.0 beta 8: a network without the VPN; the rules, the blocking and the panels stay.
+try write("tunnel-network-direct", try samples[0].1.map(ShareLink.parse)) { options in
+    options.direct = true
+    options.rules = [RoutingRule("bank.example", .proxy), RoutingRule("shut.example", .block)]
+    options.subscriptionHosts = ["panel.example.org"]
 }
 // 5.0 beta 5: the core refuses the second rule's server (a REALITY key that is none, past the parser's own check), and the
 // VPN would not start. What the extension then runs: that server closed, the first rule's as it was. The refused
