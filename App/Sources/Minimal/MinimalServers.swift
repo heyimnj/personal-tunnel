@@ -646,9 +646,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         pingButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let pills = UIStackView(.horizontal, spacing: 8, alignment: .fill, [pingButton, sortButton, moreGlass])
         if let autoButton {
-            pills.insertArrangedSubview(autoButton, at: 2)
-            autoButton.widthAnchor.constraint(equalToConstant: 50).isActive = true
+            // Beside the «+»: between the capsules it cuts the order's name short.
+            autoButton.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(autoButton)
         }
+        let last: UIView = autoButton ?? plusButton
 
         for item in [grabber, title, subtitle, plusButton, pills] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -660,15 +662,21 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             grabber.topAnchor.constraint(equalTo: bar.topAnchor, constant: 7), grabber.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             grabber.widthAnchor.constraint(equalToConstant: 36), grabber.heightAnchor.constraint(equalToConstant: 5),
             title.topAnchor.constraint(equalTo: bar.topAnchor, constant: 24), title.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 20),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: plusButton.leadingAnchor, constant: -12),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: last.leadingAnchor, constant: -12),
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 1), subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            subtitle.trailingAnchor.constraint(lessThanOrEqualTo: plusButton.leadingAnchor, constant: -12),
+            subtitle.trailingAnchor.constraint(lessThanOrEqualTo: last.leadingAnchor, constant: -12),
             plusButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16), plusButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             plusButton.widthAnchor.constraint(equalToConstant: 52), plusButton.heightAnchor.constraint(equalToConstant: 52),
             pills.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 16), pills.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16),
             pills.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -10), pills.heightAnchor.constraint(equalToConstant: 50),
             moreGlass.widthAnchor.constraint(equalToConstant: 50),
         ])
+        if let autoButton {
+            NSLayoutConstraint.activate([
+                autoButton.trailingAnchor.constraint(equalTo: plusButton.leadingAnchor, constant: -8), autoButton.centerYAnchor.constraint(equalTo: plusButton.centerYAnchor),
+                autoButton.widthAnchor.constraint(equalToConstant: 52), autoButton.heightAnchor.constraint(equalToConstant: 52),
+            ])
+        }
         list.contentInset.top = barHeight + 6
         list.verticalScrollIndicatorInsets.top = barHeight + 6
         showBar()

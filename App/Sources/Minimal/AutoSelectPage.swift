@@ -207,8 +207,8 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
         let found = !query.isEmpty
         pills.subviews.forEach { $0.removeFromSuperview() }
         let row = InfoLook.actions([
-            InfoLook.Action(symbol: "checkmark.circle", title: found ? L("Отметить найденные") : L("Отметить все")) { [weak self] in self?.pickAll(true) },
-            InfoLook.Action(symbol: "circle", title: found ? L("Снять найденные") : L("Снять все")) { [weak self] in self?.pickAll(false) },
+            InfoLook.Action(symbol: "checkmark.circle", title: found ? L("Отметить эти") : L("Отметить все")) { [weak self] in self?.pickAll(true) },
+            InfoLook.Action(symbol: "circle", title: found ? L("Снять эти") : L("Снять все")) { [weak self] in self?.pickAll(false) },
         ], tall: false)
         pills.addSubview(row)
         row.pin(to: pills)

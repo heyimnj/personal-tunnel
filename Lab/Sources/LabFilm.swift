@@ -1085,6 +1085,14 @@ enum LabFilm {
                 app.connect()
                 await pause(4)
                 inUse("connected")
+                if let active = app.library.activeSubscription {
+                    await pause(3)
+                    panel.labList.onToggle?(active.id)
+                    say("its server in the list")
+                    await pause(1.8)
+                    panel.labList.onToggle?(active.id)
+                    await pause(1)
+                }
                 say("the server falls")
                 app.auto.serverFell()
                 await pause(3.4)
@@ -1135,6 +1143,13 @@ enum LabFilm {
                 await pause(1.4)
             }
 
+            let flask = UINavigationController(rootViewController: LabHomeViewController())
+            root.present(flask, animated: false)
+            say("the flask")
+            await pause(1.8)
+            root.dismiss(animated: false)
+            await pause(0.6)
+
             // In the settings.
             if let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController {
                 tabs.labShow(1)
@@ -1153,14 +1168,18 @@ enum LabFilm {
             say("a subscription is out")
             await pause(1.8)
             end(settings)
+            await pause(0.4)
+            // Longer than it was thought to be: its last rows have only now been laid out.
+            end(settings)
             say("its page, the end")
             await pause(2)
             app.auto.choice.switching = .faster
             await pause(1.6)
             if whole {
                 Trial.set(true, for: Trial.autoSwitchKey)
-                settings.tableView.setContentOffset(CGPoint(x: 0, y: -settings.tableView.adjustedContentInset.top), animated: false)
                 settings.rebuild()
+                await pause(0.8)
+                top(settings)
                 say("its page with the switch")
                 await pause(2)
                 Trial.set(false, for: Trial.autoSwitchKey)
@@ -1182,7 +1201,7 @@ enum LabFilm {
                     field.sendActions(for: .editingChanged)
                     say("searched")
                     await pause(1.8)
-                    pill(L("Отметить найденные"))
+                    pill(L("Отметить эти"))
                     say("the found are in")
                     await pause(1.8)
                     field.text = ""
@@ -1193,7 +1212,8 @@ enum LabFilm {
                 say("the servers, the end")
                 await pause(1.6)
                 pages.popViewController(animated: true)
-                settings.tableView.setContentOffset(CGPoint(x: 0, y: -settings.tableView.adjustedContentInset.top), animated: false)
+                await pause(0.8)
+                top(settings)
                 say("back")
                 await pause(2)
                 print("FILM: taking part: \(app.auto.count)")
@@ -1231,6 +1251,10 @@ enum LabFilm {
         defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
         defaults.setVolatileDomain(given, forName: UserDefaults.argumentDomain)
         Prefs.language = language
+    }
+
+    private static func top(_ page: UITableViewController) {
+        page.tableView.setContentOffset(CGPoint(x: 0, y: -page.tableView.adjustedContentInset.top), animated: false)
     }
 
     private static func end(_ page: UITableViewController) {
