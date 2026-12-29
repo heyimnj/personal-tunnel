@@ -834,7 +834,7 @@
 "Пока пусто" = "Nothing yet";
 "Добавить через VPN" = "Add through VPN";
 "Добавить напрямую" = "Add direct";
-"Через VPN" = "Through";
+"Через VPN" = "Through VPN";
 "Не добавлено" = "Not added";
 "Перенести в «Через VPN»" = "Move to «Through VPN»";
 "Перенести в «Напрямую»" = "Move to «Direct»";
@@ -1176,6 +1176,7 @@
 "Заблокировано" = "Blocked";
 "Сайты из правила не открываются, пока включён VPN." = "The rule's sites do not open while the VPN is on.";
 "Сайты этих правил не открываются, пока включён VPN." = "The sites in these rules do not open while the VPN is on.";
+"Проверка сайта" = "Check a site";
 "Сайт или адрес" = "Site or address";
 "Покажет, какое правило сработает для сайта и куда он пойдёт." = "Shows which rule applies to a site and where it goes.";
 "Пока VPN выключен, проверяется только имя сайта, без его IP-адреса." = "While the VPN is off, only the site's name is checked, not its IP address.";

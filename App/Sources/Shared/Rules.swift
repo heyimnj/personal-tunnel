@@ -115,7 +115,7 @@ final class RulesViewController: FormViewController {
         }
         var footer = L("Покажет, какое правило сработает для сайта и куда он пойдёт.")
         if App.shared.tunnel.state.value != .connected { footer += " " + L("Пока VPN выключен, проверяется только имя сайта, без его IP-адреса.") }
-        return FormSection(L("Проверка"), footer: footer, rows)
+        return FormSection(L("Проверка сайта"), footer: footer, rows)
     }
 
     private func ask(_ typed: String) {
