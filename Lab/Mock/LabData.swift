@@ -202,14 +202,24 @@ extension LabData {
 /// jitter); now and then a server does not answer.
 enum LabPing {
     static func probe(_ key: String) async -> ProbeResult {
+        guard let base = steady(key).milliseconds else {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            return .failed(.timeout)
+        }
+        let delay = max(1, base + Int.random(in: -base / 8 ... base / 8))
+        try? await Task.sleep(nanoseconds: UInt64((Double(delay) / 1000 + 0.15) * 1_000_000_000))
+        return .delay(delay)
+    }
+
+    /// PTLab 3.43: the same without the jitter, at once: «Автовыбор» goes by it for a server nobody has tested, so that
+    /// a ping later says that the fastest one was chosen. With its subscription's number before it or without, a
+    /// server's delay is the same.
+    static func steady(_ key: String) -> ProbeResult {
+        let parts = key.split(separator: ":", maxSplits: 1)
+        let name = parts.count == 2 && Int64(parts[0]) != nil ? parts[1] : key[...]
         var hash: UInt64 = 5381
-        for byte in key.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
-        let failing = hash % 11 == 0
-        let base = 45 + Int(hash % 380)
-        let jitter = Int.random(in: -base / 8 ... base / 8)
-        let wait = failing ? 1.4 : Double(base + jitter) / 1000 + 0.15
-        try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-        return failing ? .failed(.timeout) : .delay(max(1, base + jitter))
+        for byte in name.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
+        return hash % 11 == 0 ? .failed(.timeout) : .delay(45 + Int(hash % 380))
     }
 }
 

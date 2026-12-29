@@ -750,7 +750,21 @@ final class MinimalConnectionView: UIView {
     /// servers come up from below.
     private let delay = UILabel(font: Theme.digits(15, .regular), color: .secondaryLabel)
     private let opener = UIImageView(image: UIImage(systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-    private lazy var capsuleRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [flag, mark, name, UIView(), delay, opener])
+    private lazy var capsuleRow = UIStackView(.horizontal, spacing: 8, alignment: .center,
+                                              Trial.auto ? [flag, mark, names, autoSign, Self.filler(), delay, opener] : [flag, mark, name, UIView(), delay, opener])
+    /// PTLab 3.43: the server was chosen by «Автовыбор» (`Trial.AutoHome`): its sign after the name, or its own line under it.
+    private let autoSign = UIImageView(image: UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+    private let autoLine = UILabel(font: Theme.font(12), color: .secondaryLabel)
+    private lazy var names = UIStackView(.vertical, spacing: 1, alignment: .leading, [name, autoLine])
+
+    /// Takes all the room that is left: a stack of two lines does not hug them as a label does.
+    private static func filler() -> UIView {
+        let view = UIView()
+        let wide = view.widthAnchor.constraint(equalToConstant: 2000)
+        wide.priority = UILayoutPriority(100)
+        wide.isActive = true
+        return view
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -790,6 +804,12 @@ final class MinimalConnectionView: UIView {
         opener.contentMode = .center
         opener.setContentHuggingPriority(.required, for: .horizontal)
         capsuleRow.setCustomSpacing(10, after: delay)
+        autoSign.tintColor = .secondaryLabel
+        autoSign.setContentHuggingPriority(.required, for: .horizontal)
+        autoSign.setContentCompressionResistancePriority(.required, for: .horizontal)
+        autoSign.isHidden = true
+        autoLine.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        autoLine.isHidden = true
         capsuleRow.isUserInteractionEnabled = false
         capsule.addSubview(capsuleRow)
         capsule.onTap = { [weak self] in Haptics.tap(); self?.onChooseServer?() }
@@ -801,6 +821,10 @@ final class MinimalConnectionView: UIView {
         App.shared.health.state.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
         App.shared.store.library.observe(self) { [weak self] _ in self?.showServer() }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.showDelay() }
+        if Trial.auto {
+            App.shared.auto.changed.observe(self) { [weak self] in self?.showServer() }
+            App.shared.auto.told.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
+        }
         // 3.5 beta 4 (the owner): the chevron points down while the servers are open.
         MinimalServersViewController.shown.observe(self) { [weak self] open in self?.pointOpener(down: open) }
         Prefs.appearanceChanged.observe(self) { [weak self] in
@@ -816,6 +840,7 @@ final class MinimalConnectionView: UIView {
         status.font = Theme.font(.headline)
         name.font = Theme.font(17, .medium)
         name.textColor = Theme.text
+        autoLine.font = Theme.font(12)
         setNeedsLayout()
     }
 
@@ -830,7 +855,9 @@ final class MinimalConnectionView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let side: CGFloat = 140
-        let statusSize = statusRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        var statusSize = statusRow.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        // What «Автовыбор» tells is longer than the rest.
+        statusSize.width = min(statusSize.width, bounds.width - 32)
         let groupHeight = side + 20 + statusSize.height
         let capsuleWidth = min(bounds.width - 32, 500)
         let capsuleHeight = 16 + max(26, ceil(name.font.lineHeight)) + 16
@@ -856,7 +883,8 @@ final class MinimalConnectionView: UIView {
         capsule.bounds = CGRect(x: 0, y: 0, width: capsuleWidth, height: capsuleHeight)
         capsule.center = CGPoint(x: bounds.midX, y: top + groupHeight + spacing + capsuleHeight / 2)
         capsuleGlass.frame = capsule.bounds
-        capsuleRow.frame = capsule.bounds.insetBy(dx: 16, dy: 16)
+        // Two lines have more height to stand in, about the same middle.
+        capsuleRow.frame = capsule.bounds.insetBy(dx: 16, dy: Trial.auto ? 6 : 16)
     }
 
     /// What the button says; nil: nothing yet.
@@ -885,6 +913,8 @@ final class MinimalConnectionView: UIView {
         button.accessibilityLabel = state.isOn ? L("Отключить") : L("Подключить")
         button.accessibilityValue = status.text
         setNeedsLayout()
+        // Off, «Автовыбор» has not chosen its server yet.
+        if Trial.auto { showServer() }
     }
 
     private func showRing(animated: Bool) {
@@ -900,18 +930,59 @@ final class MinimalConnectionView: UIView {
         case .connected:
             let failing = App.shared.health.state.value == .failing
             look = failing ? .failing : .on
-            let text = failing ? L("Сервер не отвечает") : L("Подключено")
+            let told = Trial.auto ? Self.text(App.shared.auto.told.value) : nil
+            let text = failing ? L("Сервер не отвечает") : told ?? L("Подключено")
             if status.text != text {
-                status.text = text
+                // What «Автовыбор» tells comes and goes in sight.
+                if Trial.auto, animated, window != nil {
+                    UIView.transition(with: statusRow, duration: 0.3, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                        self.status.text = text
+                        self.setNeedsLayout()
+                        self.layoutIfNeeded()
+                    }
+                } else {
+                    status.text = text
+                    setNeedsLayout()
+                }
                 button.accessibilityValue = text
-                setNeedsLayout()
             }
         }
         power.show(look, animated: animated)
         decor.show(look, animated: animated)
     }
 
+    /// What «Автовыбор» has just done, under the button for a few seconds.
+    private static func text(_ told: AutoSelect.Reason?) -> String? {
+        switch told {
+        case .silent: return L("Прежний сервер не отвечал")
+        case .faster: return L("Нашёлся сервер быстрее")
+        case .out, nil: return nil
+        }
+    }
+
+    /// Whose the capsule's words are, as shown (PTLab 3.43).
+    private var shownServer: (words: String, auto: Bool)?
+
     private func showServer() {
+        guard Trial.auto else {
+            fillServer()
+            return
+        }
+        // Chosen by itself, in sight: it is seen changing. One chosen by hand is there at once, as before.
+        let auto = App.shared.auto.isOn, library = App.shared.library, was = shownServer
+        let words = auto && shown == .disconnected ? "" : "\(library.activeSubscriptionID ?? 0)|\(library.activeNode?.id ?? "")"
+        shownServer = (words, auto)
+        guard let was, was != (words, auto), was.auto || auto, window != nil else {
+            fillServer()
+            return
+        }
+        UIView.transition(with: capsuleRow, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+            self.fillServer()
+            self.capsuleRow.layoutIfNeeded()
+        }
+    }
+
+    private func fillServer() {
         let library = App.shared.library
         // Set again, the same text would be laid out and drawn once more.
         func show(name text: String, flag emoji: String?) {
@@ -922,13 +993,30 @@ final class MinimalConnectionView: UIView {
         }
         guard let subscription = library.activeSubscription, let node = library.activeNode else {
             show(name: L("Выбрать сервер"), flag: nil)
+            autoSign.hide(true)
+            autoLine.hide(true)
             mark.image = UIImage(systemName: "plus.circle.fill")
             mark.tintColor = Theme.accentInk
             showDelay()
             return
         }
         let label = App.shared.store.label(of: node, in: subscription)
-        show(name: Prefs.autoSelect ? L("Автовыбор") : label.text, flag: Theme.flag(label.countryCode))
+        if Trial.auto {
+            let auto = App.shared.auto.isOn, waits = auto && shown == .disconnected, line = Trial.autoHome == .line
+            autoSign.hide(!auto || waits || line)
+            autoLine.hide(!auto || !line)
+            let text = waits ? L("Сервер выберется при подключении") : L("Автовыбор")
+            if autoLine.text != text { autoLine.text = text }
+            capsule.accessibilityValue = auto && !waits ? L("Автовыбор") : nil
+            if waits {
+                show(name: L("Автовыбор"), flag: nil)
+                mark.image = UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+                mark.tintColor = AutoSelectCard.tint
+                showDelay()
+                return
+            }
+        }
+        show(name: Prefs.autoSelect && !Trial.auto ? L("Автовыбор") : label.text, flag: Theme.flag(label.countryCode))
         // No flag: 3.6.7 (the owner) the mark of a server whose country is
         // unknown (the app's mark is on the connection button now).
         if !mark.isHidden {
@@ -952,7 +1040,7 @@ final class MinimalConnectionView: UIView {
     private func showDelay() {
         let library = App.shared.library
         var text: String?
-        if !Prefs.autoSelect, let subscription = library.activeSubscription, let node = library.activeNode,
+        if Trial.auto ? !(App.shared.auto.isOn && shown == .disconnected) : !Prefs.autoSelect, let subscription = library.activeSubscription, let node = library.activeNode,
            case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result {
             text = "\(value) ms"
         }

@@ -613,7 +613,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return caption(text, content)
     }
 
-    private static func caption(_ text: String, _ content: UIListContentConfiguration) -> UIView {
+    static func caption(_ text: String, _ content: UIListContentConfiguration) -> UIView {
         var content = content
         content.text = text
         content.textProperties.font = Theme.font(13)

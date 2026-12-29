@@ -925,7 +925,13 @@ final class ServerRowView: SwipeRow {
     private let leading = UIView()
     let name = UILabel(font: Theme.font(16, .medium))
     let badges = BadgeRow()
-    let check = UIImageView(image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)))
+    let check = UIImageView(image: ServerRowView.tick)
+    private static let tick = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
+    /// PTLab 3.43: the server in use was chosen by «Автовыбор», whose sign stands in the tick's place.
+    var isAuto = false {
+        didSet { if isAuto != oldValue { check.image = isAuto ? Self.autoSign : Self.tick } }
+    }
+    private static let autoSign = UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
     let ping = UILabel(font: Theme.font(13), color: .secondaryLabel)
     /// The figure, and in its place the spinner while it is tested.
     private let latency = UIStackView(.horizontal, spacing: 0, alignment: .center, [])
@@ -1117,6 +1123,7 @@ final class ServerRowView: SwipeRow {
         hasher.combine(badges.badges)
         for view in [flag, check, mark] as [UIView] { hasher.combine(view.isHidden) }
         hasher.combine(isTesting)
+        hasher.combine(isAuto)
         hasher.combine(order?.shown != nil)
         hasher.combine(card.layer.borderWidth > 0)
         hasher.combine(plain)
@@ -2707,6 +2714,11 @@ final class ServerListView: UIScrollView {
         didSet { if leading != oldValue { layoutList() } }
     }
 
+    /// PTLab 3.43: the room for «Автовыбор» between that and the first subscription; it stays in sight.
+    var above: CGFloat = 0 {
+        didSet { if above != oldValue { layoutList() } }
+    }
+
     var configureHeader: ((SubscriptionHeaderView, Int64) -> Void)?
     var configureRow: ((ServerRowView, Int64, String) -> Void)?
     var actionsForHeader: ((Int64) -> [SwipeAction])?
@@ -3478,7 +3490,7 @@ final class ServerListView: UIScrollView {
     /// The list's length once all that moves has come to rest, this subscription closed: no
     /// shorter than a screen with the search tucked away.
     private func settledHeight(closed id: Int64) -> CGFloat {
-        var y = leading
+        var y = leading + above
         for section in sections where surfaces[section.id] != nil {
             y += section.head + (section.id != id && isOpen(section.id) ? bodyHeight(section) : 0) + Self.gap
         }
@@ -3522,7 +3534,7 @@ final class ServerListView: UIScrollView {
 
     private func layoutList() {
         let width = bounds.width - 2 * Self.margin
-        var y: CGFloat = leading
+        var y: CGFloat = leading + above
         // What the opening subscriptions have still to uncover.
         var ahead: CGFloat = 0
         // How far the closings that have just landed knock what is below them.

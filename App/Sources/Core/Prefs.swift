@@ -20,6 +20,7 @@ enum Prefs {
     private static func forget() {
         settle()
         arrangementKept = nil
+        autoChoiceKept = nil
         Theme.forget()
     }
 
@@ -450,6 +451,28 @@ enum Prefs {
         set { if newValue != autoSelect { defaults.set(newValue, forKey: "pt.autoSelect") } }
     }
 
+    /// PTLab 3.43: which servers take part in «Автовыбор», and when it changes them. Kept decoded, as `arrangement` is.
+    static var autoChoice: AutoChoice {
+        get {
+            if let autoChoiceKept { return autoChoiceKept }
+            let choice = defaults.data(forKey: "pt.autoChoice").flatMap { try? JSONDecoder().decode(AutoChoice.self, from: $0) } ?? AutoChoice()
+            autoChoiceKept = choice
+            return choice
+        }
+        set {
+            autoChoiceKept = newValue
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.autoChoice")
+        }
+    }
+
+    private static var autoChoiceKept: AutoChoice?
+
+    /// The server it chose last (`LatencyService.key`): the next connection keeps to it while it answers.
+    static var autoServer: String? {
+        get { defaults.string(forKey: "pt.autoServer") }
+        set { defaults.set(newValue, forKey: "pt.autoServer") }
+    }
+
     /// «Подробный журнал»: the core logs every level (one line per packet at TRACE).
     static var verboseLog: Bool {
         get { bool("pt.verboseLog", false) }
@@ -466,7 +489,8 @@ enum Prefs {
         options.bypassRussia = bypassRussia
         options.bypassPrivate = localNetwork
         options.blockQUIC = blockQUIC
-        options.autoSelect = autoSelect
+        // PTLab 3.43: with `Trial.auto` the app chooses, and the tunnel runs the server chosen.
+        options.autoSelect = autoSelect && !Trial.auto
         options.directResolvers = DirectResolvers.addresses(directResolvers)
         options.dnsServer = TunnelDNS.address(tunnelDNS, custom: tunnelDNSCustom)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
@@ -562,9 +586,10 @@ enum Prefs {
     /// interface and network switches stay.
     static func eraseServerData() {
         settle()
-        for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", Arrangement.defaultsKey] {
+        for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", "pt.autoChoice", "pt.autoServer", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }
         arrangementKept = nil
+        autoChoiceKept = nil
     }
 }

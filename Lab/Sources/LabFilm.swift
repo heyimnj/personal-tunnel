@@ -64,6 +64,7 @@ enum LabFilm {
             case "pages": await settings(window)
             case "diag": await diagnostics(window, filmed: false)
             case "diagnostics": await diagnostics(window, filmed: true)
+            case "auto": await auto(window)
             default: await run(window)
             }
         }
@@ -1016,6 +1017,210 @@ enum LabFilm {
         }
         print("FILM: done")
         exit(0)
+    }
+
+    /// PTLab 3.43, alone: «Автовыбор» in the panel, on Home and in the settings, each of its variants, and a server that
+    /// stops answering. In Russian on light, the main of it in English on dark.
+    @MainActor
+    private static func auto(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController else { exit(1) }
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        if let first = subscription(9)?.nodes.first, !app.library.subscriptions.contains(where: \.isOwnServer) {
+            app.store.update { library in
+                library.subscriptions.append(Subscription(id: library.allocateID(), name: first.name, nodes: [first], updatedAt: Date()))
+            }
+        }
+        Prefs.expandedSubscriptions = []
+        TunnelController.connectTime = 1.2
+        TunnelController.stopTime = 0.3
+        func variant(_ panel: Trial.AutoPanel, _ layout: String = "bottom") {
+            Trial.set(panel.rawValue, for: Trial.autoPanelKey)
+            if Prefs.serversLayout != layout { Prefs.serversLayout = layout }
+        }
+        /// What is in use, and whether that is the fastest of those taking part that have not fallen.
+        func inUse(_ when: String) {
+            guard let subscription = app.library.activeSubscription, let node = app.library.activeNode else { return print("FILM: \(when): no server") }
+            let delays = app.auto.subscriptions.flatMap { held in
+                held.nodes.filter { app.auto.choice.has($0.id, in: held.id) }.compactMap { LabPing.steady($0.id).milliseconds }
+            }.sorted()
+            print("FILM: \(when): «\(app.store.label(of: node, in: subscription).text)» of «\(subscription.name)», \(LabPing.steady(node.id).milliseconds ?? -1) ms; the fastest:",
+                  delays.prefix(4).map(String.init).joined(separator: ", "), "of \(delays.count) that answer; auto \(app.auto.isOn), VPN \(app.tunnel.state.value)")
+        }
+        for (theme, language) in [("light", "ru"), ("dark", "en")] {
+            let whole = theme == "light"
+            func say(_ text: String) { caption.show("\(theme): \(text)", from: CACurrentMediaTime()) }
+            func open(_ text: String, _ time: Double = 1.6) async -> MinimalServersViewController? {
+                await ready()
+                guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { return nil }
+                say(text)
+                root.present(panel, animated: true)
+                await pause(1 + time)
+                return panel
+            }
+            func close() async {
+                root.dismiss(animated: true)
+                await pause(1)
+            }
+            speak(language)
+            Prefs.theme = theme
+            app.tunnel.stop()
+            app.auto.turn(false)
+            app.auto.choice = AutoChoice()
+            Trial.set("sign", for: Trial.autoHomeKey)
+            Trial.set(false, for: Trial.autoSwitchKey)
+            variant(.card)
+            await pause(2)
+            if let slow = subscription(9) { app.select(node: slow.nodes[0].id, in: slow.id) }
+            say("home, by hand")
+            await pause(1.6)
+
+            // Chosen as a server is; the VPN comes up; the server falls, seen from the panel.
+            if let panel = await open("the card, off"), let card = view(AutoSelectCard.self, in: panel.view) {
+                say("the card, on")
+                card.onTurn?(true)
+                await pause(1.8)
+                say("it connects")
+                app.connect()
+                await pause(4)
+                inUse("connected")
+                say("the server falls")
+                app.auto.serverFell()
+                await pause(3.4)
+                inUse("after it fell")
+                if whole {
+                    say("the order of servers")
+                    panel.labOrder()
+                    await pause(2)
+                    panel.labOrder()
+                    await pause(1.4)
+                }
+            } else { print("FILM: no card") }
+            await close()
+            say("home")
+            await pause(1.6)
+            say("home, the server falls")
+            app.auto.serverFell()
+            await pause(whole ? 9 : 3)
+            inUse("after another one fell")
+            Trial.set("line", for: Trial.autoHomeKey)
+            say("home, a line of its own")
+            await pause(2)
+            app.tunnel.stop()
+            say("home, off, a line of its own")
+            await pause(2)
+            Trial.set("sign", for: Trial.autoHomeKey)
+            say("home, off")
+            await pause(2)
+            app.connect()
+            await pause(3)
+            inUse("connected again")
+            app.tunnel.stop()
+            await pause(1)
+
+            if whole {
+                for (panel, layout, name) in [(Trial.AutoPanel.toggle, "bottom", "the card with a switch"), (.button, "bottom", "the button"), (.button, "header", "the button, layout 1"),
+                                              (.card, "header", "the card, layout 1"), (.card, "search", "the card, layout 3")] {
+                    variant(panel, layout)
+                    await pause(1.4)
+                    app.auto.turn(false)
+                    guard let shown = await open(name + ", off", 0.9) else { continue }
+                    say(name + ", on")
+                    if let button = view(AutoSelectButton.self, in: shown.view) { button.sendActions(for: .touchUpInside) } else { view(AutoSelectCard.self, in: shown.view)?.onTurn?(true) }
+                    await pause(1.5)
+                    await close()
+                }
+                variant(.card)
+                await pause(1.4)
+            }
+
+            // In the settings.
+            if let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController {
+                tabs.labShow(1)
+                say("settings")
+                await pause(2.4)
+                tabs.labShow(0)
+                await pause(0.6)
+            }
+            let settings = AutoSelectViewController()
+            let pages = UINavigationController(rootViewController: settings)
+            root.present(pages, animated: false)
+            say("its page")
+            await pause(2.4)
+            gaps(settings)
+            if let small = subscription(9) { app.auto.choice.set(false, for: small.id) }
+            say("a subscription is out")
+            await pause(1.8)
+            end(settings)
+            say("its page, the end")
+            await pause(2)
+            app.auto.choice.switching = .faster
+            await pause(1.6)
+            if whole {
+                Trial.set(true, for: Trial.autoSwitchKey)
+                settings.tableView.setContentOffset(CGPoint(x: 0, y: -settings.tableView.adjustedContentInset.top), animated: false)
+                settings.rebuild()
+                say("its page with the switch")
+                await pause(2)
+                Trial.set(false, for: Trial.autoSwitchKey)
+            }
+            if let big = subscription(100) {
+                let servers = AutoServersViewController(big)
+                pages.pushViewController(servers, animated: true)
+                say("the servers")
+                await pause(2.2)
+                for row in [1, 2, 4] { servers.tableView(servers.tableView, didSelectRowAt: IndexPath(row: row, section: 1)) }
+                say("three are out")
+                await pause(1.8)
+                func pill(_ title: String) { press(title, in: servers.view) }
+                pill(L("Снять все"))
+                say("none")
+                await pause(1.6)
+                if let field = view(UISearchTextField.self, in: servers.tableView) {
+                    field.text = "2"
+                    field.sendActions(for: .editingChanged)
+                    say("searched")
+                    await pause(1.8)
+                    pill(L("Отметить найденные"))
+                    say("the found are in")
+                    await pause(1.8)
+                    field.text = ""
+                    field.sendActions(for: .editingChanged)
+                    await pause(1)
+                } else { print("FILM: no search") }
+                end(servers)
+                say("the servers, the end")
+                await pause(1.6)
+                pages.popViewController(animated: true)
+                settings.tableView.setContentOffset(CGPoint(x: 0, y: -settings.tableView.adjustedContentInset.top), animated: false)
+                say("back")
+                await pause(2)
+                print("FILM: taking part: \(app.auto.count)")
+            }
+            let connection = NetworkSettingsViewController()
+            pages.pushViewController(connection, animated: false)
+            end(connection)
+            say("connection, no ping there")
+            await pause(1.6)
+            root.dismiss(animated: false)
+            await pause(0.8)
+            app.auto.choice = AutoChoice()
+        }
+        for line in app.core.logs where line.text.contains("Автовыбор") || line.text.contains("Auto select") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// The button of that name.
+    private static func press(_ title: String, in root: UIView) {
+        var queue = [root]
+        while !queue.isEmpty {
+            let next = queue.removeFirst()
+            if let button = next as? UIButton, button.configuration?.title == title { return button.sendActions(for: .touchUpInside) }
+            queue += next.subviews
+        }
+        print("FILM: no «\(title)»")
     }
 
     /// The language the film was started with stands before the stored one.

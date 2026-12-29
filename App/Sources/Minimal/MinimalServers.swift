@@ -224,17 +224,18 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         buildList()
         buildHeader()
         buildSearch()
+        buildAuto()
         buildEdgeClose()
         // Made ahead, it is filled in a piece of its own.
         if !away { catchUp() }
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.catchUp() } }
-        App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.changed { self?.refresh(keys) } }
+        App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.changed { self?.refresh(keys); self?.showAuto() } }
         App.shared.latency.progress.observe(self, fireNow: false) { [weak self] progress in self?.changed { self?.show(progress) } }
         App.shared.refreshing.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.list.reconfigureHeaders() } }
         // PTLab 3.36 (the owner's log: frames came late around connecting): a server's row tells nothing
         // of the VPN but its outline, and that is `showLive`'s; all of them were filled again here,
         // those waiting ready as well.
-        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.showLive() } }
+        App.shared.tunnel.state.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.showLive(); self?.showAuto() } }
         // 3.3 beta 3: the connected server and subscription move (the list animates a reorder).
         App.shared.orderChanged.observe(self) { [weak self] in
             self?.changed {
@@ -279,6 +280,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         expanded = Prefs.expandedSubscriptions
         // First: another server chosen with the VPN on, or a connection seen before, is in the accent from the start.
         showLive()
+        showAuto()
         reload()
         showBar()
     }
@@ -456,6 +458,14 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             search.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 12), search.heightAnchor.constraint(equalToConstant: 44),
             search.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 16), search.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16),
         ])
+        if let autoButton {
+            autoButton.translatesAutoresizingMaskIntoConstraints = false
+            bar.addSubview(autoButton)
+            NSLayoutConstraint.activate([
+                autoButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16), autoButton.heightAnchor.constraint(equalToConstant: 36),
+                autoButton.centerYAnchor.constraint(equalTo: title.bottomAnchor),
+            ])
+        }
 
         pingItem.addTarget(self, action: #selector(pingTapped), for: .touchUpInside)
         // 3.6.12 (the owner): the order opens the same menu as «Ещё» (`HoldMenuView`),
@@ -635,6 +645,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         sortButton.setContentHuggingPriority(.required, for: .horizontal)
         pingButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let pills = UIStackView(.horizontal, spacing: 8, alignment: .fill, [pingButton, sortButton, moreGlass])
+        if let autoButton {
+            pills.insertArrangedSubview(autoButton, at: 2)
+            autoButton.widthAnchor.constraint(equalToConstant: 50).isActive = true
+        }
 
         for item in [grabber, title, subtitle, plusButton, pills] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -730,6 +744,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let changed = barSelecting != selecting || barOrdering != ordering
         barSelecting = selecting
         barOrdering = ordering
+        setAside(selecting || ordering, animated: changed && viewIfLoaded?.window != nil)
         guard changed, viewIfLoaded?.window != nil else {
             showBarNow()
             setPlus(closing: selecting || ordering)
@@ -1055,6 +1070,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         if layout == .header {
             search.frame = CGRect(x: ServerListView.margin, y: 4, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: Self.searchFieldHeight)
         }
+        placeAuto()
         // Each frame of a subscription on its way open comes here: changed, it is seen to in `traitCollectionDidChange`.
         if !placedSearch { search.layer.borderColor = Self.searchEdge.resolvedColor(with: traitCollection).cgColor }
         if !placedSearch, list.bounds.height > 0 {
@@ -1136,7 +1152,84 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let next = (search.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard next != query else { return }
         query = next
+        placeAuto()
         reload()
+    }
+
+    // MARK: «Автовыбор» (PTLab 3.43)
+
+    /// A card over the subscriptions, or a button in the head (`Trial.autoPanel`; the head of «C» has no room for one).
+    private var autoCard: AutoSelectCard?
+    private lazy var autoButton: AutoSelectButton? = Trial.auto && Trial.autoPanel == .button && layout != .search ? AutoSelectButton(named: layout == .bottom) : nil
+
+    private func buildAuto() {
+        guard Trial.auto else { return }
+        let turn = { [weak self] (on: Bool) in
+            guard let self else { return }
+            let auto = App.shared.auto
+            // None takes part: they are to be chosen first.
+            guard !on || auto.count.taking > 0 else {
+                self.showAuto()
+                self.openAuto()
+                return
+            }
+            Haptics.item()
+            auto.turn(on)
+        }
+        if let autoButton {
+            autoButton.onTurn = turn
+            autoButton.onOpen = { [weak self] in self?.openAuto() }
+        } else {
+            let card = AutoSelectCard(Trial.autoPanel == .toggle ? .toggle : .card)
+            card.onTurn = turn
+            card.onOpen = { [weak self] in
+                Haptics.item()
+                self?.openAuto()
+            }
+            list.addSubview(card)
+            autoCard = card
+            placeAuto()
+        }
+        App.shared.auto.changed.observe(self) { [weak self] in self?.changed { self?.showAuto() } }
+    }
+
+    /// Between the search and the first subscription; what is searched for has nothing to do with it.
+    private func placeAuto() {
+        guard let autoCard else { return }
+        autoCard.hide(!query.isEmpty)
+        list.above = query.isEmpty ? AutoSelectCard.height + ServerListView.gap : 0
+        let frame = CGRect(x: ServerListView.margin, y: searchSlot, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: AutoSelectCard.height)
+        if autoCard.frame != frame { autoCard.frame = frame }
+    }
+
+    /// Servers are being picked or put in order: it is out of play.
+    private func setAside(_ aside: Bool, animated: Bool) {
+        guard let part: UIView = autoCard ?? autoButton, part.isUserInteractionEnabled == aside else { return }
+        part.isUserInteractionEnabled = !aside
+        UIView.animate(withDuration: animated ? 0.3 : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { part.alpha = aside ? 0.35 : 1 }
+    }
+
+    /// Its page, where the servers that take part are chosen.
+    private func openAuto() {
+        let page = AutoSelectViewController()
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak page] _ in page?.dismiss(animated: true) })
+        let navigation = UINavigationController(rootViewController: page)
+        navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
+        present(navigation, animated: true)
+    }
+
+    /// The app chooses the server: marked as its choice while the VPN goes through it; with the VPN off none is chosen.
+    private enum AutoMark { case off, none, inUse }
+    private var autoMark = AutoMark.off
+
+    private func showAuto() {
+        guard Trial.auto else { return }
+        autoCard?.show(animated: up)
+        autoButton?.show(animated: up)
+        let mark: AutoMark = !App.shared.auto.isOn ? .off : App.shared.tunnel.state.value == .disconnected && !App.shared.reconnecting ? .none : .inUse
+        guard mark != autoMark else { return }
+        autoMark = mark
+        list.reconfigureRows()
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -1590,7 +1683,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.badges.set(store.badges(for: subscription)[node.id] ?? [])
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
-        row.check.hide(!(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id))
+        row.isAuto = autoMark == .inUse
+        row.check.hide(autoMark == .none || !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id))
         // PTLab 2.79 (the owner): the chosen server on the accent.
         // 2.82 (the owner): swiped, it and its plate deepen on the accent together.
         let chosen = Trial.cardRows && !row.check.isHidden && !row.plain

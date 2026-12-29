@@ -16,6 +16,8 @@ final class App {
     let screen = ScreenWatch()
     /// 3.5: whether traffic really goes through the connected server.
     lazy var health = ConnectionHealth(tunnel: tunnel)
+    /// PTLab 3.43: the server chosen by the app itself.
+    lazy var auto = AutoSelect(self)
     /// Subscriptions being refreshed right now.
     let refreshing = Observable<Set<Int64>>([])
     /// A short message for the user (errors, results of actions).
@@ -416,6 +418,10 @@ final class App {
 
     func connect() {
         reconnecting = false
+        guard !Trial.auto || auto.prepare() else {
+            notice.value = L("В автовыборе не участвует ни один сервер. Отметьте серверы в настройках автовыбора.")
+            return
+        }
         do {
             let config = try store.writeActiveConfig()
             runningServers = activeFingerprint()
@@ -428,16 +434,22 @@ final class App {
 
     /// Picks a server. With the VPN on (or coming up) the tunnel reconnects at once
     /// on the new server, so nothing keeps running on the previous one.
-    func select(node: String, in subscription: Int64) {
+    func select(node: String, in subscription: Int64) { choose(node, in: subscription, byHand: true) }
+
+    /// PTLab 3.43: the same for «Автовыбор», which stays on.
+    func goOver(to node: String, in subscription: Int64) { choose(node, in: subscription, byHand: false) }
+
+    private func choose(_ node: String, in subscription: Int64, byHand: Bool) {
         let current = library.activeSubscription
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
-        let changed = current?.id != subscription || previousNode != node || Prefs.autoSelect
+        let wasAuto = Prefs.autoSelect
+        // With the core's own automatic selection the tunnel runs all of them.
+        let changed = current?.id != subscription || previousNode != node || wasAuto && !Trial.auto
+        if byHand { Prefs.autoSelect = false }
         latency.cancel()
         store.update { $0.select(node: node, in: subscription) }
-        Prefs.autoSelect = false
-        var arrangement = Prefs.arrangement
-        arrangement.remember(Arrangement.server(subscription, node))
-        Prefs.arrangement = arrangement
+        if byHand, wasAuto, Trial.auto { auto.changed.fire() }
+        remember(node, in: subscription)
         // PTLab 2.98 (the owner: the chosen server changed about a second after the tap): the
         // core's configuration was written in the same moment as the list showed the choice,
         // and the list waited for it. Now the list shows it first; the configuration and the
@@ -451,6 +463,13 @@ final class App {
             self.pendingSwitch = false
             self.applySelection(changed: changed)
         }
+    }
+
+    /// Used last: first among those that are not pinned.
+    func remember(_ node: String, in subscription: Int64) {
+        var arrangement = Prefs.arrangement
+        arrangement.remember(Arrangement.server(subscription, node))
+        Prefs.arrangement = arrangement
     }
 
     private var pendingSwitch = false
