@@ -12,11 +12,8 @@ enum FormRow {
     /// `menu` gets `refresh`: an item that keeps the menu open calls it, and the marks
     /// of the open menu change in place (the menu itself stays as it is).
     case menu(title: String, value: () -> String, menu: (@escaping () -> Void) -> UIMenu)
-    /// 3.7.1 (the owner: the system swipe was slow): a card of its own, swiped from the
-    /// right to delete; 3.8 beta 2 (the owner: 3.7.1's was jerky and needed a tap after
-    /// the swipe): our own light swipe — a long swipe deletes at once. `delete` changes
-    /// the data; the list takes the row away itself.
-    case swipe(title: String, detail: String, delete: () -> Void, action: () -> Void)
+    /// 3.7.1: a page as a card of its own, with a short line of its value on the right.
+    case card(title: String, detail: String, action: () -> Void)
     case toggle(title: String, get: () -> Bool, set: (Bool) -> Void)
     case picker(title: String, options: [(value: String, title: String)], get: () -> String, set: (String) -> Void)
     case slider(title: String, get: () -> Double, set: (Double) -> Void)
@@ -36,10 +33,10 @@ enum FormRow {
     case text(title: String, placeholder: String, get: () -> String, set: (String) -> Void, keyboard: UIKeyboardType)
     /// PTLab 3.41: a page with a small line under its name.
     case lined(title: String, note: String, action: () -> Void)
-    /// PTLab 3.41: the same with what is set on the right (`warns`: in orange, something is missing). Swiped from the
-    /// right it is deleted, inside its card; `delete` changes the data, the list takes the row away itself.
-    case entry(title: String, note: String, value: String, warns: Bool, delete: () -> Void, action: () -> Void)
-    /// PTLab 3.41: one of a list, taken out of it by the ✕ on its right; `remove` changes the data only, as above.
+    /// PTLab 3.41: the same with what is set on the right (`warns`: in orange, something is missing).
+    case entry(title: String, note: String, value: String, warns: Bool, action: () -> Void)
+    /// PTLab 3.41: one of a list, taken out of it by the ✕ on its right; `remove` changes the data, the list takes the
+    /// row away itself.
     case crossed(title: String, remove: () -> Void)
     /// PTLab 3.41: typed right in the list. «Return», or leaving the field, hands it over; true: taken.
     case adder(placeholder: String, keyboard: UIKeyboardType, add: (String) -> Bool)
@@ -425,9 +422,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         tableView.scrollToRow(at: IndexPath(row: last.row + 1, section: last.section), at: .none, animated: true)
     }
 
-    /// PTLab 3.41: the row of a card swiped aside (`FormRow.entry`); one at a time, and a tap anywhere puts it back.
-    private weak var swiped: SwipeRow?
-
     /// 3.5.27 (the owner): a switch whose setting redraws the list (AMOLED, the
     /// app lock) lost its glass press — the list was rebuilt under the finger and the
     /// switch replaced mid-animation. The list now waits for the switch to settle.
@@ -459,7 +453,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         if !scrollView.showsVerticalScrollIndicator { scrollView.showsVerticalScrollIndicator = true }
-        if swiped?.isOpen == true { swiped?.close(animated: true) }
         #if LAB
         if BackSwipe.watched === scrollView {
             BackSwipe.report(scrollView, L("первое касание"))
@@ -828,23 +821,12 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             content.directionalLayoutMargins.bottom = 10
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
-        case let .entry(title, note, value, warns, delete, _):
+        case let .entry(title, note, value, warns, _):
             cell.selectionStyle = .default
-            cell.contentView.clipsToBounds = true
             let row = FormEntryRow(title: title, note: note, value: value, warns: warns,
                                    width: tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right)
-            row.onOpen = { [weak self] row in
-                guard let self, self.swiped !== row else { return }
-                self.swiped?.close(animated: true)
-                self.swiped = row
-            }
-            row.fullSwipe = { [weak self, weak cell] in
-                guard let self else { return }
-                delete()
-                if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
-            }
             cell.contentView.addSubview(row)
-            row.pin(to: cell.contentView, insets: UIEdgeInsets(top: FormEntryRow.margin, left: 0, bottom: FormEntryRow.margin, right: 0))
+            row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0))
             row.heightAnchor.constraint(equalToConstant: row.contentHeight).isActive = true
             return cell
         case let .crossed(title, remove):
@@ -954,18 +936,13 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             // Built afresh each time it opens: the marks show what is chosen now.
             button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in completion(build(refresh).children) }])
             cell.accessoryView = button
-        case let .swipe(title, detail, delete, action):
+        case let .card(title, detail, action):
             cell.backgroundColor = .clear
             cell.separatorInset = UIEdgeInsets(top: 0, left: 10_000, bottom: 0, right: 0)
-            let row = FormSwipeRow(title: title, detail: detail, action: action)
-            row.onDelete = { [weak self, weak cell] in
-                guard let self else { return }
-                delete()
-                if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
-            }
+            let row = FormCardRow(title: title, detail: detail, action: action)
             cell.contentView.addSubview(row)
             row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 3, left: 0, bottom: 3, right: 0))
-            row.heightAnchor.constraint(equalToConstant: FormSwipeRow.height).isActive = true
+            row.heightAnchor.constraint(equalToConstant: FormCardRow.height).isActive = true
             return cell
         case let .plain(height, make):
             cell.backgroundColor = .clear
@@ -1164,10 +1141,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.23 (the owner: a row stayed dimmed all the way to the next page): the
         // shade goes the moment the finger lifts, as in iOS's own Settings.
         tableView.deselectRow(at: indexPath, animated: false)
-        if let swiped, swiped.isOpen {
-            swiped.close(animated: true)
-            return
-        }
         if let info = infos[indexPath], look != .single, look != .summary, let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
             Haptics.tap()
             InfoBubble.show(info, under: cell, in: view.window ?? view)
@@ -1176,7 +1149,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
         case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action),
-             let .lined(_, _, action), let .entry(_, _, _, _, _, action):
+             let .lined(_, _, action), let .entry(_, _, _, _, action):
             Haptics.tap()
             action()
         case .adder:
@@ -1428,38 +1401,22 @@ final class ColorPanelController: UIViewController, UIColorPickerViewControllerD
     }
 }
 
-/// 3.8 beta 4 (the owner: «the same as the servers' swipe, smooth, and deleted with one
-/// swipe»): the servers' own swipe (`SwipeRow`: the card slides, the red plate opens
-/// beside it after a gap) with a long swipe that deletes (`fullSwipe`). The card does
-/// not shrink under the finger (`pressScale` 1, as the servers' cards): in 3.7.1 and
-/// beta 2 the press's scale and the swipe's move fought over the card's transform —
-/// the jerks and the red edge round the card.
-final class FormSwipeRow: SwipeRow {
+/// 3.7.1: a page as a card of its own (`FormRow.card`). PTLab 3.43 (the owner): it is not swiped any more.
+final class FormCardRow: TapControl {
     static let height: CGFloat = 54
-    var onDelete: (() -> Void)?
-    private let card = TapControl()
 
     init(title: String, detail: String, action: @escaping () -> Void) {
         super.init(frame: .zero)
-        contentHeight = Self.height
-        tileRadius = 14
         // PTLab 3.24 (the owner: a new rule stayed a white plate): the inner pages' veil.
-        let fill = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
-        tileColor = fill
-        tileVeiled = InnerLook.on
-        card.backgroundColor = fill
-        InnerLook.edge(card)
-        card.layer.cornerRadius = 14
-        card.layer.cornerCurve = .continuous
-        card.pressScale = 1
-        card.onTap = { [weak self] in
-            guard let self else { return }
-            if self.isOpen { self.close(animated: true); return }
+        backgroundColor = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
+        InnerLook.edge(self)
+        layer.cornerRadius = 14
+        layer.cornerCurve = .continuous
+        pressScale = 1
+        onTap = {
             Haptics.tap()
             action()
         }
-        front.addSubview(card)
-        host = card
         let name = UILabel(title, font: Theme.font(17), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         let value = UILabel(detail, font: Theme.font(15), color: .secondaryLabel)
@@ -1467,32 +1424,26 @@ final class FormSwipeRow: SwipeRow {
         let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
         chevron.tintColor = .tertiaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
-        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
-        sliding.addSubview(line)
-        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
-        fullSwipe = { [weak self] in self?.onDelete?() }
-        actions = [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.flyAway() }]
+        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [name, UIView(), value, chevron])
+        line.isUserInteractionEnabled = false
+        addSubview(line)
+        line.pin(to: self, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 14))
+        isAccessibilityElement = true
+        accessibilityLabel = title + ", " + detail
+        accessibilityTraits = .button
     }
 
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 }
 
-/// PTLab 3.41: a line of a card (`FormRow.entry`) that is swiped aside inside the card, as a server is in its subscription's.
-final class FormEntryRow: SwipeRow {
-    /// The room left for the actions' plate between it and the card's edges.
-    static let margin: CGFloat = 6
+/// PTLab 3.41: a line of a card with a small one under it and what is set on the right (`FormRow.entry`). PTLab 3.43
+/// (the owner): it is not swiped any more.
+final class FormEntryRow: UIView {
+    let contentHeight: CGFloat
     static let chevron = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
 
     init(title: String, note: String, value: String, warns: Bool, width: CGFloat) {
-        super.init(frame: .zero)
-        cardInset = Self.margin
-        tileRadius = InnerLook.radius - Self.margin
-        tileColor = InnerLook.on ? TrialGroup.fill : FormViewController.cellColor
-        tileVeiled = InnerLook.on
-        let plate = UIView()
-        front.addSubview(plate)
-        host = plate
         let name = UILabel(title, font: Theme.font(17), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         let small = UILabel(note, font: Theme.font(13), color: .secondaryLabel)
@@ -1506,21 +1457,22 @@ final class FormEntryRow: SwipeRow {
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let texts = UIStackView(.vertical, spacing: 2, alignment: .fill, [name, small])
-        let line = PassThroughStackView(.horizontal, spacing: 8, alignment: .center, [texts, state, chevron])
-        sliding.addSubview(line)
-        let left = 16 - Self.margin, right = 20 - Self.margin
-        let whole = width - 2 * Self.margin - left - right
+        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [texts, state, chevron])
+        let whole = width - 36
         let open = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         // «Сервера больше нет» is long: a short name leaves it more than its share.
         let after = ceil(chevron.sizeThatFits(open).width) + 16
         let side = min(0.6, max(0.45, (whole - ceil(name.sizeThatFits(open).width) - after) / max(whole, 1)))
-        line.pin(to: sliding, insets: UIEdgeInsets(top: 0, left: left, bottom: 0, right: right))
-        state.widthAnchor.constraint(lessThanOrEqualTo: line.widthAnchor, multiplier: side).isActive = true
         // As tall as its two or three lines of text at this width.
         let rest = whole - min(ceil(state.sizeThatFits(open).width), whole * side) - after
         let texted = name.sizeThatFits(open).height + 2 + small.sizeThatFits(CGSize(width: max(60, rest), height: .greatestFiniteMagnitude)).height
         contentHeight = max(48, ceil(texted) + 8)
-        actions = [SwipeAction(symbol: "trash", color: .systemRed, title: L("Удалить")) { [weak self] in self?.flyAway() }]
+        super.init(frame: .zero)
+        // The touch is the cell's.
+        isUserInteractionEnabled = false
+        addSubview(line)
+        line.pin(to: self, insets: UIEdgeInsets(top: 0, left: 16, bottom: 0, right: 20))
+        state.widthAnchor.constraint(lessThanOrEqualTo: line.widthAnchor, multiplier: side).isActive = true
     }
 
     @available(*, unavailable)

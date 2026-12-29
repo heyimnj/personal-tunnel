@@ -950,18 +950,6 @@ enum LabFilm {
             pages.pushViewController(list, animated: false)
             say("rules")
             await pause(2.2)
-            if let row = view(FormEntryRow.self, in: list.tableView) {
-                say("a rule swiped")
-                row.labSwipe(true)
-                await pause(1.4)
-                say("and deleted")
-                if slow { window.layer.speed = 0.2 }
-                row.flyAway()
-                await pause(slow ? 2 : 0.4)
-                plate(list)
-                await pause(slow ? 2 : 1)
-                window.layer.speed = 1
-            } else { print("FILM: no rule to swipe") }
             end(list)
             say("rules, the end")
             await pause(1.6)

@@ -257,8 +257,6 @@ private final class ActionPlate: UIView {
     var tint: UIColor = SurfaceView.card {
         didSet { shownTint = -1 }
     }
-    /// PTLab 3.41: the colour is a see-through veil and stays one (drawn at full strength it was a white plate).
-    var veiled = false
     private var shownTint: CGFloat = -1
 
     override init(frame: CGRect) {
@@ -339,7 +337,7 @@ private final class ActionPlate: UIView {
         let colour = SurfaceView.cardShown(frame.width, travel: fullWidth)
         if abs(colour - shownTint) > 0.004 {
             shownTint = colour
-            backgroundColor = tint.withAlphaComponent(veiled ? colour * tint.resolvedColor(with: traitCollection).cgColor.alpha : colour)
+            backgroundColor = tint.withAlphaComponent(colour)
         }
         var right = frame.width - 4
         for button in buttons.reversed() {
@@ -416,17 +414,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
     var tileColor: UIColor = SurfaceView.card {
         didSet { if tileColor != oldValue { plate.tint = tileColor } }
     }
-    /// It is a see-through veil (`TrialGroup.fill`).
-    var tileVeiled = false {
-        didSet { plate.veiled = tileVeiled }
-    }
     var onOpen: ((SwipeRow) -> Void)?
-    /// 3.8 beta 4 (the owner, for the rules): with this, a long swipe (past half the
-    /// row, or a fast flick past the actions) takes the card off to the left and calls
-    /// it — deleted in one move. Nil (the servers): the swipe stops at the actions.
-    var fullSwipe: (() -> Void)?
-    private var fullArmed = false
-    private var flying = false
     /// Every placement (the swipe offset), on every frame: the list moves the
     /// surface with a card that has none of its own.
     var onSlide: ((CGFloat) -> Void)?
@@ -719,7 +707,7 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
         // the row itself, and it answered all of them for its own swipe: the list was neither held
         // nor scrolled from there.
         guard gesture.view === self else { return super.gestureRecognizerShouldBegin(gesture) }
-        guard let pan = gesture as? UIPanGestureRecognizer, !actions.isEmpty, !flying else { return false }
+        guard let pan = gesture as? UIPanGestureRecognizer, !actions.isEmpty else { return false }
         // A swipe from the very edge of the screen belongs to the sheet (it closes
         // it), while that gesture is on.
         if MinimalServersViewController.edgeCloseEnabled, let window {
@@ -750,16 +738,8 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             onOpen?(self)
         case .changed:
             var next = panStart + pan.translation(in: self).x
-            // Past the actions and past the resting place the row resists, softly —
-            // unless a long swipe deletes (`fullSwipe`): then it follows the finger.
-            if fullSwipe == nil, next < -width { next = -width - rubber(-width - next, limit: 90) }
-            if fullSwipe != nil {
-                let armed = next < -bounds.width * 0.5
-                if armed != fullArmed {
-                    fullArmed = armed
-                    Haptics.soft(0.55)
-                }
-            }
+            // Past the actions and past the resting place the row resists, softly.
+            if next < -width { next = -width - rubber(-width - next, limit: 90) }
             if next > 0 { next = rubber(next, limit: 30) }
             // 3.1.9: placed on the display's next frame, at 120 Hz (`FramePacer`).
             pendingOffset = next
@@ -773,29 +753,12 @@ class SwipeRow: UIView, UIGestureRecognizerDelegate {
             }
             pacer.stop()
             let velocity = pan.velocity(in: self).x
-            fullArmed = false
-            if pan.state == .ended, fullSwipe != nil, offset < -bounds.width * 0.5 || (velocity < -1500 && offset < -width) {
-                flyAway(velocity: velocity)
-                return
-            }
             // Where a free flick would come to rest decides, as the system's lists do.
             let projected = offset + velocity * 0.1
             let open = pan.state == .ended && (velocity < -500 || (velocity < 500 && projected < -width / 2))
             set(offset: open ? -width : 0, animated: true, velocity: velocity)
         default: break
         }
-    }
-
-    /// 3.8 beta 4: the card goes off to the left, then `fullSwipe` (the list takes the row away).
-    func flyAway(velocity: CGFloat = 0) {
-        guard !flying, let done = fullSwipe else { return }
-        flying = true
-        Haptics.tap()
-        set(offset: -bounds.width - 12, animated: true, velocity: min(velocity, -600))
-        // 3.8 beta 5 (the owner: a jerk after the delete): the red plate goes with the
-        // card, so no empty plate is left standing until the list takes the row away.
-        UIView.animate(withDuration: 0.2, delay: 0.04, options: [.curveEaseIn]) { self.rail.alpha = 0 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { done() }
     }
 
     /// iOS's rubber band: the further past, the less it follows, never beyond `limit`.

@@ -10,6 +10,8 @@ import UIKit
 /// PTLab 3.41 (the mock-up the owner approved on 27.12), in the modern style: what goes past the VPN on top, then the
 /// rules as one list, each with its first domain, where it leads, and in orange what keeps it from working; «+» opens
 /// a new rule at once.
+///
+/// PTLab 3.43 (the owner): a rule is deleted on its own page only, not by a swipe in the list.
 final class RulesViewController: FormViewController {
     init() {
         super.init(title: L("Правила"))
@@ -56,7 +58,7 @@ final class RulesViewController: FormViewController {
         if rules.isEmpty { notes.append(L("Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru.")) }
         notes.append(Self.orderNote)
         var rows: [FormRow] = zip(rules, states).map { rule, state in
-            .entry(title: rule.shownName, note: Self.line(rule), value: state.title, warns: state.warns, delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
+            .entry(title: rule.shownName, note: Self.line(rule), value: state.title, warns: state.warns) { [weak self] in self?.open(rule) }
         }
         if rows.isEmpty { rows = [.dimmed(locked: false, .value(title: L("Пока нет правил"), detail: { "" }))] }
         return [
@@ -110,7 +112,7 @@ final class RulesViewController: FormViewController {
         let rules = Prefs.ruleGroups
         func rows(_ list: [RuleGroup]) -> [FormRow] {
             list.map { rule in
-                .swipe(title: rule.shownName, detail: Self.summary(rule), delete: { Self.delete(rule) }) { [weak self] in self?.open(rule) }
+                .card(title: rule.shownName, detail: Self.summary(rule)) { [weak self] in self?.open(rule) }
             }
         }
         let fresh = rules.filter { $0.target == nil }
@@ -180,13 +182,6 @@ final class RulesViewController: FormViewController {
             self?.rebuild()
         })
         present(alert, animated: true)
-    }
-
-    /// 3.7 (the owner): a swipe from the right deletes a rule without opening it
-    /// (the list takes its row away itself).
-    private static func delete(_ rule: RuleGroup) {
-        Prefs.ruleGroups = Prefs.ruleGroups.filter { $0.id != rule.id }
-        App.shared.networkSettingsChanged()
     }
 
     private func open(_ rule: RuleGroup) {
