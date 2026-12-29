@@ -65,6 +65,7 @@ enum LabFilm {
             case "diag": await diagnostics(window, filmed: false)
             case "diagnostics": await diagnostics(window, filmed: true)
             case "auto": await auto(window)
+            case "autolog": await autolog(window)
             default: await run(window)
             }
         }
@@ -1228,6 +1229,69 @@ enum LabFilm {
             app.auto.choice = AutoChoice()
         }
         for line in app.core.logs where line.text.contains("Автовыбор") || line.text.contains("Auto select") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// PTLab 3.43: what «Автовыбор» costs the main thread: connecting with a server it has to find, and going over to
+    /// another one, beside the same with a server chosen by hand. The same course for both, in turns.
+    @MainActor
+    private static func autolog(_ window: UIWindow) async {
+        await pause(3)
+        guard let home = window.rootViewController, let small = subscription(4), let huge = subscription(500) else { exit(1) }
+        let app = App.shared, ways = ["by hand", "auto"]
+        TunnelController.connectTime = 1.6
+        TunnelController.stopTime = 0.8
+        if app.tunnel.state.value != .disconnected {
+            app.tunnel.stop()
+            await pause(1.5)
+        }
+        Prefs.expandedSubscriptions = []
+        let profile = LabProfile()
+        @MainActor func part(_ name: String, _ time: Double, _ act: () -> Void) async {
+            profile.part(name, listing: 0.012)
+            act()
+            await pause(time)
+        }
+        for round in 0 ..< 4 {
+            for way in ways {
+                app.select(node: small.nodes[1].id, in: small.id)
+                app.auto.turn(way == "auto")
+                // By hand the server is another one before the VPN comes up; the choice itself is counted below.
+                if way == "by hand" { app.select(node: huge.nodes[round].id, in: huge.id) }
+                await pause(1.5)
+                await ready()
+                await part("\(way): connects on Home", 4.4) { app.toggleConnection() }
+                await part("\(way): another server, on Home", 3) {
+                    if way == "auto" { app.auto.serverFell() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
+                }
+                await part("\(way): disconnects", 2) { app.toggleConnection() }
+                if way == "auto" { app.auto.turn(false) }
+                app.select(node: small.nodes[1].id, in: small.id)
+                app.auto.turn(way == "auto")
+                if way == "by hand" { app.select(node: huge.nodes[round + 4].id, in: huge.id) }
+                await pause(1.5)
+                await ready()
+                await part("\(way): the panel opens", 1.4) { home.present(MinimalServersViewController.wrapped(), animated: true) }
+                await part("\(way): connects in the panel", 5) { app.toggleConnection() }
+                await part("\(way): another server, in the panel", 3) {
+                    if way == "auto" { app.auto.serverFell() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
+                }
+                await part("\(way): the panel closes, disconnects", 2.6) {
+                    home.dismiss(animated: true)
+                    app.toggleConnection()
+                }
+                app.auto.turn(false)
+            }
+        }
+        for what in ["connects on Home", "another server, on Home", "the panel opens", "connects in the panel", "another server, in the panel"] {
+            for way in ways {
+                let goes = profile.longest("\(way): \(what)").map { String(format: "%.0f of %.0f", $0.longest, $0.all) }
+                print("AUTO: \(what), \(way): \(goes.joined(separator: ", ")) ms")
+            }
+        }
+        for line in profile.report() { print("PROFILE:", line) }
+        for line in app.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
         print("FILM: done")
         exit(0)
     }
