@@ -3,14 +3,22 @@ import UIKit
 
 /// «Автовыбор сервера» in the settings (PTLab 3.43, the owner, 29.12): which servers take part, when one gives way to
 /// another, and how they are tested (that was on «Подключение»). It is turned on in the servers' panel.
+/// PTLab 3.44 (the owner): opened from that panel it looks as the panel does, on its background with its solid cards, and
+/// the way servers are tested is left to the settings.
 final class AutoSelectViewController: FormViewController {
-    init() {
+    private let inPanel: Bool
+
+    init(inPanel: Bool = false) {
+        self.inPanel = inPanel
         super.init(title: L("Автовыбор сервера"))
         accented = true
     }
 
     override func viewDidLoad() {
+        (tableView as? FormTableView)?.plain = inPanel
         super.viewDidLoad()
+        // Under the system's own bar there, as the panel's other pages.
+        if inPanel { veilTop() }
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
         App.shared.auto.changed.observe(self) { [weak self] in
             // A switch on this page has moved by itself already.
@@ -62,7 +70,8 @@ final class AutoSelectViewController: FormViewController {
             if all > 1 {
                 let picked = subscription.nodes.reduce(0) { $0 + (part.picks($1.id) ? 1 : 0) }
                 let servers = FormRow.symbol("server.rack", .item(title: L("Серверы"), detail: picked == all ? "\(all)" : Lf("%@ из %@", "\(picked)", "\(all)")) { [weak self] in
-                    self?.navigationController?.pushViewController(AutoServersViewController(subscription), animated: true)
+                    guard let self else { return }
+                    self.navigationController?.pushViewController(AutoServersViewController(subscription, inPanel: self.inPanel), animated: true)
                 })
                 rows.append(part.isOn ? servers : .dimmed(locked: false, servers))
             }
@@ -84,7 +93,7 @@ final class AutoSelectViewController: FormViewController {
                 way(L("Когда не отвечает"), .failure),
                 way(L("Ещё и когда есть быстрее"), .faster),
             ]))
-        sections.append(NetworkSettingsViewController.pingSection)
+        if !inPanel { sections.append(NetworkSettingsViewController.pingSection) }
         return sections
     }
 
@@ -102,9 +111,12 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
     private lazy var head = makeHead()
     private var pills = UIView()
     private var wallpaper: UIImageView?
+    /// As the page it was opened from (`AutoSelectViewController`).
+    private let inPanel: Bool
 
-    init(_ subscription: Subscription) {
+    init(_ subscription: Subscription, inPanel: Bool = false) {
         id = subscription.id
+        self.inPanel = inPanel
         super.init(style: .insetGrouped)
         title = subscription.name
         read(subscription)
@@ -113,7 +125,11 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
     @available(*, unavailable)
     required init?(coder _: NSCoder) { fatalError() }
 
-    override func loadView() { tableView = FormTableView.page() }
+    override func loadView() {
+        let table = FormTableView.page()
+        table.plain = inPanel
+        tableView = table
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -178,7 +194,7 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
         search.autocapitalizationType = .none
         search.clearButtonMode = .whileEditing
         search.borderStyle = .none
-        search.backgroundColor = InnerLook.card
+        search.backgroundColor = inPanel ? SurfaceView.card : InnerLook.card
         search.leftView?.tintColor = .secondaryLabel
         search.layer.cornerRadius = 22
         search.layer.cornerCurve = .continuous

@@ -103,7 +103,8 @@ extension UITableViewController {
     /// under the title in place of the system's blur and dimming.
     func veilTop(dressed: Bool, colour: UIColor? = nil) {
         clearTopEdge(of: tableView)
-        (tableView as? FormTableView)?.veil = TopVeil(dressed: dressed, colour: colour)
+        guard let table = tableView as? FormTableView else { return }
+        table.veil = TopVeil(dressed: dressed && !table.plain, colour: colour)
     }
 }
 

@@ -1030,7 +1030,7 @@ enum InnerLook {
 
     /// Home's background (its picture, if any) under the table.
     static func background(_ tableView: UITableView, holder: inout UIImageView?) {
-        guard on else { return }
+        guard on, !plain(tableView) else { return }
         let back = tableView.backgroundView ?? UIView()
         Wallpaper.apply(to: back, holder: &holder)
         tableView.backgroundView = back
@@ -1041,6 +1041,9 @@ enum InnerLook {
         guard on else { return }
         Wallpaper.apply(to: view, holder: &holder)
     }
+
+    /// The page is on the servers' panel's own background (`FormTableView.plain`).
+    static func plain(_ tableView: UITableView) -> Bool { (tableView as? FormTableView)?.plain == true }
 
     /// The soft sign of the outer settings, as an image (32 pt).
     static func sign(_ symbol: String, tint: UIColor) -> UIImage {
@@ -1079,6 +1082,7 @@ enum InnerLook {
         back.first = first
         back.last = last
         back.lifted = false
+        back.plain = plain(tableView)
         back.bare = (tableView as? FormTableView)?.card?.section == indexPath.section
         cell.backgroundColor = .clear
         cell.backgroundConfiguration = nil
@@ -1356,6 +1360,8 @@ final class InnerCellBack: UIView {
     var lifted = false
     /// The next shape comes in a quick turn (a row's corners as rows move past it).
     var easeNext = false
+    /// PTLab 3.44: part of a solid card without an outline, as the servers' panel has (`FormTableView.plain`).
+    var plain = false
     /// PTLab 3.41: the whole card is drawn behind the rows just now (`CardPlate`).
     var bare = false {
         didSet {
@@ -1369,7 +1375,7 @@ final class InnerCellBack: UIView {
 
     private func veilParts() {
         fill.isHidden = bare && !shade
-        edge.isHidden = shade || lifted || bare
+        edge.isHidden = shade || lifted || bare || plain
     }
 
     private let fill = CAShapeLayer()
@@ -1441,7 +1447,7 @@ final class InnerCellBack: UIView {
             fade.duration = 0.12
             edge.add(fade, forKey: "corners")
         }
-        fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
+        fill.fillColor = (shade ? UIColor.label.withAlphaComponent(0.08) : plain ? SurfaceView.card : TrialGroup.fill).resolvedColor(with: traitCollection).cgColor
         veilParts()
         // The hairline along the outside only: none between the rows of one capsule.
         let inset = edge.lineWidth / 2

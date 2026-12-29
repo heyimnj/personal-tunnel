@@ -1275,6 +1275,10 @@ final class FormTableView: UITableView {
     /// sheets measure their header before the page is laid out).
     static func page() -> FormTableView { FormTableView(frame: UIScreen.main.bounds, style: .insetGrouped) }
 
+    /// PTLab 3.44 (the owner: the auto-select's page over the servers' panel did not go with it): the page stands on the
+    /// panel's plain background and its cards are the panel's, solid and without an outline. Set before the page is dressed.
+    var plain = false
+
     /// PTLab 3.32: the page's background over its top edge, under the bar.
     var veil: TopVeil? {
         didSet {

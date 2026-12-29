@@ -66,6 +66,7 @@ enum LabFilm {
             case "diagnostics": await diagnostics(window, filmed: true)
             case "auto": await auto(window)
             case "autolog": await autolog(window)
+            case "automenu": await automenu(window)
             default: await run(window)
             }
         }
@@ -1292,6 +1293,81 @@ enum LabFilm {
         }
         for line in profile.report() { print("PROFILE:", line) }
         for line in app.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// PTLab 3.44 (the owner): the auto-select's page as the servers' panel opens it, on the panel's plain background with
+    /// its solid cards and without the ping mode, and beside it the settings' own, which stays as it was. With a
+    /// background of the owner's kind in both themes: the panel takes none, so its page must not either.
+    @MainActor
+    private static func automenu(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController else { exit(1) }
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        if let first = subscription(9)?.nodes.first, !app.library.subscriptions.contains(where: \.isOwnServer) {
+            app.store.update { library in
+                library.subscriptions.append(Subscription(id: library.allocateID(), name: first.name, nodes: [first], updatedAt: Date()))
+            }
+        }
+        Prefs.expandedSubscriptions = []
+        Prefs.serversLayout = "bottom"
+        for (name, language) in [("light", "ru"), ("dark", "en")] {
+            let dark = name == "dark"
+            func say(_ text: String) { caption.show("\(name): \(text)", from: CACurrentMediaTime()) }
+            /// The whole of the page: its top, its end, and the servers of its third subscription.
+            func walk(_ menu: AutoSelectViewController, _ place: String) async {
+                say(place)
+                await pause(2.2)
+                gaps(menu)
+                print("FILM: \(place): groups", menu.sections.map { $0.header ?? "-" }.joined(separator: " | "), "; its own background \(menu.tableView.backgroundView != nil)")
+                end(menu)
+                await pause(0.4)
+                // Longer than it was thought to be: its last rows have only now been laid out.
+                end(menu)
+                say("\(place), the end")
+                await pause(1.8)
+                menu.tableView(menu.tableView, didSelectRowAt: IndexPath(row: 1, section: 3))
+                say("\(place), servers")
+                await pause(2)
+                if let servers = menu.navigationController?.topViewController as? AutoServersViewController {
+                    servers.tableView.setContentOffset(CGPoint(x: 0, y: 330), animated: true)
+                    await pause(1.6)
+                } else { print("FILM: no servers page") }
+            }
+            speak(language)
+            Prefs.theme = name
+            Prefs.setThemedHex(dark ? "5B5BD6" : "FAFFD1", Prefs.accentKey(.minimal), dark: dark)
+            Prefs.setBackgroundColors(dark ? ["39829A", "000000"] : ["9C98D8", "E9E7F8"], dark: dark)
+            Prefs.setCustomBackground(true, dark: dark)
+            await pause(2)
+            await ready()
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { exit(1) }
+            root.present(panel, animated: true)
+            say("the panel")
+            await pause(2.4)
+            if let card = view(AutoSelectCard.self, in: panel.view), let gear = view(UIButton.self, in: card) {
+                gear.sendActions(for: .touchUpInside)
+                await pause(0.1)
+                if let menu = (panel.presentedViewController as? UINavigationController)?.topViewController as? AutoSelectViewController {
+                    await walk(menu, "from the panel")
+                } else { print("FILM: the gear opens nothing") }
+            } else { print("FILM: no gear") }
+            root.dismiss(animated: true)
+            await pause(1.2)
+            if let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController {
+                tabs.labShow(1)
+                await pause(1.2)
+                let menu = AutoSelectViewController()
+                page("MinimalSettingsViewController", in: root)?.navigationController?.pushViewController(menu, animated: true)
+                await walk(menu, "in the settings")
+                menu.navigationController?.popToRootViewController(animated: true)
+                await pause(1)
+                tabs.labShow(0)
+                await pause(1)
+            }
+        }
         print("FILM: done")
         exit(0)
     }

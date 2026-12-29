@@ -1219,7 +1219,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// Its page, where the servers that take part are chosen.
     private func openAuto() {
-        let page = AutoSelectViewController()
+        let page = AutoSelectViewController(inPanel: true)
         page.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { [weak page] _ in page?.dismiss(animated: true) })
         let navigation = UINavigationController(rootViewController: page)
         navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
