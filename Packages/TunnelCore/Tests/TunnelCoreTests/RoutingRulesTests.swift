@@ -102,6 +102,57 @@ final class RoutingRulesTests: XCTestCase {
     }
 }
 
+/// 5.0 beta 8: a rule may shut its sites altogether.
+final class BlockingRuleTests: XCTestCase {
+    private func config(_ rules: [RoutingRule]) throws -> JSONValue {
+        let subscription = Subscription(id: 1, name: "A", nodes: NodeAssembler.assemble([try ShareLink.parse("trojan://pw@a.example.com:443#A")]))
+        var options = TunnelOptions()
+        options.rules = rules
+        options.subscriptionHosts = ["panel.example.org"]
+        return try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+    }
+
+    /// Refused in the route and in the DNS, where nobody else is asked for the name; a more precise rule still opens a part of it.
+    func testShutInRouteAndNames() throws {
+        let made = try config([RoutingRule("example.org", .block), RoutingRule("open.example.org", .proxy), RoutingRule("203.0.113.0/24", .block)])
+        let route = made.at("route", "rules")?.arrayValue ?? []
+        let shut = try XCTUnwrap(route.firstIndex { $0["domain_suffix"] == ["example.org"] })
+        XCTAssertEqual(route[shut]["action"], "reject")
+        XCTAssertEqual(route[shut]["no_drop"], true)
+        XCTAssertNil(route[shut]["outbound"])
+        XCTAssertLessThan(try XCTUnwrap(route.firstIndex { $0["domain_suffix"] == ["open.example.org"] && $0["outbound"] == "proxy" }), shut)
+        XCTAssertTrue(route.contains { $0["ip_cidr"] == ["203.0.113.0/24"] && $0["action"] == "reject" })
+        // The panel of a subscription keeps its way, or the subscription could not be updated.
+        XCTAssertLessThan(try XCTUnwrap(route.firstIndex { $0["domain"] == ["panel.example.org"] }), shut)
+
+        let names = (made.at("dns", "rules")?.arrayValue ?? []).filter { $0["domain_suffix"] == ["example.org"] }
+        XCTAssertEqual(names.map { $0["action"] }, ["predefined", "predefined"])
+        XCTAssertEqual(names[0]["answer"], ["*. 5 IN A 0.0.0.0"])
+        XCTAssertFalse(names.contains { $0["server"] != nil })
+    }
+
+    func testStored() throws {
+        let rules = [RuleGroup(name: "TikTok", entries: ["tiktok.com"], target: .block), RuleGroup(name: "Карты", entries: ["yandex.ru"], target: .direct), RuleGroup(name: "new")]
+        let data = try JSONEncoder().encode(rules)
+        XCTAssertEqual(try JSONDecoder().decode([RuleGroup].self, from: data), rules)
+        // A version before 5.0 beta 8: not set up, and the other rules are all there.
+        struct Older: Decodable {
+            enum Target: String, Decodable { case proxy, direct }
+            let name: String
+            let target: Target?
+        }
+        let older = try JSONDecoder().decode([Older].self, from: data)
+        XCTAssertEqual(older.map(\.name), ["TikTok", "Карты", "new"])
+        XCTAssertEqual(older.map(\.target), [nil, .direct, nil])
+    }
+
+    func testFlattened() {
+        let rule = RuleGroup(name: "TikTok", entries: ["tiktok.com"], target: .block, via: .init(subscription: 1, server: "A"))
+        XCTAssertEqual(RuleGroup.flatten([rule], subscription: 1, selected: "B", servers: ["A", "B"]), [RoutingRule("tiktok.com", .block)])
+        XCTAssertEqual(RuleGroup.servers([rule]), [])
+    }
+}
+
 final class TLSFragmentTests: XCTestCase {
     private let vless: JSONValue = ["type": "vless", "tag": "a", "server": "example.com", "server_port": 443,
                                     "tls": ["enabled": true, "server_name": "example.com"]]

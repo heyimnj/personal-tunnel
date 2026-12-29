@@ -398,6 +398,10 @@ public enum ConfigBuilder {
             case (.direct, _):
                 way = ["outbound": "direct"]
                 resolver = "dns-direct"
+            // 5.0 beta 8 (the owner): its sites do not open at all, as those of a closed server.
+            case (.block, _):
+                way = Self.refusal
+                closed = true
             case (.proxy, nil):
                 way = ["outbound": .string(selectorTag)]
             case let (.proxy, key?):

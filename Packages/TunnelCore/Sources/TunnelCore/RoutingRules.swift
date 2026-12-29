@@ -9,6 +9,8 @@ public struct RoutingRule: Codable, Equatable, Hashable, Sendable {
         case proxy
         /// Past the VPN, with the real address.
         case direct
+        /// 5.0 beta 8 (the owner, 29.12): nowhere — the site does not open at all while the VPN is on.
+        case block
     }
 
     /// A domain (lower case, as typed: Cyrillic stays Cyrillic), an address or a
@@ -239,7 +241,7 @@ public enum RuleInput {
 }
 
 /// 3.7 beta 6 (the owner): a rule as the owner makes it — a name («Яндекс Карты»),
-/// its domains and addresses, where they go (through the VPN or past it; none yet
+/// its domains and addresses, where they go (through the VPN, past it or nowhere; none yet
 /// while it is being set up) and which connections it is for: all of them, the
 /// chosen subscriptions, or the chosen servers.
 public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
@@ -327,5 +329,31 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// for all connections.
     public static func migrated(_ legacy: [RoutingRule]) -> [RuleGroup] {
         legacy.map { RuleGroup(id: "legacy-" + $0.value, name: $0.value, entries: [$0.value], target: $0.target) }
+    }
+
+    // MARK: Stored
+
+    private enum CodingKeys: String, CodingKey { case id, name, entries, target, blocks, via, scope }
+
+    /// `block` is written beside a target left out, not as one: a version before 5.0 beta 8 (a backup restored in it, say)
+    /// reads such a rule as one not set up yet, and keeps the others. A target it does not know would have lost them all.
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(entries, forKey: .entries)
+        if target == .block { try values.encode(true, forKey: .blocks) } else { try values.encodeIfPresent(target, forKey: .target) }
+        try values.encodeIfPresent(via, forKey: .via)
+        try values.encode(scope, forKey: .scope)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        entries = try values.decode([String].self, forKey: .entries)
+        target = try values.decodeIfPresent(Bool.self, forKey: .blocks) == true ? .block : values.decodeIfPresent(RoutingRule.Target.self, forKey: .target)
+        via = try values.decodeIfPresent(ServerKey.self, forKey: .via)
+        scope = try values.decode(Scope.self, forKey: .scope)
     }
 }
