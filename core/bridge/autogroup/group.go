@@ -45,6 +45,9 @@ type Options struct {
 	Interval badoption.Duration `json:"interval,omitempty"`
 	// Faster: it also gives way to a clearly faster one, asked for when it has become slow and on another network.
 	Faster bool `json:"faster,omitempty"`
+	// Near: so many of those after the first belong with it, as the parts of a provider's group do with the group: the same
+	// place, and often the same address. When one of them falls silent the others of them are asked before the rest.
+	Near int `json:"near,omitempty"`
 }
 
 // Register adds the type to sing-box's own.
@@ -125,6 +128,7 @@ type Group struct {
 	servers []adapter.Outbound
 	link    string
 	faster  bool
+	near    int
 	timing  timing
 	links   *interrupt.Group
 
@@ -187,7 +191,7 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 	return &Group{
 		Adapter: outbound.NewAdapter(Type, tag, []string{N.NetworkTCP, N.NetworkUDP}, options.Outbounds),
 		ctx:     ctx, cancel: cancel, manager: manager, logger: logger, pauses: pauses, history: history,
-		tags: options.Outbounds, link: options.URL, faster: options.Faster, timing: timing,
+		tags: options.Outbounds, link: options.URL, faster: options.Faster, near: min(options.Near, atOnce), timing: timing,
 		links: interrupt.NewGroup(), left: make(chan struct{}), fallen: map[int]time.Time{}, watched: map[*watched]struct{}{},
 	}, nil
 }
@@ -504,6 +508,7 @@ func (g *Group) run(ctx context.Context, why reason) {
 	g.access.Lock()
 	held, settle := g.held, time.Until(g.changed.Add(g.timing.settle))
 	others, left := g.others(held)
+	near := g.nearest(held, others)
 	before := g.received()
 	g.access.Unlock()
 	if settle > 0 && !sleep(ctx, settle) {
@@ -537,7 +542,11 @@ func (g *Group) run(ctx context.Context, why reason) {
 		if asked == len(others) {
 			others, left = append(others, left...), nil
 		}
-		next := others[asked:min(asked+atOnce, len(others))]
+		size := atOnce
+		if asked == 0 && near > 0 {
+			size = near
+		}
+		next := others[asked:min(asked+size, len(others))]
 		for _, server := range next {
 			ask(server, 0, 0)
 		}
@@ -618,6 +627,16 @@ func (g *Group) others(held int) (others []int, left []int) {
 	}
 	slices.SortFunc(left, func(a, b int) int { return g.fallen[a].Compare(g.fallen[b]) })
 	return others, left
+}
+
+// nearest: how many of the others, the first ones, belong with the server in use. `access` is held.
+func (g *Group) nearest(held int, others []int) (count int) {
+	for _, server := range others {
+		if held <= g.near && server <= g.near {
+			count++
+		}
+	}
+	return count
 }
 
 // test is one request through a server, as the app's own pings are.

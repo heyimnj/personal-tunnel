@@ -206,6 +206,35 @@ try write("e2e-local-rules", ruleLocal.subscriptions[0]) { options in
                      RoutingRule("shut.example", .block), RoutingRule("open.shut.example", .proxy), RoutingRule("203.0.113.66", .block)]
     options.ruleServers = ruleLocal.servers(for: options.rules)
 }
+// 5.0 beta 8: «Автовыбор» in the tunnel (`pt-auto`, core/bridge/autogroup) — the server in use and those that stand by: with
+// every kind of server among them, on a provider's group, on WireGuard, and with rules through servers of the same group.
+func standing(_ name: String, _ library: Library, faster: Bool = false, rules groups: [RuleGroup] = [], known: (AutoChoice.Key) -> ProbeResult? = { _ in nil }) throws {
+    guard let subscription = library.activeSubscription, let selected = library.selectedNodeID(in: subscription) else { exit(1) }
+    var options = TunnelOptions()
+    options.rules = RuleGroup.flatten(groups, subscription: subscription.id, selected: selected, servers: subscription.nodes.map(\.id), keepsOwn: true)
+    options.ruleServers = library.servers(for: options.rules)
+    options.standbys = library.standbys(of: AutoChoice(), for: options, rules: groups, known: known)
+    options.standbysFaster = faster
+    let config = try ConfigBuilder.build(subscription: ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options), selected: selected, options: options)
+    guard AutoStandbys.servers(in: config).count > 1 else {
+        FileHandle.standardError.write(Data("\(name): nobody stands by\n".utf8))
+        exit(1)
+    }
+    try ConfigBuilder.relocateRuleSets(in: config, directory: rules).serialized(pretty: true).write(to: output.appendingPathComponent(name + ".json"), atomically: true, encoding: .utf8)
+    written += 1
+}
+let kinds = Subscription(id: 2, name: "links", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) }))
+let plain = kinds.nodes.filter { !$0.isEndpoint && XrayBacked.promoted($0).type != XrayBacked.type }
+for (part, start) in stride(from: 0, to: plain.count, by: AutoStandbys.limit).enumerated() {
+    let some = Array(plain[start ..< min(start + AutoStandbys.limit, plain.count)])
+    try standing("auto-standbys-\(part + 1)", Library(subscriptions: [ruleLibrary.subscriptions[0], Subscription(id: 2, name: "links", nodes: some)]), faster: part == 0)
+}
+guard let balancer = ruleLibrary.subscriptions[2].nodes.first(where: \.isGroup), let endpoint = kinds.nodes.first(where: \.isEndpoint) else { exit(1) }
+for (name, held, id) in [("auto-standbys-group", balancer, ruleLibrary.subscriptions[2].id), ("auto-standbys-endpoint", endpoint, kinds.id)] {
+    var library = ruleLibrary
+    library.select(node: held.id, in: id)
+    try standing(name, library)
+}
 // 5.0 beta 8: a network without the VPN; the rules, the blocking and the panels stay.
 try write("tunnel-network-direct", try samples[0].1.map(ShareLink.parse)) { options in
     options.direct = true

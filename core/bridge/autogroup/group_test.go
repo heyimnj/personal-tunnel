@@ -328,6 +328,50 @@ func TestRefused(t *testing.T) {
 	})
 }
 
+// The other parts of a provider's group come before anyone else's servers, however fast those are.
+func TestNearFirst(t *testing.T) {
+	on(t, 7, false, func(t *testing.T, s *stand) {
+		s.near = 2
+		s.servers[1].late(300 * time.Millisecond)
+		s.servers[2].late(200 * time.Millisecond)
+		s.dial()
+		s.rested()
+		s.servers[0].silent.Store(true)
+		if s.dial() != nil {
+			t.Fatal("lost")
+		}
+		s.moved("ac")
+		if s.tested(3, 0) > 0 {
+			t.Fatal("others were asked")
+		}
+		// From one of them the way leads to the next one; with none of them left it leads to the rest.
+		s.rested()
+		s.servers[2].fails(syscall.ECONNREFUSED)
+		if s.dial() != nil {
+			t.Fatal("lost")
+		}
+		s.moved("ac", "cb")
+		s.rested()
+		s.servers[1].silent.Store(true)
+		began := time.Now()
+		if s.dial() != nil {
+			t.Fatal("lost")
+		}
+		s.moved("ac", "cb", "bd")
+		if took := time.Since(began); took > 9*time.Second {
+			t.Fatal("took ", took)
+		}
+		// They are not near to this one.
+		s.rested()
+		asked := s.servers[5].dials.Load()
+		s.servers[3].fails(syscall.ECONNREFUSED)
+		s.dial()
+		if s.tested(5, asked) == 0 {
+			t.Fatal("the rest were not asked at once")
+		}
+	})
+}
+
 // So does one that says nothing at all. No connection waits for its 5 s to end.
 func TestSilent(t *testing.T) {
 	for _, first := range []bool{true, false} {

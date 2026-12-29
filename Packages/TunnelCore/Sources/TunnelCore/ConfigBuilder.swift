@@ -51,6 +51,12 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 4.1 (the owner): the servers those rules name beside the connection's own
     /// (`Library.servers(for:)`), under the rules' tags (`RuleServers.tag`).
     public var ruleServers: [ServerNode] = []
+    /// 5.0 beta 8 (the owner): «Автовыбор» with the app closed. The servers the tunnel goes over to by itself once the one
+    /// in use is silent, the likeliest first (`Library.standbys`), under the rules' tags. The one in use then has such a tag
+    /// too: the two may be of different subscriptions, and names repeat.
+    public var standbys: [ServerNode] = []
+    /// It also goes over to a clearly faster one.
+    public var standbysFaster = false
     /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
     /// unless its subscription already says how (`TLSFragment.apply`).
     public var tlsFragment = TLSFragment.off
@@ -224,9 +230,10 @@ public enum ConfigBuilder {
     /// Xray-backed servers' `xray-local` outbounds hand connections to.
     public static func build(subscription: Subscription, selected: String?, options: TunnelOptions,
                              xrayInstance: String = XrayBacked.tunnelInstance, probeExit: ProbeExit? = nil) throws -> JSONValue {
-        // 3.1.14: servers saved before they were moved into Xray-core go there too.
         // 4.1: the rules' own servers after the connection's; the selector does not offer them.
-        let nodes = (subscription.nodes + options.ruleServers).map(XrayBacked.promoted)
+        // 5.0 beta 8: then those that stand by.
+        let (own, others) = servers(subscription, options)
+        let nodes = own + others
         // Xray-backed servers become `xray-local` outbounds into the Xray instance beside sing-box.
         let xrayInbounds = XrayBacked.inbounds(for: nodes)
         guard !subscription.nodes.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет серверов.", "\(subscription.name)")) }
@@ -294,13 +301,12 @@ public enum ConfigBuilder {
             return object
         }
 
-        let ruleTags = Set(options.ruleServers.map(\.id))
-        var ruleWays: Set<String> = []
-        for node in nodes {
+        /// Everything a server is made of. Nil: it cannot carry traffic. True: it is a group.
+        func write(_ node: ServerNode) throws -> Bool? {
             var main = CertificatePins.carry(link: node.link, into: Carried.adapt(node.outbound, known: known))
             var members = node.members
             if node.type == XrayBacked.type {
-                guard let inbound = xrayInbounds[node.id] else { continue }
+                guard let inbound = xrayInbounds[node.id] else { return nil }
                 main = XrayBacked.local(tag: node.id, instance: xrayInstance, inbound: inbound)
                 members = []
             }
@@ -311,31 +317,40 @@ public enum ConfigBuilder {
             }
             // A provider group none of whose members survived cannot carry traffic.
             let group = ["selector", "urltest"].contains(main["type"]?.stringValue?.lowercased() ?? "")
-            if group, (main["outbounds"]?.stringList ?? []).isEmpty { continue }
+            if group, (main["outbounds"]?.stringList ?? []).isEmpty { return nil }
             try add(relink(main))
             for member in members {
                 // Unwrapped groups and their servers are written once, by their own node.
                 guard let tag = member["tag"]?.stringValue, unwrapped[tag] == nil, renamed[tag] == nil else { continue }
                 try add(relink(Carried.adapt(member, known: known)))
             }
-            guard !ruleTags.contains(node.id) else { ruleWays.insert(node.id); continue }
-            guard !selectable.contains(node.id) else { continue }
+            return group
+        }
+        for node in own {
+            guard let group = try write(node), !selectable.contains(node.id) else { continue }
             selectable.append(node.id)
             if !group { leaves.append(node.id) }
         }
+        var ways = Set(selectable)
+        let ruleTags = Set(options.ruleServers.map(\.id))
+        for node in others {
+            if ruleTags.contains(node.id) {
+                if try write(node) != nil { ways.insert(node.id) }
+                continue
+            }
+            // One that stands by must not keep the VPN from starting.
+            let before = (outbounds, endpoints, added, mtus)
+            if (try? write(node)) != nil { ways.insert(node.id) } else { (outbounds, endpoints, added, mtus) = before }
+        }
+        let ruleWays = ruleTags.intersection(ways)
         guard !selectable.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет рабочих серверов.", "\(subscription.name)")) }
 
-        let chosen = selected.flatMap { id in selectable.contains(id) ? id : nil } ?? selectable[0]
+        let wanted = options.standbys.isEmpty ? selected : selected.map { RuleServers.tag(.init(subscription: subscription.id, server: $0)) }
+        let chosen = wanted.flatMap { id in selectable.contains(id) ? id : nil } ?? selectable[0]
         // 3.1.6: the `auto` group only with automatic selection: otherwise it tested
         // every server in the background for nothing.
         let hasAuto = options.autoSelect && leaves.count > 1
-        var groups: [JSONValue] = [[
-            "type": "selector",
-            "tag": .string(selectorTag),
-            "outbounds": JSONValue((hasAuto ? [autoTag] : []) + selectable),
-            "default": .string(hasAuto ? autoTag : chosen),
-            "interrupt_exist_connections": true,
-        ]]
+        var groups = [selector((hasAuto ? [autoTag] : []) + selectable, chosen: hasAuto ? autoTag : chosen)]
         if hasAuto {
             groups.append([
                 "type": "urltest",
@@ -347,6 +362,11 @@ public enum ConfigBuilder {
                 "idle_timeout": duration(groupIdleTimeout),
                 "interrupt_exist_connections": false,
             ])
+        }
+        let standbys = options.standbys.map(\.id).filter { ways.contains($0) && $0 != chosen }
+        if !standbys.isEmpty {
+            let near = standbys.prefix(while: RuleServers.reached(from: [chosen], in: added).contains).count
+            groups = [AutoStandbys.group([chosen] + standbys, near: near, faster: options.standbysFaster)]
         }
 
         var ruleSets: [JSONValue] = []
@@ -546,6 +566,26 @@ public enum ConfigBuilder {
         ]
         if !endpoints.isEmpty { config["endpoints"] = .array(endpoints) }
         return .object(config)
+    }
+
+    /// The group every connection of the VPN goes through.
+    static func selector(_ servers: [String], chosen: String) -> JSONValue {
+        [
+            "type": "selector",
+            "tag": .string(selectorTag),
+            "outbounds": JSONValue(servers),
+            "default": .string(chosen),
+            "interrupt_exist_connections": true,
+        ]
+    }
+
+    /// The servers a configuration is made of, each once: the connection's own, then the rules' and those that stand by.
+    /// 3.1.14: servers saved before they were moved into Xray-core go there too.
+    private static func servers(_ subscription: Subscription, _ options: TunnelOptions) -> (own: [ServerNode], others: [ServerNode]) {
+        let own = options.standbys.isEmpty ? subscription.nodes : subscription.nodes.map { RuleServers.renamed($0, subscription: subscription.id) }
+        var seen = Set(own.map(\.id))
+        let others = (options.ruleServers + options.standbys).filter { seen.insert($0.id).inserted }
+        return (own.map(XrayBacked.promoted), others.map(XrayBacked.promoted))
     }
 
     /// What the tunnel runs (3.1.6): the chosen server alone (with any servers it
@@ -969,16 +1009,17 @@ public enum ConfigBuilder {
 
     /// The Xray configuration beside sing-box, when the subscription has servers
     /// only Xray-core can run: the tunnel's, or the app's own for measuring.
-    /// `ruleServers`: the same as the configuration beside it has (`TunnelOptions`).
-    public static func xrayRuntime(subscription: Subscription, ruleServers: [ServerNode] = [], instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
-        XrayBacked.runtime((subscription.nodes + ruleServers).map(XrayBacked.promoted), instance: instance)
+    /// `options`: the same as the configuration beside it has.
+    public static func xrayRuntime(subscription: Subscription, options: TunnelOptions = TunnelOptions(), instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
+        let (own, others) = servers(subscription, options)
+        return XrayBacked.runtime(own + others, instance: instance)
     }
 
     /// sing-box's configuration and the Xray one beside it.
     public static func tunnel(subscription: Subscription, selected: String?, options: TunnelOptions,
                               probeExit: ProbeExit? = nil) throws -> (config: JSONValue, xray: JSONValue?) {
         (try build(subscription: subscription, selected: selected, options: options, probeExit: probeExit),
-         xrayRuntime(subscription: subscription, ruleServers: options.ruleServers))
+         xrayRuntime(subscription: subscription, options: options))
     }
 
     /// Tags the selector offers, in order (without the `auto` group).

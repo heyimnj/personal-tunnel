@@ -308,13 +308,14 @@ public struct RuleGroup: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 
     /// The entries of the rules for that tunnel, in the owner's order. A rule through the
-    /// very server the tunnel is on is one through the VPN.
-    public static func flatten(_ groups: [RuleGroup], subscription: Int64, selected: String?, servers: [String]) -> [RoutingRule] {
+    /// very server the tunnel is on is one through the VPN. 5.0 beta 8: not where the tunnel may go over to another
+    /// server by itself (`keepsOwn`), the rule's sites stay with theirs.
+    public static func flatten(_ groups: [RuleGroup], subscription: Int64, selected: String?, servers: [String], keepsOwn: Bool = false) -> [RoutingRule] {
         let own = selected.map { ServerKey(subscription: subscription, server: $0) }
         return groups.filter { $0.applies(subscription: subscription, selected: selected, servers: servers) }
             .flatMap { group in
                 let target = group.target ?? .proxy
-                let via = target == .proxy && group.via != own ? group.via : nil
+                let via = target == .proxy && (keepsOwn || group.via != own) ? group.via : nil
                 return group.entries.map { RoutingRule($0, target, via: via) }
             }
     }

@@ -100,22 +100,6 @@ public extension RuleServers {
             config["route"] = route
         }
 
-        // What the closed servers are made of goes with them, unless one that stays uses it too.
-        let objects = (config["outbounds"]?.arrayValue ?? []) + (config["endpoints"]?.arrayValue ?? [])
-        let byTag = Dictionary(objects.compactMap { object in object["tag"]?.stringValue.map { ($0, object) } }, uniquingKeysWith: { first, _ in first })
-        var used = Set<String>()
-        var queue = byTag.keys.filter { key(ofTag: $0) == nil } + kept
-        while let tag = queue.popLast() {
-            guard used.insert(tag).inserted, let object = byTag[tag] else { continue }
-            queue += (object["outbounds"]?.stringList ?? []) + ["detour", "default"].compactMap { object[$0]?.stringValue }
-        }
-        for list in ["outbounds", "endpoints"] {
-            guard let items = config[list]?.arrayValue else { continue }
-            let left = items.filter { $0["tag"]?.stringValue.map(used.contains) ?? true }
-            // (A `nil` in `? :` would be JSON's null.)
-            if left.isEmpty { config[list] = nil } else { config[list] = .array(left) }
-        }
-
         if var dns = config["dns"], let servers = dns["servers"]?.arrayValue {
             var gone = Set(servers.filter { $0["detour"]?.stringValue.map(closed.contains) ?? false }.compactMap { $0["tag"]?.stringValue })
             for group in servers where group["type"]?.stringValue == "group" {
@@ -132,7 +116,33 @@ public extension RuleServers {
             }
             config["dns"] = dns
         }
+        return pruned(config, xray: xray, ways: Array(kept))
+    }
 
+    /// Everything `tags` lead to, themselves included, as the objects refer to one another.
+    internal static func reached(from tags: [String], in objects: [String: JSONValue]) -> Set<String> {
+        var reached = Set<String>()
+        var queue = tags
+        while let tag = queue.popLast() {
+            guard reached.insert(tag).inserted, let object = objects[tag] else { continue }
+            queue += (object["outbounds"]?.stringList ?? []) + ["detour", "default"].compactMap { object[$0]?.stringValue }
+        }
+        return reached
+    }
+
+    /// Both cores' configurations with nothing in them that is used no more: what a server is made of goes with it, unless
+    /// one that stays uses it too. `ways`: the servers of the rules that stay.
+    internal static func pruned(_ config: JSONValue, xray: JSONValue?, ways: [String]) -> (config: JSONValue, xray: JSONValue?) {
+        var config = config
+        let objects = (config["outbounds"]?.arrayValue ?? []) + (config["endpoints"]?.arrayValue ?? [])
+        let byTag = Dictionary(objects.compactMap { object in object["tag"]?.stringValue.map { ($0, object) } }, uniquingKeysWith: { first, _ in first })
+        let used = reached(from: byTag.keys.filter { key(ofTag: $0) == nil } + ways, in: byTag)
+        for list in ["outbounds", "endpoints"] {
+            guard let items = config[list]?.arrayValue else { continue }
+            let left = items.filter { $0["tag"]?.stringValue.map(used.contains) ?? true }
+            // (A `nil` in `? :` would be JSON's null.)
+            if left.isEmpty { config[list] = nil } else { config[list] = .array(left) }
+        }
         let away = objects.filter { $0["type"]?.stringValue == XrayBacked.localType && !($0["tag"]?.stringValue.map(used.contains) ?? true) }
         return (config, xray.flatMap { XrayBacked.runtime($0, without: away) })
     }
