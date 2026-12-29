@@ -640,6 +640,17 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
+    #if LAB
+    /// The film's (`LabFilm`): a figure of the speed test, as one comes while it runs.
+    func labMeasure(_ mbps: Double) {
+        measuring = true
+        set(.download, .running(Lf("%@ Мбит/с", SpeedMeter.format(mbps))))
+        show()
+    }
+
+    var labBusy: Bool { checking || measuring || leakChecking }
+    #endif
+
     private enum Resolved {
         case success(Int, Int)
         case failure(String)

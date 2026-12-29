@@ -24,18 +24,21 @@ on:
       base:
         description: "Для compare: коммит, с которым сравнить; для stun: адреса с портами через пробел"
         default: ""
+      scene:
+        description: "Для compare: что сравнить — log (панель серверов) или diag (страница «Диагностика» при замере скорости)"
+        default: log
 
 permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","profile","ways","log","compare","stun"]'), inputs.film) && inputs.film || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","profile","ways","log","compare","stun"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","look","pages","profile","ways","log","compare","stun"]'), inputs.film) }}
+    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","profile","ways","log","compare","stun"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -132,7 +135,7 @@ jobs:
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
   film:
     name: Запись обводки в симуляторе
-    if: ${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","profile","ways","log","compare"]'), inputs.film) }}
+    if: ${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","profile","ways","log","compare"]'), inputs.film) }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
@@ -216,7 +219,7 @@ jobs:
           sleep 20
 
       - name: Запись
-        if: inputs.film == 'yes' || inputs.film == 'scenes' || inputs.film == 'parts' || inputs.film == 'checks' || inputs.film == 'look' || inputs.film == 'pages'
+        if: inputs.film == 'yes' || inputs.film == 'scenes' || inputs.film == 'parts' || inputs.film == 'checks' || inputs.film == 'look' || inputs.film == 'pages' || inputs.film == 'diagnostics'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
@@ -229,7 +232,7 @@ jobs:
           done
           sleep 5
           xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
-            -personal.appearance modern -personal.language ru -film ${{ contains(fromJSON('["parts","checks","look","pages"]'), inputs.film) && inputs.film || 'yes' }} > build/film.log 2>&1 &
+            -personal.appearance modern -personal.language ru -film ${{ contains(fromJSON('["parts","checks","look","pages","diagnostics"]'), inputs.film) && inputs.film || 'yes' }} > build/film.log 2>&1 &
           LAUNCH=$!
           for _ in $(seq 1 150); do
             if grep -q 'FILM: done' build/film.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi
@@ -244,7 +247,7 @@ jobs:
 
       # PTLab 3.38: чем занят главный поток на каждом шаге (Lab/Sources/LabProfile.swift); без записи экрана.
       - name: Замер главного потока
-        if: inputs.film != 'scenes' && inputs.film != 'parts' && inputs.film != 'checks' && inputs.film != 'look' && inputs.film != 'pages' && inputs.film != 'compare'
+        if: inputs.film != 'scenes' && inputs.film != 'parts' && inputs.film != 'checks' && inputs.film != 'look' && inputs.film != 'pages' && inputs.film != 'diagnostics' && inputs.film != 'compare'
         run: |
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
@@ -271,7 +274,7 @@ jobs:
             xcrun simctl install "$UDID" "build/$data/Build/Products/Release-iphonesimulator/PTLab.app"
             sleep 4
             xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
-              -personal.appearance modern -personal.language ru -film log > "$log" 2>&1 &
+              -personal.appearance modern -personal.language ru -film ${{ inputs.scene }} > "$log" 2>&1 &
             LAUNCH=$!
             for _ in $(seq 1 100); do
               if grep -q 'FILM: done' "$log" || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi

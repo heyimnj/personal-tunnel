@@ -62,6 +62,8 @@ enum LabFilm {
             case "checks": await checks(window)
             case "look": await look(window)
             case "pages": await settings(window)
+            case "diag": await diagnostics(window, filmed: false)
+            case "diagnostics": await diagnostics(window, filmed: true)
             default: await run(window)
             }
         }
@@ -596,6 +598,65 @@ enum LabFilm {
         await pause(1)
         let second = try? await LeakTest.mullvad()
         print("FILM: the second service: \(second.map { "\($0.addresses.count) address, resolvers \($0.resolvers.count), named: \(!$0.resolverSummary.isEmpty)" } ?? "no answer")")
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// 5.0 beta 6 (the owner, 29.12: the page stutters under the finger while the speed is measured): what one figure of the
+    /// speed test costs the main thread, four of them a second as in the app, while the page moves. `filmed`: then the page
+    /// itself in both themes, every check and a second one right after it.
+    @MainActor
+    private static func diagnostics(_ window: UIWindow, filmed: Bool) async {
+        await pause(2.5)
+        guard let root = window.rootViewController else { exit(1) }
+        let app = App.shared, caption = LabFilmCaption(in: window), theme = Prefs.theme
+        if app.tunnel.state.value != .connected {
+            app.connect()
+            await pause(5)
+        }
+        for name in filmed ? ["light", "dark"] : ["light"] {
+            Prefs.theme = name
+            await pause(1)
+            let page = ModernDiagnosticsViewController()
+            root.present(UINavigationController(rootViewController: page), animated: false)
+            await pause(1)
+            guard let list = page.view.subviews.compactMap({ $0 as? UIScrollView }).first else { return print("FILM: no page") }
+            caption.show("\(name): under a finger", from: CACurrentMediaTime())
+            let motion = LabMotionLog("Diagnostics"), sway = LabSway(list)
+            motion.watch(until: CACurrentMediaTime() + 8)
+            var costs: [Double] = []
+            for step in 0 ..< 32 {
+                let start = CACurrentMediaTime()
+                page.labMeasure(90 + Double(step % 7) * 1.3)
+                CATransaction.flush()
+                costs.append((CACurrentMediaTime() - start) * 1000)
+                await pause(0.25)
+            }
+            sway.stop()
+            costs.sort()
+            print("FILM: a figure costs", costs.map { String(format: "%.1f", $0) }.joined(separator: " "), "ms, half of them under", String(format: "%.1f", costs[costs.count / 2]))
+            // The button calls off what runs.
+            page.perform(NSSelectorFromString("checkAll"))
+            await pause(1)
+            if filmed {
+                for turn in ["every check", "once more"] {
+                    page.perform(NSSelectorFromString("checkAll"))
+                    caption.show("\(name): \(turn)", from: CACurrentMediaTime())
+                    let start = CACurrentMediaTime()
+                    await pause(turn == "every check" ? 1 : 4)
+                    while turn == "every check", page.labBusy, CACurrentMediaTime() - start < 70 { await pause(0.2) }
+                    await pause(2)
+                }
+                page.perform(NSSelectorFromString("checkAll"))
+                caption.show("\(name): called off", from: CACurrentMediaTime())
+                await pause(2)
+            }
+            root.dismiss(animated: false)
+            await pause(1)
+        }
+        Prefs.theme = theme
+        await pause(1)
+        for line in app.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
         print("FILM: done")
         exit(0)
     }
@@ -1300,6 +1361,33 @@ private final class LabScroll: NSObject {
         let step = min(1 / 30, link.targetTimestamp - link.timestamp)
         let bottom = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
         list.contentOffset.y = max(-list.adjustedContentInset.top, min(bottom, list.contentOffset.y + speed * step))
+    }
+}
+
+/// A page moved to and fro, as by a finger that rests on it.
+private final class LabSway: NSObject {
+    private weak var list: UIScrollView?
+    private var link: CADisplayLink?
+    private let start = CACurrentMediaTime(), rest: CGFloat
+
+    init(_ list: UIScrollView) {
+        self.list = list
+        rest = list.contentOffset.y
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        list?.contentOffset.y = rest + 90 * CGFloat(1 - cos((link.targetTimestamp - start) * 3)) / 2
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        list?.contentOffset.y = rest
     }
 }
 
