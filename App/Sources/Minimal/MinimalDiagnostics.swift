@@ -280,6 +280,15 @@ final class ModernDiagnosticsViewController: UIViewController {
         }
     }
 
+    /// The answer of a check: on its line, unless the check was called off meanwhile. By then the next one may be under way,
+    /// and a late answer (3.10 took it back only once it was there) wiped the line of the new one.
+    private func take(_ line: ReferenceWritableKeyPath<ModernDiagnosticsViewController, Probe>, _ probe: Probe) -> Bool {
+        guard !Task.isCancelled else { return false }
+        self[keyPath: line] = probe
+        show()
+        return true
+    }
+
     /// «Отменить»: every check stops; what had no answer yet goes back to «not checked».
     private func cancelAll() {
         Haptics.tap()
@@ -316,72 +325,67 @@ final class ModernDiagnosticsViewController: UIViewController {
         callServer = nil
         callsExit = nil
         show()
-        do {
+        var probe: Probe
+        if App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode {
             let probes = NetworkProbes()
-            if App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode {
-                switch await LatencyRunner.deadline(seconds: 9, { await probes.url(tag: node.id, link: ConfigBuilder.probeURL, timeoutMs: 8000) }) {
-                case let .delay(value): self.proxy = .passed(figure: "\(value) ms", caption: Lf("через «%@»", node.name))
-                case let .failed(reason): self.proxy = .failed(reason.title)
-                }
-            } else {
-                self.proxy = .failed(L("Туннель не запущен"))
+            switch await LatencyRunner.deadline(seconds: 9, { await probes.url(tag: node.id, link: ConfigBuilder.probeURL, timeoutMs: 8000) }) {
+            case let .delay(value): probe = .passed(figure: "\(value) ms", caption: Lf("через «%@»", node.name))
+            case let .failed(reason): probe = .failed(reason.title)
             }
-            // 3.10: called off meanwhile — the answer is not shown.
-            guard !Task.isCancelled else { self.proxy = .idle; return }
-            self.show()
-            // The name the checks ask for, through the system's resolver (the tunnel's DNS while it runs).
-            let host = URL(string: ConfigBuilder.probeURL)?.host ?? "www.gstatic.com"
-            switch await Self.resolve(host) {
-            case let .success(ms, count): self.dns = .passed(figure: "\(ms) ms", caption: Lf("%@ · адресов: %@", host, "\(count)"))
-            case let .failure(reason): self.dns = .failed(reason)
-            }
-            // 3.10: called off meanwhile — the answer is not shown.
-            guard !Task.isCancelled else { self.dns = .idle; return }
-            self.show()
-            var request = URLRequest(url: URL(string: ConfigBuilder.probeURL)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-            request.httpMethod = "HEAD"
-            let start = Date()
-            do {
-                let (_, response) = try await URLSession.shared.data(for: request)
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                self.internet = .passed(figure: "\(Int(Date().timeIntervalSince(start) * 1000)) ms", caption: Lf("HTTP %@ · системный маршрут", "\(code)"))
-            } catch {
-                self.internet = .failed(error.localizedDescription)
-            }
-            // 3.10: called off meanwhile — the answer is not shown.
-            guard !Task.isCancelled else { self.internet = .idle; return }
-            self.show()
-            async let seen = on ? ServerPlaceCheck.run() : nil
-            let answer = await UDPProbe.run()
-            guard !Task.isCancelled else { self.udp = .idle; self.place = .idle; return }
-            if let answer {
-                self.udp = await self.lastCall(answer) ?? .passed(figure: "\(answer.milliseconds) ms", caption: L("Звонки и голосовые режимы проходят"))
-            } else {
-                self.udp = .failed(L("Звонки и голосовые режимы могут не работать"))
-            }
-            guard !Task.isCancelled else { self.udp = .idle; self.place = .idle; return }
-            self.show()
-            if let sites = await seen {
-                self.place = Self.place(sites)
-                if let own = sites.address, let calls = answer?.address {
-                    self.callsExit = own == calls ? L("звонки выходят с того же адреса") : L("звонки выходят с другого адреса")
-                }
-            }
-            guard !Task.isCancelled else { self.place = .idle; return }
-            self.checking = false
-            Haptics.result(true)
-            self.show()
+        } else {
+            probe = .failed(L("Туннель не запущен"))
         }
+        guard take(\.proxy, probe) else { return }
+        // The name the checks ask for, through the system's resolver (the tunnel's DNS while it runs).
+        let host = URL(string: ConfigBuilder.probeURL)?.host ?? "www.gstatic.com"
+        switch await Self.resolve(host) {
+        case let .success(ms, count): probe = .passed(figure: "\(ms) ms", caption: Lf("%@ · адресов: %@", host, "\(count)"))
+        case let .failure(reason): probe = .failed(reason)
+        }
+        guard take(\.dns, probe) else { return }
+        var request = URLRequest(url: URL(string: ConfigBuilder.probeURL)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.httpMethod = "HEAD"
+        let start = Date()
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            probe = .passed(figure: "\(Int(Date().timeIntervalSince(start) * 1000)) ms", caption: Lf("HTTP %@ · системный маршрут", "\(code)"))
+        } catch {
+            probe = .failed(error.localizedDescription)
+        }
+        guard take(\.internet, probe) else { return }
+        async let seen = on ? ServerPlaceCheck.run() : nil
+        let answer = await UDPProbe.run()
+        if let answer {
+            let call = await lastCall(answer)
+            guard !Task.isCancelled else { return }
+            callServer = call?.server
+            probe = call?.probe ?? .passed(figure: "\(answer.milliseconds) ms", caption: L("Звонки и голосовые режимы проходят"))
+        } else {
+            probe = .failed(L("Звонки и голосовые режимы могут не работать"))
+        }
+        guard take(\.udp, probe) else { return }
+        let sites = await seen
+        guard !Task.isCancelled else { return }
+        if let sites {
+            place = Self.place(sites)
+            if let own = sites.address, let calls = answer?.address {
+                callsExit = own == calls ? L("звонки выходят с того же адреса") : L("звонки выходят с другого адреса")
+            }
+        }
+        checking = false
+        Haptics.result(true)
+        show()
     }
 
     /// 5.0 beta 4 (the owner: Claude's voice mode stays silent, and this page said that calls get through): UDP comes back,
     /// but the last call by this very server had no answer from its own. Nil: there was no such call.
-    private func lastCall(_ answer: UDPProbe.Answer) async -> Probe? {
+    private func lastCall(_ answer: UDPProbe.Answer) async -> (probe: Probe, server: String)? {
         guard App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode,
               let call = App.shared.core.silentCall, call.chain.contains(node.id) else { return nil }
-        callServer = await CallServerCheck.answer(call.host).map { "TCP \($0) ms" } ?? "TCP —"
-        return .warning(figure: "\(answer.milliseconds) ms",
-                        caption: Lf("UDP проходит, но звонок в %@ остался без ответа: его сервер молчит. Попробуйте другой VPN-сервер.", Language.dates("HH:mm").string(from: call.started)))
+        let server = await CallServerCheck.answer(call.host).map { "TCP \($0) ms" } ?? "TCP —"
+        let caption = Lf("UDP проходит, но звонок в %@ остался без ответа: его сервер молчит. Попробуйте другой VPN-сервер.", Language.dates("HH:mm").string(from: call.started))
+        return (.warning(figure: "\(answer.milliseconds) ms", caption: caption), server)
     }
 
     private static func place(_ seen: ServerPlaceCheck.Result) -> Probe {
@@ -410,37 +414,33 @@ final class ModernDiagnosticsViewController: UIViewController {
         } else {
             route = L("без VPN")
         }
-        do {
-            var passed = true
-            for direction in [SpeedTest.Direction.download, .upload] {
-                let test = SpeedTest(direction) { [weak self] mbps in
-                    guard let self, self.measuring else { return }
-                    self.measured(direction, mbps)
-                }
-                self.speedTest = test
-                self.set(direction, .checking)
-                self.show()
-                do {
-                    let result = try await test.run()
-                    let caption = Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route
-                    self.set(direction, .passed(figure: Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)), caption: caption))
-                } catch let failure as SpeedTest.Failure where failure.refused {
-                    // 5.0 beta 3: the service's refusal read as a line that does not answer.
-                    passed = false
-                    self.set(direction, .warning(figure: L("отказ"), caption: Lf("Сервис проверки скорости отказал (%@). Дело не в соединении: попробуйте позже", failure.reason)))
-                } catch {
-                    passed = false
-                    self.set(direction, .failed((error as? SpeedTest.Failure)?.reason ?? error.localizedDescription))
-                }
-                guard !Task.isCancelled else { self.set(direction, .idle); return }
-                self.show()
-                if self.viewIfLoaded?.window == nil { break }
+        var passed = true
+        for direction in [SpeedTest.Direction.download, .upload] {
+            let test = SpeedTest(direction) { [weak self] mbps in self?.measured(direction, mbps) }
+            speedTest = test
+            set(direction, .checking)
+            let probe: Probe
+            do {
+                let result = try await test.run()
+                let caption = Format.bytes(result.bytes) + " · " + Lf("%@ с", String(format: "%.1f", result.seconds)) + " · " + route
+                probe = .passed(figure: Lf("%@ Мбит/с", SpeedMeter.format(result.mbps)), caption: caption)
+            } catch let failure as SpeedTest.Failure where failure.refused {
+                // 5.0 beta 3: the service's refusal read as a line that does not answer.
+                passed = false
+                probe = .warning(figure: L("отказ"), caption: Lf("Сервис проверки скорости отказал (%@). Дело не в соединении: попробуйте позже", failure.reason))
+            } catch {
+                passed = false
+                probe = .failed((error as? SpeedTest.Failure)?.reason ?? error.localizedDescription)
             }
-            self.speedTest = nil
-            self.measuring = false
-            Haptics.result(passed)
-            self.show()
+            // Called off meanwhile: another test may be under way.
+            guard !Task.isCancelled else { return }
+            set(direction, probe)
+            if viewIfLoaded?.window == nil { break }
         }
+        speedTest = nil
+        measuring = false
+        Haptics.result(passed)
+        show()
     }
 
     /// 3.8 beta 6: who resolves the names (one network, as the VPN's, is fine), and
@@ -455,49 +455,45 @@ final class ModernDiagnosticsViewController: UIViewController {
         ipv6Leak = .checking
         killSwitch = .checking
         show()
+        var probe: Probe
+        var vpn: DNSLeakReport.Entry?
         do {
-            var vpn: DNSLeakReport.Entry?
-            do {
-                let report = try await LeakTest.dns()
-                vpn = report.addresses.first
-                // 3.8.1 (the owner: «2 resolvers» meant nothing, and a leak was shown for
-                // Cloudflare — the tunnel's own DNS): the DNS servers that looked the names
-                // up; a leak only for one that is not public and not in the VPN's country.
-                // 3.8.3 (the owner): the verdict on the right, as for IPv6; who answered —
-                // a note under it.
-                let count = Format.plural(report.resolvers.count, L("сервер DNS"), L("сервера DNS"), L("серверов DNS"))
-                let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
-                let leaks = report.leaks
-                if !leaks.isEmpty {
-                    self.dnsLeak = .warning(figure: L("проверьте"), caption: Lf("Адреса сайтов узнаёт %@ (%@) — не через VPN: возможна утечка", count, DNSLeakReport.summary(leaks)))
-                } else {
-                    self.dnsLeak = .passed(figure: L("через VPN"), caption: Lf("Адреса сайтов узнаёт %@ (%@) через VPN — так и должно быть", count, summary))
-                }
-            } catch {
-                self.dnsLeak = .failed(error.localizedDescription)
-            }
-            // 3.10: called off meanwhile — the answer is not shown.
-            guard !Task.isCancelled else { self.dnsLeak = .idle; return }
-            self.show()
-            let ipv6 = await LeakTest.ipv6()
-            if let address = ipv6.address {
-                let place = [ipv6.network, ipv6.country].filter { !$0.isEmpty }.joined(separator: ", ")
-                let same = vpn.map { !$0.country.isEmpty && $0.country == ipv6.country } ?? false
-                self.ipv6Leak = same
-                    ? .passed(figure: L("через VPN"), caption: place.isEmpty ? address : place)
-                    : .warning(figure: L("проверьте"), caption: Lf("IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него", address, place.isEmpty ? "?" : place))
+            let report = try await LeakTest.dns()
+            vpn = report.addresses.first
+            // 3.8.1 (the owner: «2 resolvers» meant nothing, and a leak was shown for
+            // Cloudflare — the tunnel's own DNS): the DNS servers that looked the names
+            // up; a leak only for one that is not public and not in the VPN's country.
+            // 3.8.3 (the owner): the verdict on the right, as for IPv6; who answered —
+            // a note under it.
+            let count = Format.plural(report.resolvers.count, L("сервер DNS"), L("сервера DNS"), L("серверов DNS"))
+            let summary = report.resolverSummary.isEmpty ? "—" : report.resolverSummary
+            let leaks = report.leaks
+            if !leaks.isEmpty {
+                probe = .warning(figure: L("проверьте"), caption: Lf("Адреса сайтов узнаёт %@ (%@) — не через VPN: возможна утечка", count, DNSLeakReport.summary(leaks)))
             } else {
-                self.ipv6Leak = .passed(figure: L("нет"), caption: L("IPv6 до сайтов не доходит — утекать нечему"))
+                probe = .passed(figure: L("через VPN"), caption: Lf("Адреса сайтов узнаёт %@ (%@) через VPN — так и должно быть", count, summary))
             }
-            // 3.10: called off meanwhile — the answer is not shown.
-            guard !Task.isCancelled else { self.ipv6Leak = .idle; return }
-            self.show()
-            self.killSwitch = await Self.killSwitch()
-            guard !Task.isCancelled else { self.killSwitch = .idle; return }
-            self.leakChecking = false
-            Haptics.result(true)
-            self.show()
+        } catch {
+            probe = .failed(error.localizedDescription)
         }
+        guard take(\.dnsLeak, probe) else { return }
+        let ipv6 = await LeakTest.ipv6()
+        if let address = ipv6.address {
+            let place = [ipv6.network, ipv6.country].filter { !$0.isEmpty }.joined(separator: ", ")
+            let same = vpn.map { !$0.country.isEmpty && $0.country == ipv6.country } ?? false
+            probe = same
+                ? .passed(figure: L("через VPN"), caption: place.isEmpty ? address : place)
+                : .warning(figure: L("проверьте"), caption: Lf("IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него", address, place.isEmpty ? "?" : place))
+        } else {
+            probe = .passed(figure: L("нет"), caption: L("IPv6 до сайтов не доходит — утекать нечему"))
+        }
+        guard take(\.ipv6Leak, probe) else { return }
+        probe = await Self.killSwitch()
+        guard !Task.isCancelled else { return }
+        killSwitch = probe
+        leakChecking = false
+        Haptics.result(true)
+        show()
     }
 
     private static func killSwitch() async -> Probe {
