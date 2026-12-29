@@ -155,8 +155,9 @@ final class PlateButton: UIControl {
     /// 3.1.6: symbols are drawn once and kept. The first swipe built them while
     /// the finger moved and the drop stuttered; the list warms them up front.
     private static var symbols: [String: UIImage] = [:]
-    /// Draws the list's action symbols once, off screen (the sheet calls it as it opens).
-    static func warmUp(_ names: [String] = ["pencil", "arrow.clockwise", "trash", "waveform.path.ecg"]) {
+    /// Draws the list's action symbols once, off screen (the sheet calls it as it opens). The last one is for a running
+    /// ping: «Автовыбор» starts one by itself, while the outline goes round.
+    static func warmUp(_ names: [String] = ["pencil", "arrow.clockwise", "trash", "waveform.path.ecg", "stop.fill"]) {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: 24, height: 24))
         _ = renderer.image { _ in
             for name in names { symbol(name)?.withTintColor(.label).draw(in: CGRect(x: 0, y: 0, width: 24, height: 24)) }
