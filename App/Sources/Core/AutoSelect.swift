@@ -164,9 +164,10 @@ final class AutoSelect {
 
     /// How many of the others are asked at a time.
     private static let asks = 10
-    /// The fastest of those that have answered by now is taken; with none, the slow ones have until `patience`.
+    /// The fastest of those that have answered by now is taken; with none, the rest are waited for: all of them have failed
+    /// after some 7 s, but the tests themselves may be long in beginning.
     private static let haste: TimeInterval = 4
-    private static let patience: TimeInterval = 10
+    private static let patience: TimeInterval = 30
 
     private struct Search {
         let from: Key

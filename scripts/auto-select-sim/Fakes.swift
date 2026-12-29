@@ -27,6 +27,8 @@ final class Net {
     private let lock = NSLock()
     private var _offline = false, _dead: Set<String> = [], _deadInTunnel: Set<String> = [], _once: Set<String> = []
     var delays: [String: Int] = [:]
+    /// How long a round of the app's own tests takes to begin: its core has to start first.
+    var starts = 0.0
     func with<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
     var offline: Bool { get { with { _offline } } set { with { _offline = newValue }; say(newValue ? "* the network is gone" : "* the network is back") } }
     func die(_ tags: [String]) { with { _dead.formUnion(tags) }; say("* silent: \(tags.count > 3 ? "\(tags.count) servers" : tags.joined(separator: ", "))") }
@@ -85,7 +87,7 @@ final class LatencyService {
             guard left.insert(key).inserted else { continue }
             let delay = Net.shared.ping(node.id)
             let wait = delay.map { Double($0) / 1000 + 0.4 } ?? (Net.shared.isOffline ? 1.2 : 6.5)
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Net.shared.starts + wait) { [weak self] in
                 guard let self, token == self.generation else { return }
                 let result: ProbeResult = delay.map { .delay($0) } ?? .failed(.timeout)
                 self.results[key] = LatencyEntry(result: result, date: Date())

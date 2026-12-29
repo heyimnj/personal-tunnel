@@ -59,6 +59,10 @@ case "late":
     // Turned on with a server that has been silent for a while.
     start(auto: false); at(6) { net.die(["a1"]) }; at(35) { say("turned on"); app.auto.turn(true) }
     end(65) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2")] }
+case "slow":
+    // The others do answer, but the app's tests take longer to begin than a search waits.
+    start(); at(8) { net.starts = 12; net.die(["a1"]) }
+    end(80) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2")] }
 case "once":
     // Answers one short test in between, and is silent again.
     start(); at(8) { net.answerOnce("a1"); net.die(["a1"]) }
