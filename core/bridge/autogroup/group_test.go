@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sagernet/sing-box/adapter"
+	"github.com/sagernet/sing-box/common/interrupt"
 	"github.com/sagernet/sing-box/common/trafficcontrol"
 	C "github.com/sagernet/sing-box/constant"
 	"github.com/sagernet/sing-box/log"
@@ -220,11 +221,16 @@ func on(t *testing.T, count int, faster bool, test func(t *testing.T, s *stand))
 	})
 }
 
-// dial is a connection of an app's.
+// dial is a connection of an app's. As the router does it, the group has the app's side of it before anything is dialled.
 func (s *stand) dial() error {
+	app := newTracked(0, 0)
+	defer s.AttachConnection(app)()
 	conn, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("example.org:443"))
 	if err == nil {
 		conn.Close()
+		if app.closed.Load() {
+			err = net.ErrClosed
+		}
 	}
 	return err
 }
@@ -611,6 +617,65 @@ func TestFasterElsewhere(t *testing.T) {
 	})
 }
 
+// A server that is slow only because a large download goes through it is not compared with the others.
+func TestSlowWhileBusy(t *testing.T) {
+	for _, busy := range []bool{true, false} {
+		on(t, 3, true, func(t *testing.T, s *stand) {
+			s.used(5*time.Second, time.Minute)
+			s.servers[0].late(600 * time.Millisecond)
+			if busy {
+				download := newTracked(500, 1<<20)
+				defer s.AttachConnection(download)()
+				over := make(chan struct{})
+				defer close(over)
+				go func() {
+					for {
+						select {
+						case <-over:
+							return
+						case <-time.After(100 * time.Millisecond):
+							download.meta.Download.Add(100 << 10)
+						}
+					}
+				}()
+			}
+			s.used(5*time.Second, 11*time.Minute)
+			if asked := s.tested(1, 0) > 0; asked == busy {
+				t.Fatal("asked: ", asked)
+			}
+		})
+	}
+}
+
+// Going over to a faster one closes nothing of the apps': what goes through the one before goes on to its end. The core's
+// own connections, the DNS server's, are opened again.
+func TestFasterCloses(t *testing.T) {
+	on(t, 2, true, func(t *testing.T, s *stand) {
+		ctx := interrupt.ContextWithIsExternalConnection(context.Background(), true)
+		download, err := s.DialContext(ctx, N.NetworkTCP, M.ParseSocksaddr("example.org:443"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		inner, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("example.org:443"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		packets := &flow{}
+		defer s.AttachConnection(packets)()
+		s.servers[0].late(900 * time.Millisecond)
+		s.used(5*time.Second, 11*time.Minute)
+		s.on("b")
+		s.moved("ab!")
+		if _, err := inner.Write([]byte("x")); err == nil {
+			t.Fatal("the core's own connection goes on through the one before")
+		}
+		if _, err := download.Write([]byte("GET / HTTP/1.1\r\nHost: site\r\n\r\n")); err != nil || packets.closed.Load() {
+			t.Fatal("broken off: ", err)
+		}
+		download.Close()
+	})
+}
+
 // A move to a faster one does not hurry those that are on their way through the one before.
 func TestFasterLeavesTheRest(t *testing.T) {
 	on(t, 2, true, func(t *testing.T, s *stand) {
@@ -650,13 +715,14 @@ func TestCloses(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		app := newTracked(1, 1)
-		defer s.AttachConnection(app)()
+		defer s.AttachConnection(newTracked(1, 1))()
+		flow := &flow{}
+		defer s.AttachConnection(flow)()
 		s.rested()
 		s.servers[0].fails(syscall.ECONNREFUSED)
 		s.dial()
 		s.on("b")
-		if _, err := conn.Write([]byte("x")); err == nil || !app.closed.Load() {
+		if _, err := conn.Write([]byte("x")); err == nil || !flow.closed.Load() {
 			t.Fatal("still open")
 		}
 	})
@@ -781,7 +847,9 @@ func TestWorld(t *testing.T) {
 	}
 }
 
+// tracked is the app's side of a connection, as the router attaches it.
 type tracked struct {
+	net.Conn
 	meta   trafficcontrol.TrackerMetadata
 	closed atomic.Bool
 }
@@ -797,5 +865,13 @@ func newTracked(up, down int64) *tracked {
 func (t *tracked) Metadata() *trafficcontrol.TrackerMetadata { return &t.meta }
 func (t *tracked) Close() error {
 	t.closed.Store(true)
+	return nil
+}
+
+// flow is what the router attaches for packets that are handed over without a dial.
+type flow struct{ closed atomic.Bool }
+
+func (f *flow) Close() error {
+	f.closed.Store(true)
 	return nil
 }

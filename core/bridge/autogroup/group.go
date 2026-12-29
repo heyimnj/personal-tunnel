@@ -147,7 +147,7 @@ type Group struct {
 	// fallen: those left for their silence, and when.
 	fallen  map[int]time.Time
 	watched map[*watched]struct{}
-	// over: received by the connections that are over.
+	// over: received by those of the server in use that are over.
 	over int64
 	// seen: received by all of them at the last look, and since when it has not grown.
 	seen   int64
@@ -328,8 +328,19 @@ func connect[T io.Closer](g *Group, ctx context.Context, dial func(adapter.Outbo
 	for {
 		select {
 		case it := <-result:
-			if it.err == nil || errors.Is(ctx.Err(), context.Canceled) {
-				return it.conn, it.err
+			if it.err == nil {
+				select {
+				case <-left:
+					// It answered at the very moment it was left.
+					it.conn.Close()
+					_, other := g.now()
+					return dial(other)
+				default:
+					return it.conn, nil
+				}
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return none, it.err
 			}
 			next, other := g.now()
 			if next == index {
@@ -360,34 +371,42 @@ func connect[T io.Closer](g *Group, ctx context.Context, dial func(adapter.Outbo
 	}
 }
 
-// AttachConnection is told of every connection the router sends through the group: it is closed once the server changes,
-// and what it has received says whether the server gives anything back.
+// AttachConnection is told of every connection the router sends through the group, before it is dialled: what it receives
+// says whether the server gives anything back. It is not closed here once the server changes: while it is dialled it goes on
+// through the next one, and after that it ends with what was dialled for it. A flow (tun.FlowHandle) is not dialled.
 func (g *Group) AttachConnection(closer io.Closer) func() {
-	remove := g.links.Add(closer, true)
+	switch closer.(type) {
+	case net.Conn, N.PacketConn:
+	default:
+		return g.links.Add(closer, true)
+	}
 	tracker, isTracked := closer.(trafficcontrol.Tracker)
 	if !isTracked {
-		return remove
+		return func() {}
 	}
 	g.access.Lock()
 	item := &watched{server: g.held, meta: tracker.Metadata()}
 	g.watched[item] = struct{}{}
 	g.access.Unlock()
 	return func() {
-		remove()
 		g.access.Lock()
 		if _, there := g.watched[item]; there {
 			delete(g.watched, item)
-			g.over += item.meta.Download.Load()
+			if item.server == g.held {
+				g.over += item.meta.Download.Load()
+			}
 		}
 		g.access.Unlock()
 	}
 }
 
-// received by everything that has gone through the group so far. `access` is held.
+// received by the connections of the server in use so far. `access` is held.
 func (g *Group) received() int64 {
 	received := g.over
 	for item := range g.watched {
-		received += item.meta.Download.Load()
+		if item.server == g.held {
+			received += item.meta.Download.Load()
+		}
 	}
 	return received
 }
@@ -545,7 +564,7 @@ func (g *Group) run(ctx context.Context, why reason) {
 		case it := <-answers:
 			switch {
 			case it.server == held && it.err == nil:
-				g.answered(ctx, held, it.delay, why)
+				g.answered(ctx, held, it.delay, why, before)
 				return
 			case it.server == held:
 				g.logger.Debug(g.tags[held], " did not answer: ", it.err)
@@ -619,8 +638,9 @@ func (g *Group) test(ctx context.Context, server int, limit time.Duration) (time
 	}
 }
 
-// answered: the server in use is alive, and stays, unless a faster one is wanted.
-func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why reason) {
+// answered: the server in use is alive, and stays, unless a faster one is wanted. `received`: by its connections when it
+// was asked.
+func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why reason, received int64) {
 	now := time.Now()
 	g.access.Lock()
 	before := g.usually
@@ -632,7 +652,8 @@ func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why
 		g.wait(now)
 	}
 	elsewhere := before == 0
-	slow := !elsewhere && isSlow(delay, before)
+	// A large download makes every answer late, whatever the server.
+	slow := !elsewhere && isSlow(delay, before) && g.received()-received < busyLeast
 	compare := g.faster && (slow || elsewhere && now.Sub(g.measured) >= g.timing.interval)
 	others, _ := g.others(held)
 	g.access.Unlock()
@@ -737,10 +758,18 @@ func (g *Group) fell(held int, best answer, before int64) {
 	}
 }
 
-// move goes over to another server; what goes through the one before is closed.
+// move goes over to another server. What goes through a silent one is closed; through one that is only slower the apps'
+// connections go on to their end, and nothing breaks off.
 func (g *Group) move(from int, to answer, silent bool) {
 	g.access.Lock()
 	g.held = to.server
+	if silent {
+		for item := range g.watched {
+			if item.server == from {
+				item.server = to.server
+			}
+		}
+	}
 	g.usually = to.delay
 	g.tested = time.Now()
 	g.measured = g.tested
@@ -762,7 +791,7 @@ func (g *Group) move(from int, to answer, silent bool) {
 	if invalidator := service.FromContext[adapter.ReachabilityInvalidator](g.ctx); invalidator != nil {
 		invalidator.InvalidateReachability()
 	}
-	g.links.Interrupt(true)
+	g.links.Interrupt(silent)
 	if silent {
 		// Those still on their way through it begin again.
 		close(left)
