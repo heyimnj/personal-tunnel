@@ -225,7 +225,7 @@ enum Theme {
     /// Analytics cards of the Minimal interface, as 1.5.0 drew them (`ModernGlass`
     /// "analytics"): a faint grouped surface, solid when transparency is reduced.
     /// 3.5 beta 2: its colour and how solid it is are the owner's to choose
-    /// («Стекло и прозрачность» → «Фон карточек»).
+    /// («Внешний вид» → «Карточки аналитики»).
     static var card: UIColor {
         let reduced = UIAccessibility.isReduceTransparencyEnabled
         return colours.value(.card(reduced: reduced)) {
@@ -338,18 +338,15 @@ enum Theme {
 
 /// A translucent surface, as 1.5.0's `ModernGlass`: Liquid Glass on iOS 26 and
 /// later, the ultra-thin system material before; no backing colour and no border.
-/// The opacity sliders fade the glass only, never what lies on it.
 final class GlassView: UIView {
-    /// Put content here: it stays opaque whatever the glass opacity.
+    /// Put content here: over the glass, not in it.
     let contentView = UIView()
     private let effectView = UIVisualEffectView(effect: nil)
     private let radius: CGFloat?
-    private let opacityKey: String?
 
     /// `radius == nil` makes a capsule.
-    init(radius: CGFloat? = nil, opacityKey: String? = nil) {
+    init(radius: CGFloat? = nil) {
         self.radius = radius
-        self.opacityKey = opacityKey
         super.init(frame: .zero)
         effectView.clipsToBounds = true
         effectView.layer.cornerCurve = .continuous
@@ -377,14 +374,13 @@ final class GlassView: UIView {
         }
         effectView.backgroundColor = .clear
         if #available(iOS 26.0, *) {
-            let glass = UIGlassEffect(style: Prefs.glassStyle == "clear" ? .clear : .regular)
+            let glass = UIGlassEffect(style: .regular)
             glass.isInteractive = false
-            if Prefs.glassStyle == "tinted" { glass.tintColor = UIColor.label.withAlphaComponent(0.06) }
             effectView.effect = glass
         } else {
             effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
         }
-        effectView.alpha = CGFloat(Prefs.opacity(Prefs.glassOpacityKey) * (opacityKey.map(Prefs.opacity) ?? 1))
+        effectView.alpha = 1
     }
 
     override func layoutSubviews() {
@@ -403,11 +399,9 @@ final class ControlGlassView: UIView {
     private let rim = CAGradientLayer()
     private let rimShape = CAShapeLayer()
     private let circle: Bool
-    private let opacityKey: String
 
-    init(circle: Bool, opacityKey: String) {
+    init(circle: Bool) {
         self.circle = circle
-        self.opacityKey = opacityKey
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         effectView.clipsToBounds = true
@@ -448,26 +442,19 @@ final class ControlGlassView: UIView {
             // A thin veil of white: the background's own colour, a little lighter.
             effectView.effect = nil
             effectView.backgroundColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor.white.withAlphaComponent(0.07) : UIColor.white.withAlphaComponent(0.22) }
-            effectView.alpha = CGFloat(Prefs.opacity(Prefs.glassOpacityKey) * Prefs.opacity(opacityKey))
+            effectView.alpha = 1
             updateRimColors()
             return
         }
         if #available(iOS 26.0, *) {
             let glass: UIGlassEffect
-            switch Prefs.glassStyle {
-            case "clear": glass = UIGlassEffect(style: .clear)
-            case "tinted":
-                glass = UIGlassEffect(style: .regular)
-                glass.tintColor = Theme.accent.withAlphaComponent(0.08)
-            default:
-                if #available(iOS 27.0, *) { glass = UIGlassEffect(style: .regular) } else { glass = UIGlassEffect(style: .clear) }
-            }
+            if #available(iOS 27.0, *) { glass = UIGlassEffect(style: .regular) } else { glass = UIGlassEffect(style: .clear) }
             glass.isInteractive = circle
             effectView.effect = glass
         } else {
             effectView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
         }
-        effectView.alpha = CGFloat(Prefs.opacity(Prefs.glassOpacityKey) * Prefs.opacity(opacityKey))
+        effectView.alpha = 1
         updateRimColors()
     }
 

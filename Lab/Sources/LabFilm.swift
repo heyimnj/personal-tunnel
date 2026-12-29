@@ -817,7 +817,7 @@ enum LabFilm {
             root.dismiss(animated: false)
             await pause(0.5)
         }
-        // The cards' colour of a theme with none of its own is the other's, as before.
+        // 5.0 beta 6: the cards' colour is each theme's own too, so these are the dark theme's plain ones.
         Prefs.amoled = true
         Prefs.setThemedHex("FFFFFF", "personal.modern.cardHex", dark: false)
         home.labShow(1)
@@ -911,7 +911,7 @@ enum LabFilm {
 
             Prefs.killSwitch = false
             Prefs.autoConnect = false
-            let connection = NetworkSettingsViewController(.connection)
+            let connection = NetworkSettingsViewController()
             let pages = UINavigationController(rootViewController: connection)
             root.present(pages, animated: false)
             say("connection")

@@ -116,8 +116,8 @@ DNS over HTTPS пробуется снова через 2 минуты.
 **Как отключить.**
 - На экране подтверждения при добавлении — переключатель «Передавать данные устройства провайдеру».
 - *Настройки → Конфиденциальность → «Для новых подписок»* — значение этого переключателя по умолчанию.
-- *Настройки → Конфиденциальность* — отдельный переключатель у каждой подписки. Он же есть в «Управлении подписками» и
-  в меню «…» у подписки в стиле «Классика».
+- *Настройки → Конфиденциальность* — отдельный переключатель у каждой подписки. В стиле «Классика» он есть и в меню «…» у
+  подписки.
 - Без данных устройства некоторые панели не отдают серверы или считают iPhone новым устройством.
 
 ## 4. Что хранится на iPhone
@@ -344,8 +344,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 **How to turn it off.**
 - On the confirmation screen when adding: the “Share device data with the provider” switch.
 - *Settings → Privacy → “For new subscriptions”*: that switch's default.
-- *Settings → Privacy*: a switch for each subscription. It is also in “Manage subscriptions” and in a subscription's
-  “…” menu in the “Classic” style.
+- *Settings → Privacy*: a switch for each subscription. In the “Classic” style it is also in a subscription's “…” menu.
 - Without device data some panels give no servers or count the iPhone as a new device.
 
 ## 4. What is stored on the iPhone

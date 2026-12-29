@@ -67,7 +67,6 @@
 "Безопасность" = "Security";
 "Блокировка приложения" = "App lock";
 "Блокировка рекламы" = "Ad blocking";
-"Блюр" = "Blur";
 "Буфер обмена пуст." = "The clipboard is empty.";
 "В JSON нет серверов: это не конфигурация Xray или sing-box." = "The JSON has no servers: it is not an Xray or sing-box configuration.";
 "В конфигурации Xray нет адреса сервера." = "The Xray configuration has no server address.";
@@ -82,7 +81,6 @@
 "ВСЕ ЛОКАЦИИ →" = "ALL LOCATIONS →";
 "Ввести ссылку или адрес подписки" = "Enter a link or subscription address";
 "Версия" = "Version";
-"Весь интерфейс" = "Whole interface";
 "Внешний вид" = "Appearance";
 "Внешний провайдер" = "External provider";
 "Восстановить из файла" = "Restore from a file";
@@ -92,7 +90,6 @@
 "открыто сейчас" = "open now";
 "Все локации" = "All locations";
 "Вставить из буфера обмена" = "Paste from the clipboard";
-"Выбранный сервер" = "Selected server";
 "Выбрать подписку" = "Choose a subscription";
 "Выбрать сервер" = "Choose a server";
 "Выбрать файл" = "Choose a file";
@@ -227,7 +224,6 @@
 "Проверка соединения" = "Connection check";
 "Проверка соединения и журнал" = "Connection check and log";
 "Проверяется…" = "Checking…";
-"Прозрачность стекла" = "Glass transparency";
 "Прокси: " = "Proxy: ";
 "Прокси: %@" = "Proxy: %@";
 "Прокси: Не проверено · Интернет: Не проверено" = "Proxy: Not checked · Internet: Not checked";
@@ -307,7 +303,6 @@
 "Цвета" = "Colours";
 "Цвета и шрифт" = "Colours and font";
 "Цвета этого интерфейса сохраняются отдельно. Выключите AMOLED для тёмно-серого фона." = "This interface keeps its own colours. Turn AMOLED off for a dark grey background.";
-"Чистое" = "Clear";
 "Шифрование протокола" = "Protocol encryption";
 "Шрифт не сохранён: %@" = "Font not saved: %@";
 "Шрифт: " = "Font: ";
@@ -593,7 +588,6 @@
 "Удалить всё" = "Delete everything";
 "Удаление…" = "Deleting…";
 "Все данные удалены." = "All data deleted.";
-"При обновлении подписки провайдер получает HWID и модель iPhone, а версию iOS и язык — только если без них не отдаёт серверы. Подробнее — в «Конфиденциальности»." = "When the subscription updates, the provider gets the HWID and the iPhone model, and the iOS version and language only if it gives no servers without them. More in “Privacy”.";
 "HWID, модель, iOS и язык" = "HWID, model, iOS and language";
 
 /* 3.3: security fixes */
@@ -679,8 +673,6 @@
 "Убрать" = "Remove";
 "(×%@, последний раз %@)" = "(×%@, last at %@)";
 "(×%@)" = "(×%@)";
-"Маршрутизация и DNS" = "Routing and DNS";
-"Стекло и прозрачность" = "Glass and transparency";
 "Свой фон" = "Custom background";
 "Цвет %@" = "Color %@";
 "Добавить цвет" = "Add a color";
@@ -714,7 +706,6 @@
 "Фон карточек" = "Card background";
 "Карточки аналитики: график скорости, сеанс, ядро, соединения, маршруты." = "Analytics cards: the speed graph, session, core, connections, routes.";
 "Плотность фона" = "Background density";
-"Цвет фона" = "Background colour";
 "Сбросить фон карточек" = "Reset card background";
 "Панель серверов" = "Servers panel";
 "Заголовок слева" = "Title on the left";
@@ -765,19 +756,14 @@
 "пик сейчас %@" = "peak now %@";
 
 /* 3.5.23: appearance */
-"Цвет карточек аналитики" = "Analytics card colour";
-"Плотность карточек аналитики" = "Analytics card density";
 "Шрифт" = "Font";
 "Сбросить шрифт" = "Reset font";
 "Сбросить всё" = "Reset all";
 "Сбросить всё?" = "Reset all?";
 "Сбросить" = "Reset";
 "Вернуть исходный цвет" = "Return to the original colour";
-"Цвета, фон, шрифт, стекло и прозрачность вернутся к исходным." = "Colours, background, font, glass and transparency go back to how they were.";
-"Фон главной и аналитики в тёмной теме: чёрный, а без AMOLED — тёмно-серый. Свой цвет фона задаётся в «Цветах»." = "Home and analytics background in the dark theme: black, or dark grey without AMOLED. A colour of your own is set in «Colours».";
 
 /* 3.5.24: background page */
-"Другое" = "Other";
 "Цвет" = "Colour";
 "Сверху" = "Top";
 "Снизу" = "Bottom";
@@ -786,8 +772,6 @@
 "Снизу слева" = "Bottom left";
 "Снизу справа" = "Bottom right";
 "Сбросить фон" = "Reset background";
-"Как будет выглядеть фон" = "How the background will look";
-"Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: по углам." = "Two colours: top and bottom. Three: two on top and one at the bottom. Four: one in each corner.";
 
 /* 3.5.25 */
 "Сейчас" = "Now";
@@ -811,7 +795,6 @@
 "подробный отчёт выключен: прошло 30 минут" = "detailed report off: 30 minutes passed";
 "подробный отчёт: %@" = "detailed report: %@";
 "последняя проверка: %@" = "last check: %@";
-"У светлой и тёмной темы свой фон. Пока он не выбран, светлая тема белая, а тёмная чёрная или, без AMOLED, тёмно-серая." = "The light and the dark theme each have their own background. Until one is chosen, the light theme is white and the dark one is black or, without AMOLED, dark grey.";
 "%@ ч" = "%@ h";
 "Прокси" = "Proxy";
 "Интернет" = "Internet";
@@ -829,7 +812,6 @@
 "Сертификат, SNI и доступность маскировочного сайта." = "Certificate, SNI and whether the cover site is reachable.";
 "Резолвер и маршрут к нему." = "The resolver and the route to it.";
 "Соответствие TCP/WS/gRPC и пути серверу." = "TCP/WS/gRPC and the path must match the server.";
-"запущен" = "running";
 "остановлен" = "stopped";
 "Память" = "Memory";
 "ещё не измерялась" = "not measured yet";
@@ -997,7 +979,7 @@
 "Google считает, что это %@: часть его сервисов и сайтов в его облаке может не работать." = "Google takes it for %@: some of its services, and sites in its cloud, may not work.";
 "звонки выходят с того же адреса" = "calls leave by the same address";
 "звонки выходят с другого адреса" = "calls leave by another address";
-"Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же." = "A colour is chosen for the theme that is on now, light or dark. Until the other theme has one of its own, it takes this one.";
+"Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Акцент и цвет панелей действуют и в другой теме, пока для неё не выбран свой." = "A colour is chosen for the theme that is on now, light or dark. The accent and the panels' colour also apply to the other theme until it has its own.";
 "Отменить" = "Cancel";
 "Описание" = "Description";
 "Провайдер не прислал описания." = "The provider sent no description.";
@@ -1057,7 +1039,6 @@
 "Приватность" = "Privacy";
 "лучший" = "best";
 "Без лимита" = "No limit";
-"Цвет верхней панели" = "Top bar colour";
 
 /* PTLab 3.13: measuring a page entered */
 "конец перехода" = "end of the move";
@@ -1080,9 +1061,7 @@
 "Устройства: %@" = "Devices: %@";
 
 /* PTLab 3.22: the inner pages' four variants */
-"Обновить всё" = "Update all";
 "Обновление" = "Updating";
-"Изменить, обновить, удалить" = "Edit, update, delete";
 "Ещё: %@" = "More: %@";
 "Вручную" = "Manual";
 "Переместить" = "Move";

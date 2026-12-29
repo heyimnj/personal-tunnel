@@ -63,19 +63,8 @@ enum Prefs {
         onlyTheme = false
     }
 
-    /// `clear`, `regular` (blur) or `tinted`.
-    static let defaultGlassStyle = "regular"
-    static let defaultOpacity = 1.0
-    static var glassStyle: String {
-        // PTLab 3.41: «Стекло и прозрачность» is gone; what was chosen there no longer counts.
-        get { Trial.appearance ? defaultGlassStyle : defaults.string(forKey: "personal.glassStyle") ?? defaultGlassStyle }
-        set { defaults.set(newValue, forKey: "personal.glassStyle"); appearanceChanged.fire() }
-    }
-
-    static var hideTabLabels: Bool {
-        get { bool("personal.hideTabLabels", false) }
-        set { defaults.set(newValue, forKey: "personal.hideTabLabels"); appearanceChanged.fire() }
-    }
+    /// From before PTLab 3.41; only the tab bar, which the modern style no longer has, ever asked for it.
+    static var hideTabLabels: Bool { bool("personal.hideTabLabels", false) }
 
     /// PTLab 3.0 (the owner: the top bar's colour belongs in «Цвета», with the same panel):
     /// the chosen word and its line; none — black or white by the background under the bar.
@@ -83,16 +72,6 @@ enum Prefs {
     static func topBarHex(dark: Bool) -> String? {
         defaults.string(forKey: "personal.topBarHex" + (dark ? ".dark" : ".light"))
     }
-
-    static func opacity(_ key: String) -> Double { Trial.appearance ? defaultOpacity : min(1, max(0.05, double(key, 1))) }
-    static func setOpacity(_ value: Double, _ key: String) {
-        defaults.set(value, forKey: key)
-        appearanceChanged.fire()
-    }
-
-    static let glassOpacityKey = "personal.glassOpacity"
-    static let buttonOpacityKey = "personal.buttonOpacity"
-    static let serverOpacityKey = "personal.serverOpacity"
 
     /// 3.5 beta 2: how solid the Modern cards are (the analytics' lists and
     /// graph): 0.05…1, 0.23 as 1.5.0 drew them.
@@ -107,6 +86,11 @@ enum Prefs {
     /// takes the other's; with neither — the colour from before (`<key>`, both themes).
     static func themedHex(_ key: String, dark: Bool) -> String? {
         defaults.string(forKey: key + (dark ? ".dark" : ".light")) ?? defaults.string(forKey: key + (dark ? ".light" : ".dark")) ?? defaults.string(forKey: key)
+    }
+
+    /// The theme's own colour and never the other's; what 1.x kept for both is the light one's.
+    static func ownHex(_ key: String, dark: Bool) -> String? {
+        defaults.string(forKey: key + (dark ? ".dark" : ".light")) ?? (dark ? nil : defaults.string(forKey: key))
     }
 
     static func setThemedHex(_ hex: String?, _ key: String, dark: Bool = Prefs.editingDark) {
@@ -141,7 +125,9 @@ enum Prefs {
     }
 
     /// The cards' own colour, «RRGGBB»; nil: the system's grouped surface.
-    static func cardHex(dark: Bool = Prefs.editingDark) -> String? { themedHex("personal.modern.cardHex", dark: dark) }
+    /// 5.0 beta 6 (the owner, 27.12: «запиши на следующую версию»): each theme has only its own, as its background. White
+    /// cards chosen for light greyed the dark theme's, and at half their density nothing on them could be read.
+    static func cardHex(dark: Bool = Prefs.editingDark) -> String? { ownHex("personal.modern.cardHex", dark: dark) }
     static var cardHex: String? {
         get { cardHex() }
         set { setThemedHex(newValue, "personal.modern.cardHex") }
@@ -219,10 +205,7 @@ enum Prefs {
     /// colour was changed): unlike the other colours, the text's is never taken from the
     /// other theme — black text chosen for light is unreadable on dark. A theme without its
     /// own has the system's (the 1.x shared value counts for the light theme only).
-    static func textHex(dark: Bool) -> String? {
-        if let own = defaults.string(forKey: "personal.textHex" + (dark ? ".dark" : ".light")) { return own }
-        return dark ? nil : defaults.string(forKey: "personal.textHex")
-    }
+    static func textHex(dark: Bool) -> String? { ownHex("personal.textHex", dark: dark) }
     static var textHex: String? {
         get { textHex(dark: editingDark) }
         set { setThemedHex(newValue, "personal.textHex") }
@@ -238,7 +221,7 @@ enum Prefs {
     /// own unless another is chosen.
     static let bundledFont = "MedeoPixel-Square.ttf"
     static let bundledFontName = "Medeo Pixel Square"
-    static let bundledFontURL: URL? = Trial.appearance ? Bundle.main.url(forResource: bundledFont, withExtension: nil) : nil
+    static let bundledFontURL: URL? = Bundle.main.url(forResource: bundledFont, withExtension: nil)
 
     /// File name of the imported font inside Application Support/Fonts, or `bundledFont`; empty: the system's.
     /// None chosen: the app's own in the modern style; «Классика» stays as 1.5.0.

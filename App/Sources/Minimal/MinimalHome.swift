@@ -731,7 +731,7 @@ final class MinimalConnectionView: UIView {
     }
 
     private let button = TapControl()
-    private let buttonGlass = ControlGlassView(circle: true, opacityKey: Prefs.buttonOpacityKey)
+    private let buttonGlass = ControlGlassView(circle: true)
     /// 3.6.6 (the owner, chosen in PTLab): the power mark that opens into the
     /// logo's tunnel arch (`TunnelGlyph`); 3.5–3.6.5 had `SwitchGlyph`.
     private let power = TunnelGlyph()
@@ -741,7 +741,7 @@ final class MinimalConnectionView: UIView {
     private let status = UILabel(font: Theme.font(.headline), color: .secondaryLabel)
     private lazy var statusRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [spinner, status])
     private let capsule = TapControl()
-    private let capsuleGlass = ControlGlassView(circle: false, opacityKey: Prefs.serverOpacityKey)
+    private let capsuleGlass = ControlGlassView(circle: false)
     private let flag = UILabel(font: .systemFont(ofSize: 21))
     private let mark = UIImageView(image: MinimalIcons.unplaced(26))
     private let name = UILabel(font: Theme.font(17, .medium))

@@ -107,7 +107,7 @@ final class MinimalSettingsViewController: FormViewController {
                                   Format.plural(servers, L("сервер"), L("сервера"), L("серверов"))].compactMap { $0 }.joined(separator: " · ")
         let tiles: [SettingsTile] = [
             SettingsTile(symbol: "wifi", title: L("Подключение"), value: "Kill switch " + (Prefs.killSwitch ? L("включён") : L("выключен"))) { [weak self] in
-                self?.push(NetworkSettingsViewController(.connection))
+                self?.push(NetworkSettingsViewController())
             },
             SettingsTile(symbol: "arrow.triangle.branch", title: L("Правила"),
                          value: Format.plural(Prefs.ruleGroups.count, L("группа"), L("группы"), L("групп"))) { [weak self] in self?.push(RulesViewController()) },
@@ -118,7 +118,7 @@ final class MinimalSettingsViewController: FormViewController {
             SettingsTile(symbol: "folder", title: L("Подписки"), value: subscriptionsValue, wide: true) { [weak self] in self?.push(SubscriptionsViewController()) },
         ]
         let rest: [SettingsTile] = [
-            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(LookViewController()) },
             SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
             SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
             SettingsTile(symbol: "lock", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
@@ -139,7 +139,7 @@ final class MinimalSettingsViewController: FormViewController {
     private func buildQuiet(_ look: SettingsLook, security: [FormRow], subscriptions: String) -> [FormSection] {
         let network: [SettingsTile] = [
             SettingsTile(symbol: "wifi", title: L("Подключение"), value: "Kill switch", state: Prefs.killSwitch) { [weak self] in
-                self?.push(NetworkSettingsViewController(.connection))
+                self?.push(NetworkSettingsViewController())
             },
             SettingsTile(symbol: "shield.lefthalf.filled", title: L("Блокировка рекламы"), value: Prefs.adBlocking ? L("включена") : L("выключена"),
                          state: Prefs.adBlocking) { [weak self] in self?.push(AdBlockViewController()) },
@@ -152,7 +152,7 @@ final class MinimalSettingsViewController: FormViewController {
             SettingsTile(symbol: "externaldrive.badge.icloud", title: L("Резервные копии")) { [weak self] in self?.push(BackupViewController()) },
         ]
         let app: [SettingsTile] = [
-            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
+            SettingsTile(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(LookViewController()) },
             SettingsTile(symbol: "hand.raised", title: L("Конфиденциальность")) { [weak self] in self?.push(PrivacyViewController()) },
             SettingsTile(symbol: "doc.text.magnifyingglass", title: L("Журнал службы")) { [weak self] in self?.push(ServiceLogViewController()) },
             SettingsTile(symbol: "info.circle", title: L("О приложении")) { [weak self] in self?.push(AboutViewController()) },
@@ -249,7 +249,7 @@ final class MinimalSettingsViewController: FormViewController {
         }
         return [
             FormSection([
-                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(AppearanceViewController.page()) },
+                .link(symbol: "paintpalette", title: L("Внешний вид")) { [weak self] in self?.push(LookViewController()) },
             ]),
             FormSection([
                 .link(symbol: "folder", title: L("Управление подписками")) { [weak self] in self?.push(SubscriptionsViewController()) },
@@ -259,7 +259,7 @@ final class MinimalSettingsViewController: FormViewController {
             // 3.7 beta 4 (the owner): «Подключение» and «Правила» together; «Резервные
             // копии», «Журнал службы», «Конфиденциальность» and «О приложении» together.
             FormSection(security + [
-                .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController(.connection)) },
+                .link(symbol: "wifi", title: L("Подключение")) { [weak self] in self?.push(NetworkSettingsViewController()) },
                 // 3.8 beta 4 (the owner): out of «Подключение», between it and «Правила».
                 .link(symbol: "shield.lefthalf.filled", title: L("Блокировка рекламы")) { [weak self] in self?.push(AdBlockViewController()) },
                 // 3.8.4 (the owner): between «Блокировка рекламы» and «Правила».
@@ -378,7 +378,7 @@ enum SettingsLook: String {
     func plate(on control: UIView, radius: CGFloat) {
         switch self {
         case .glass:
-            let glass = ControlGlassView(circle: false, opacityKey: Prefs.serverOpacityKey)
+            let glass = ControlGlassView(circle: false)
             glass.cornerRadius = radius
             control.insertSubview(glass, at: 0)
             glass.pin(to: control)
@@ -765,140 +765,19 @@ final class SettingsRestView: UIView {
     }
 }
 
-/// «Внешний вид». 3.5.23 (the owner): every colour in «Цвета» — each opens the
-/// colour panel with its own «Сбросить»; nothing applies until the ✓ at the top
-/// right (it shows while something is changed); «Сбросить всё» at the bottom. The
-/// card background's density is under «Фон»; the background is a colour, not a switch.
-final class AppearanceViewController: ColorsViewController {
-    override init() { super.init(title: L("Внешний вид"), background: true) }
-
-    /// PTLab 3.41: the new page where it is on.
-    static func page() -> UIViewController { Trial.appearance ? LookViewController() : AppearanceViewController() }
-
-    override func build() -> [FormSection] {
-        [
-            FormSection([
-                .picker(title: L("Интерфейс"), options: [("modern", L("Современный")), ("classic", L("Классика"))], get: { Prefs.style.rawValue },
-                        set: { Prefs.style = InterfaceStyle(rawValue: $0) ?? .minimal }),
-                .picker(title: L("Оформление"), options: [("system", L("Системная")), ("light", L("Светлая")), ("dark", L("Тёмная"))], get: { Prefs.theme }, set: { Prefs.theme = $0 }),
-                // 3.5.23 (the owner): the language is here, not a page of its own.
-                .picker(title: L("Язык"), options: [("system", L("Системный")), ("ru", "Русский"), ("en", "English")], get: { Prefs.language }, set: { Prefs.language = $0 }),
-                .note(L("Системный — язык устройства: русский на русском iPhone, иначе английский.")),
-            ]),
-            FormSection(L("Цвета"), footer: L("Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же."), colorRows()),
-            FormSection(L("Фон"), [
-                // 3.5.24 (the owner): the background — one colour or a gradient — on its own page with a preview.
-                .swatch(title: L("Цвет фона"), image: { [weak self] in self?.backgroundSwatch() ?? UIImage() }) { [weak self] in
-                    guard let self else { return }
-                    self.navigationController?.pushViewController(BackgroundViewController(owner: self), animated: true)
-                },
-                .toggle(title: L("AMOLED — чёрный фон в тёмной теме"), get: { Prefs.amoled }, set: { Prefs.amoled = $0 }),
-                .note(L("Фон главной и аналитики в тёмной теме: чёрный, а без AMOLED — тёмно-серый. Свой цвет фона задаётся в «Цветах».")),
-                // 3.5 beta 2 (the owner): how solid the analytics cards are.
-                .slider(title: L("Плотность карточек аналитики"), get: { Prefs.cardFill }, set: { Prefs.cardFill = $0 }),
-            ]),
-            fontSection(),
-            FormSection([
-                .picker(title: L("Панель серверов"), options: [("header", L("Заголовок слева")), ("bottom", L("Действия снизу")), ("search", L("Поиск в шапке"))],
-                        get: { Prefs.serversLayout }, set: { Prefs.serversLayout = $0 }),
-                .note(L("«Заголовок слева» — заголовок и кнопки сверху; «Действия снизу» — кнопки в панели внизу; «Поиск в шапке» — поиск сверху, сортировка сегментами.")),
-            ]),
-            FormSection([
-                .link(symbol: "drop", title: L("Стекло и прозрачность")) { [weak self] in self?.navigationController?.pushViewController(GlassSettingsViewController(), animated: true) },
-            ]),
-            // 3.5.24 (the owner): apart from the glass.
-            FormSection(L("Другое"), [
-                .toggle(title: L("Только иконки вкладок"), get: { Prefs.hideTabLabels }, set: { Prefs.hideTabLabels = $0 }),
-            ]),
-            FormSection([
-                .button(title: L("Сбросить всё"), destructive: true) { [weak self] in self?.confirmResetAll() },
-            ]),
-        ]
-    }
-
-    private func confirmResetAll() {
-        let alert = UIAlertController(title: L("Сбросить всё?"), message: L("Цвета, фон, шрифт, стекло и прозрачность вернутся к исходным."), preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
-        alert.addAction(UIAlertAction(title: L("Сбросить"), style: .destructive) { [weak self] _ in self?.resetAll() })
-        present(alert, animated: true)
-    }
-
-    private func resetAll() {
-        discardChanges()
-        // 3.10: both themes' colours go (each theme has its own now).
-        Prefs.resetThemedColors()
-        Prefs.resetBackgrounds()
-        Prefs.cardFill = Prefs.defaultCardFill
-        Prefs.amoled = true
-        Prefs.fontName = ""
-        Prefs.fontFile = nil
-        Prefs.glassStyle = Prefs.defaultGlassStyle
-        for key in [Prefs.glassOpacityKey, Prefs.buttonOpacityKey, Prefs.serverOpacityKey] { Prefs.setOpacity(Prefs.defaultOpacity, key) }
-        rebuild()
-    }
-}
-
-/// The glass and its transparency (3.5: its own page, it was on «Внешний вид»).
-final class GlassSettingsViewController: FormViewController {
-    init() { super.init(title: L("Стекло и прозрачность")) }
-
-    override func build() -> [FormSection] {
-        func slider(_ title: String, _ key: String) -> FormRow {
-            .slider(title: title, get: { Prefs.opacity(key) }, set: { Prefs.setOpacity($0, key) })
-        }
-        return [
-            FormSection([
-                .picker(title: L("Стекло"), options: [("clear", L("Чистое")), ("regular", L("Блюр")), ("tinted", "Tinted")], get: { Prefs.glassStyle }, set: { Prefs.glassStyle = $0 }),
-            ]),
-            FormSection(L("Прозрачность стекла"), [
-                slider(L("Весь интерфейс"), Prefs.glassOpacityKey),
-                slider(L("Кнопка подключения"), Prefs.buttonOpacityKey),
-                slider(L("Выбранный сервер"), Prefs.serverOpacityKey),
-            ]),
-        ]
-    }
-}
-
-final class LanguageViewController: FormViewController {
-    init() { super.init(title: L("Язык")) }
-
-    override func build() -> [FormSection] {
-        [FormSection(footer: L("Системный — язык устройства: русский на русском iPhone, иначе английский."), [
-            .check(title: L("Системный"), selected: { Prefs.language == "system" }, action: { Prefs.language = "system" }),
-            .check(title: "Русский", selected: { Prefs.language == "ru" }, action: { Prefs.language = "ru" }),
-            .check(title: "English", selected: { Prefs.language == "en" }, action: { Prefs.language = "en" }),
-        ])]
-    }
-}
-
-/// The network settings, one part per page (3.5: they were one long page,
-/// «Сеть и безопасность»; the app lock went to the settings root).
+/// «Подключение» of the modern style, by the mock-up the owner approved (PTLab 3.41, 27.12): each group under its own
+/// name, the two protections side by side. «Обход российских сайтов» and «Локальная сеть» are in «Правила»: they say what
+/// goes past the VPN. Classic has all of these among its own settings.
 final class NetworkSettingsViewController: FormViewController {
-    enum Part {
-        case updates, connection, routing, ping
-
-        var title: String {
-            switch self {
-            case .updates: return L("Обновление подписок")
-            case .connection: return L("Подключение")
-            case .routing: return L("Маршрутизация и DNS")
-            case .ping: return L("Пинг")
-            }
-        }
-    }
-
-    private let part: Part
-
-    init(_ part: Part) {
-        self.part = part
-        super.init(title: part.title)
-        accented = part == .connection && Trial.pages
+    init() {
+        super.init(title: L("Подключение"))
+        accented = true
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         // Back from «Мои сети»: how many there are.
-        if accented { rebuild() }
+        rebuild()
     }
 
     private var modeNote: String {
@@ -912,40 +791,18 @@ final class NetworkSettingsViewController: FormViewController {
         }
     }
 
-    private func pingSections() -> [FormSection] {
-        [
-            FormSection(L("Пинг"), [
-                .picker(title: L("Режим пинга"), options: [("primary", L("Основной")), ("classic", L("Классика")), ("alternative", L("Альтернативный"))], get: { Prefs.pingMode }, set: { Prefs.pingMode = $0 }),
-                .note(modeNote),
-            ]),
-        ]
+    private var pingSection: FormSection {
+        FormSection(L("Пинг"), [
+            .picker(title: L("Режим пинга"), options: [("primary", L("Основной")), ("classic", L("Классика")), ("alternative", L("Альтернативный"))], get: { Prefs.pingMode }, set: { Prefs.pingMode = $0 }),
+            .note(modeNote),
+        ])
     }
 
-    /// What goes past the VPN: here and, since PTLab 3.41, on «Правила».
+    /// What goes past the VPN: for «Правила».
     static var bypassNote: String { L("Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN.") }
     static var localNote: String { L("Принтеры, AirPlay, роутер и другие устройства домашней сети доступны мимо VPN. После изменения переподключите VPN.") }
 
-    private func routingSections() -> [FormSection] {
-        let changed = { App.shared.networkSettingsChanged() }
-        return [
-            FormSection(L("Маршрутизация и DNS"), [
-                .toggle(title: L("Обход российских сайтов"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() }),
-                .note(Self.bypassNote),
-                .toggle(title: L("Без QUIC через VPN"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() }),
-                .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
-                .toggle(title: L("Не пускать мимо VPN"), get: { Prefs.secureDNS }, set: { Prefs.secureDNS = $0; App.shared.tunnel.applySettings() }),
-                // 3.5.23 (the owner did not remember what it is for).
-                .note(L("iOS не даёт приложениям обойти VPN для адресов, которые идут через туннель: например, отправить DNS-запрос напрямую в сеть Wi-Fi или оператора. Защищает от утечек DNS. С Kill switch и так всё идёт через VPN. Действует со следующего подключения.")),
-                .toggle(title: L("Локальная сеть"), get: { Prefs.localNetwork }, set: { Prefs.localNetwork = $0; changed() }),
-                .note(Self.localNote),
-            ]),
-            // 3.9 (the owner): «DNS вне туннеля» moved to «DNS».
-        ]
-    }
-
-    /// PTLab 3.41, by the mock-up the owner approved (27.12): each group under its own name, the two protections side by
-    /// side. «Обход российских сайтов» and «Локальная сеть» are in «Правила»: they say what goes past the VPN.
-    private func connectionPage() -> [FormSection] {
+    override func build() -> [FormSection] {
         let changed = { App.shared.networkSettingsChanged() }
         let kill = Prefs.killSwitch
         let networks = FormRow.symbol("house", .item(title: L("Мои сети"), detail: "\(Prefs.trustedNetworks.count)") { [weak self] in
@@ -981,54 +838,19 @@ final class NetworkSettingsViewController: FormViewController {
                 .symbol("bolt.slash", .toggle(title: L("Без QUIC"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() })),
                 .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
             ]),
-        ] + pingSections()
-    }
-
-    override func build() -> [FormSection] {
-        if accented { return connectionPage() }
-        switch part {
-        case .ping: return pingSections()
-        case .routing: return routingSections()
-        case .updates: return [
-            FormSection([
-                .toggle(title: L("Автообновление подписок"), get: { Prefs.autoUpdateSubscriptions }, set: { Prefs.autoUpdateSubscriptions = $0 }),
-                .picker(title: L("Время обновления"), options: Prefs.subscriptionUpdateOptions,
-                        get: { String(Prefs.subscriptionUpdateHour) }, set: { Prefs.subscriptionUpdateHour = Int($0) ?? SubscriptionSchedule.everyDay }),
-                .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную.")),
-            ]),
+            pingSection,
         ]
-        // 3.5 beta 4 (the owner): «Маршрутизация и DNS» and «Пинг» are sections of
-        // this page, not pages of their own.
-        case .connection: return [
-            FormSection(([
-                .toggle(title: L("Автоподключение в неизвестных Wi-Fi"), get: { Prefs.autoConnect }, set: { Prefs.autoConnect = $0; App.shared.tunnel.applySettings() }),
-                .note(L("VPN включается сам при подключении к Wi-Fi не из «Моих сетей». В своих сетях и по сотовой связи сам не включается. Выключили VPN кнопкой в неизвестной сети — в ней он не включится сам, пока вы снова не включите его.")),
-                .link(symbol: nil, title: L("Мои сети")) { [weak self] in self?.navigationController?.pushViewController(TrustedNetworksViewController(), animated: true) },
-            ] as [FormRow]) + ([
-                .toggle(title: L("Kill switch"), get: { Prefs.killSwitch }, set: { Prefs.killSwitch = $0; App.shared.tunnel.applySettings() }),
-                .note(L("Пока VPN включён, но не подключён (переподключение, сбой), приложения не выходят в интернет напрямую. Исключения iOS: push-уведомления Apple и службы оператора (звонки, SMS) iOS может пускать мимо VPN. При большом трафике (видео) тратит больше батареи: каждый пакет обрабатывает ядро туннеля. Действует со следующего подключения.")),
-            ] as [FormRow])),
-            // 3.7 beta 4: TLS fragmentation for any server.
-            FormSection(L("Фрагментация TLS"), [
-                .picker(title: L("Фрагментация"), options: Prefs.tlsFragmentOptions, get: { Prefs.tlsFragment.rawValue },
-                        set: { Prefs.tlsFragment = TLSFragment(rawValue: $0) ?? .off; App.shared.networkSettingsChanged() }),
-                .note(Prefs.tlsFragmentNote),
-            ]),
-        ] + routingSections() + pingSections()
-        }
     }
 }
 
-/// «Цвета и шрифт» (Classic's page) and the base of «Внешний вид». 3.5.23 (the
+/// «Цвета и шрифт», Classic's page (the modern style's is `LookViewController`). 3.5.23 (the
 /// owner): a colour changes nothing until the ✓ at the top right — it shows while
 /// something waits — and the colour panel has «Сбросить» for its own part.
-class ColorsViewController: FormViewController {
-    /// `background`: the light theme's; `backgroundDark`: the dark theme's (3.6.21).
-    enum Part: Hashable { case accent, background, backgroundDark, text, panel, cards, topBar }
-    enum Change { case color(UIColor), reset, colors([String]) }
+final class ColorsViewController: FormViewController {
+    private enum Part: Hashable { case accent, text, panel }
+    private enum Change { case color(UIColor), reset }
 
-    private let withBackground: Bool
-    private(set) var pending: [Part: Change] = [:] { didSet { showSave() } }
+    private var pending: [Part: Change] = [:] { didSet { showSave() } }
     private lazy var saveItem: UIBarButtonItem = {
         var config = UIButton.Configuration.filled()
         config.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold))
@@ -1045,17 +867,8 @@ class ColorsViewController: FormViewController {
         return item
     }()
 
-    init() {
-        withBackground = false
-        super.init(title: L("Цвета и шрифт"))
-    }
+    init() { super.init(title: L("Цвета и шрифт")) }
 
-    init(title: String, background: Bool) {
-        withBackground = background
-        super.init(title: title)
-    }
-
-    /// Back from «Цвет фона»: its picture and the ✓ as they are now.
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         rebuild()
@@ -1063,18 +876,14 @@ class ColorsViewController: FormViewController {
     }
 
     override func build() -> [FormSection] {
-        [FormSection(L("Цвета"), footer: L("Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Пока для другой темы свой цвет не выбран, она берёт этот же."), colorRows() + [
+        [FormSection(L("Цвета"), footer: L("Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Акцент и цвет панелей действуют и в другой теме, пока для неё не выбран свой."), colorRows() + [
             .toggle(title: L("AMOLED — чёрный фон в тёмной теме"), get: { Prefs.amoled }, set: { Prefs.amoled = $0 }),
         ]), fontSection()]
     }
 
     /// One row a part; a tap opens the colour panel with «Сбросить».
-    func colorRows() -> [FormRow] {
-        // 3.5.24: the background has its own page (under «Фон»).
-        var parts: [(Part, String)] = [(.accent, L("Акцентный цвет"))]
-        parts += [(.text, L("Цвет текста")), (.panel, L("Цвет панелей"))]
-        if withBackground { parts.append((.cards, L("Цвет карточек аналитики"))) }
-        if Prefs.style == .minimal { parts.append((.topBar, L("Цвет верхней панели"))) }
+    private func colorRows() -> [FormRow] {
+        let parts: [(Part, String)] = [(.accent, L("Акцентный цвет")), (.text, L("Цвет текста")), (.panel, L("Цвет панелей"))]
         return parts.map { part, title in
             .paint(title: title, get: { [weak self] in self?.shown(part) ?? .clear }, set: { [weak self] in self?.pending[part] = .color($0) },
                    reset: { [weak self] in self?.pending[part] = .reset })
@@ -1086,68 +895,23 @@ class ColorsViewController: FormViewController {
         switch pending[part] {
         case let .color(color)?: return color
         case .reset?: return Self.standard(part, traits: traitCollection)
-        case let .colors(hexes)?: return UIColor(hex: hexes.first) ?? Self.standard(part, traits: traitCollection)
-        case nil: return Self.stored(part, traits: traitCollection)
+        case nil: return Self.stored(part)
         }
     }
 
-    private static func stored(_ part: Part, traits: UITraitCollection) -> UIColor {
+    private static func stored(_ part: Part) -> UIColor {
         switch part {
         case .accent: return Theme.accent
-        case .background, .backgroundDark:
-            let dark = part == .backgroundDark
-            return Prefs.customBackground(dark: dark) ? (UIColor(hex: Prefs.backgroundColors(dark: dark).first) ?? standard(part, traits: traits)) : standard(part, traits: traits)
         case .text: return Theme.text
         case .panel: return Theme.panel
-        case .cards: return UIColor(hex: Prefs.cardHex(dark: traits.userInterfaceStyle == .dark)) ?? standard(part, traits: traits)
-        case .topBar: return UIColor(hex: Prefs.topBarHex(dark: traits.userInterfaceStyle == .dark)) ?? standard(part, traits: traits)
         }
     }
 
-    /// The theme's background colours as they would be saved; empty: the plain background.
-    func backgroundDraft(dark: Bool) -> [String] {
-        switch pending[dark ? .backgroundDark : .background] {
-        case let .colors(hexes)?: return hexes
-        case .reset?: return []
-        default: return Prefs.customBackground(dark: dark) ? Prefs.backgroundColors(dark: dark) : []
-        }
-    }
-
-    func setBackgroundDraft(_ hexes: [String], dark: Bool) {
-        pending[dark ? .backgroundDark : .background] = .colors(hexes)
-    }
-
-    /// The background as a small picture: the gradient, or the plain colour.
-    /// 3.5.28 (the owner): a circle like the other colours' (the wide tile stood out).
-    func backgroundSwatch(size: CGSize = CGSize(width: 28, height: 28)) -> UIImage {
-        // The theme shown now (3.6.21: each has its own background).
-        let hexes = backgroundDraft(dark: traitCollection.userInterfaceStyle == .dark)
-        let source = hexes.isEmpty ? nil : Wallpaper.image(hexes)
-        let plain = Theme.background.resolvedColor(with: traitCollection)
-        let ring = UIColor.systemGray4.resolvedColor(with: traitCollection)
-        return UIGraphicsImageRenderer(size: size).image { _ in
-            let frame = CGRect(origin: .zero, size: size)
-            let circle = UIBezierPath(ovalIn: frame)
-            circle.addClip()
-            if let source { source.draw(in: frame) } else { plain.setFill(); UIRectFill(frame) }
-            // The same 3 pt edge as the colour wells beside it.
-            ring.setStroke()
-            let edge = UIBezierPath(ovalIn: frame.insetBy(dx: 1.5, dy: 1.5))
-            edge.lineWidth = 3
-            edge.stroke()
-        }
-    }
-
-    static func standard(_ part: Part, traits: UITraitCollection) -> UIColor {
+    private static func standard(_ part: Part, traits: UITraitCollection) -> UIColor {
         switch part {
-        case .accent: return UIColor(hex: Prefs.style == .classic ? "3478F6" : "FA243C") ?? .systemRed
-        case .background: return Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traits, UITraitCollection(userInterfaceStyle: .light)]))
-        case .backgroundDark: return Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traits, UITraitCollection(userInterfaceStyle: .dark)]))
+        case .accent: return UIColor(hex: "3478F6") ?? .systemBlue
         case .text: return UIColor.label.resolvedColor(with: traits)
         case .panel: return UIColor(red: 0.15, green: 0.17, blue: 0.21, alpha: 1)
-        case .cards: return UIColor.secondarySystemBackground.resolvedColor(with: traits)
-        // None chosen: black or white by the background (shown as the text's).
-        case .topBar: return UIColor.label.resolvedColor(with: traits)
         }
     }
 
@@ -1164,7 +928,7 @@ class ColorsViewController: FormViewController {
         PageBar.refresh(self)
     }
 
-    func save() {
+    private func save() {
         Haptics.result(true)
         let changes = pending
         pending = [:]
@@ -1174,24 +938,15 @@ class ColorsViewController: FormViewController {
             let hex: String? = { if case let .color(color) = change { return color.hexString }; return nil }()
             switch part {
             case .accent: Prefs.setAccentHex(hex, dark: dark)
-            case .background, .backgroundDark:
-                let dark = part == .backgroundDark
-                let hexes: [String] = { if case let .colors(list) = change { return list }; return hex.map { [$0] } ?? [] }()
-                if !hexes.isEmpty { Prefs.setBackgroundColors(hexes, dark: dark) }
-                Prefs.setCustomBackground(!hexes.isEmpty, dark: dark)
             case .text: Prefs.setThemedHex(hex, "personal.textHex", dark: dark)
             case .panel: Prefs.setThemedHex(hex, "personal.panelHex", dark: dark)
-            case .cards: Prefs.setThemedHex(hex, "personal.modern.cardHex", dark: dark)
-            case .topBar: Prefs.setThemedHex(hex, "personal.topBarHex", dark: dark)
             }
         }
         rebuild()
     }
 
-    func discardChanges() { pending = [:] }
-
     /// The font: import, its name, and «Сбросить шрифт» while one is imported.
-    func fontSection() -> FormSection {
+    private func fontSection() -> FormSection {
         var rows: [FormRow] = [
             .button(title: L("Импорт шрифта TTF / OTF"), destructive: false) { [weak self] in self?.importFont() },
             .value(title: L("Шрифт"), detail: { Prefs.fontName.isEmpty ? L("системный") : Prefs.fontName }),
@@ -1208,149 +963,6 @@ class ColorsViewController: FormViewController {
 
     private func importFont() {
         FontImporter.shared.present(from: self) { [weak self] in self?.rebuild() }
-    }
-}
-
-/// 3.5.24 (the owner): «Цвет фона» — the Home and analytics background: a big
-/// preview, then its one to four colours by where they stand, «Добавить цвет»,
-/// «Убрать последний цвет» and «Сбросить фон». Saved by the ✓ with the rest of
-/// «Внешний вид».
-final class BackgroundViewController: FormViewController {
-    private weak var owner: ColorsViewController?
-    private let preview = UIImageView()
-    private lazy var saveItem: UIBarButtonItem = {
-        var config = UIButton.Configuration.filled()
-        config.image = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .bold))
-        config.baseBackgroundColor = Theme.accent
-        config.baseForegroundColor = Theme.onAccent
-        config.cornerStyle = .capsule
-        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
-            self?.owner?.save()
-            self?.rebuild()
-        })
-        button.accessibilityLabel = L("Сохранить")
-        // 3.10.2 (the owner: the ✓ was never filled to its edge): iOS 26 set it on a glass
-        // circle of its own, a ring around it; that is off, and the ✓ is the circle.
-        button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
-        let item = UIBarButtonItem(customView: button)
-        if #available(iOS 26.0, *) { item.hidesSharedBackground = true }
-        return item
-    }()
-
-    /// 3.6.21 (the owner): which theme's background is being chosen; it opens on
-    /// the theme shown now.
-    private var dark: Bool
-
-    init(owner: ColorsViewController) {
-        self.owner = owner
-        dark = owner.traitCollection.userInterfaceStyle == .dark
-        super.init(title: L("Цвет фона"))
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        let header = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 300))
-        preview.layer.cornerRadius = 28
-        preview.layer.cornerCurve = .continuous
-        preview.layer.borderWidth = 1
-        preview.layer.borderColor = UIColor.label.withAlphaComponent(0.12).cgColor
-        preview.clipsToBounds = true
-        preview.contentMode = .scaleToFill
-        preview.isAccessibilityElement = true
-        preview.accessibilityLabel = L("Как будет выглядеть фон")
-        header.addSubview(preview)
-        preview.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            preview.topAnchor.constraint(equalTo: header.topAnchor, constant: 12),
-            preview.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -12),
-            preview.centerXAnchor.constraint(equalTo: header.centerXAnchor),
-            preview.widthAnchor.constraint(equalTo: preview.heightAnchor, multiplier: 0.48),
-        ])
-        tableView.tableHeaderView = header
-    }
-
-    private var draft: [String] {
-        get { owner?.backgroundDraft(dark: dark) ?? [] }
-        set { owner?.setBackgroundDraft(newValue, dark: dark) }
-    }
-
-    /// The plain background of the theme being chosen.
-    private var plainColor: UIColor {
-        Theme.background.resolvedColor(with: UITraitCollection(traitsFrom: [traitCollection, UITraitCollection(userInterfaceStyle: dark ? .dark : .light)]))
-    }
-
-    /// Where each colour stands, as the background lays them out.
-    private static func place(_ index: Int, of count: Int) -> String {
-        switch count {
-        case 1: return L("Цвет")
-        case 2: return [L("Сверху"), L("Снизу")][index]
-        case 3: return [L("Сверху слева"), L("Сверху справа"), L("Снизу")][index]
-        default: return [L("Сверху слева"), L("Сверху справа"), L("Снизу слева"), L("Снизу справа")][min(index, 3)]
-        }
-    }
-
-    override func build() -> [FormSection] {
-        let plain = plainColor.hexString
-        let colors = draft.isEmpty ? [plain] : draft
-        var rows: [FormRow] = colors.indices.map { index in
-            .paint(title: Self.place(index, of: colors.count), get: { UIColor(hex: colors[index]) ?? .black },
-                   set: { [weak self] color in
-                       var next = colors
-                       next[index] = color.hexString
-                       self?.draft = next
-                   },
-                   reset: { [weak self] in
-                       var next = colors
-                       next[index] = plain
-                       self?.draft = next.count == 1 ? [] : next
-                   })
-        }
-        if colors.count < Prefs.maxBackgroundColors {
-            rows.append(.button(title: L("Добавить цвет"), destructive: false) { [weak self] in
-                var next = colors
-                next.append(next.count.isMultiple(of: 2) ? "BFBFBF" : "404040")
-                self?.draft = next
-                self?.rebuild()
-            })
-        }
-        if colors.count > 1 {
-            rows.append(.button(title: L("Убрать последний цвет"), destructive: false) { [weak self] in
-                self?.draft = Array(colors.dropLast())
-                self?.rebuild()
-            })
-        }
-        let theme = FormSection([
-            .picker(title: L("Тема"), options: [("light", L("Светлая")), ("dark", L("Тёмная"))],
-                    get: { [weak self] in self?.dark == true ? "dark" : "light" }, set: { [weak self] in self?.dark = $0 == "dark" }),
-            .note(L("У светлой и тёмной темы свой фон. Пока он не выбран, светлая тема белая, а тёмная чёрная или, без AMOLED, тёмно-серая.")),
-        ])
-        var sections = [theme, FormSection(L("Цвета"), footer: L("Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: по углам."), rows)]
-        if !draft.isEmpty {
-            sections.append(FormSection([.button(title: L("Сбросить фон"), destructive: true) { [weak self] in
-                self?.draft = []
-                self?.rebuild()
-            }]))
-        }
-        return sections
-    }
-
-    override func rebuild() {
-        super.rebuild()
-        guard isViewLoaded else { return }
-        let hexes = draft
-        if hexes.isEmpty {
-            preview.image = nil
-            preview.backgroundColor = plainColor
-        } else {
-            preview.image = Wallpaper.image(hexes)
-        }
-        let waiting = !(owner?.pending.isEmpty ?? true)
-        // 3.10.1: the ✓ in the accent as it is now.
-        if let button = saveItem.customView as? UIButton, var config = button.configuration {
-            config.baseBackgroundColor = Theme.accent
-            button.configuration = config
-        }
-        navigationItem.setRightBarButton(waiting ? saveItem : nil, animated: true)
     }
 }
 

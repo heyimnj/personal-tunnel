@@ -443,7 +443,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self else { return }
             self.reloadPending = false
-            guard Trial.appearance else { self.tableView.reloadData(); return }
             // PTLab 3.41: another row dims, or a row comes: not all at once.
             UIView.transition(with: self.tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
         }
@@ -1023,17 +1022,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             // 3.5.28 (the owner): just the circle, as the colour rows show theirs.
             let picture = UIImageView(image: image())
             picture.frame = CGRect(origin: .zero, size: picture.image?.size ?? CGSize(width: 28, height: 28))
-            cell.accessoryView = picture
-            if Trial.appearance {
-                // It leads to a page of its own.
-                let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-                chevron.tintColor = .tertiaryLabel
-                let pair = UIView(frame: CGRect(x: 0, y: 0, width: picture.frame.width + 10 + chevron.frame.width, height: picture.frame.height))
-                chevron.frame.origin = CGPoint(x: picture.frame.width + 10, y: (pair.frame.height - chevron.frame.height) / 2)
-                pair.addSubview(picture)
-                pair.addSubview(chevron)
-                cell.accessoryView = pair
-            }
+            // It leads to a page of its own.
+            let chevron = UIImageView(image: UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+            chevron.tintColor = .tertiaryLabel
+            let pair = UIView(frame: CGRect(x: 0, y: 0, width: picture.frame.width + 10 + chevron.frame.width, height: picture.frame.height))
+            chevron.frame.origin = CGPoint(x: picture.frame.width + 10, y: (pair.frame.height - chevron.frame.height) / 2)
+            pair.addSubview(picture)
+            pair.addSubview(chevron)
+            cell.accessoryView = pair
             cell.selectionStyle = .default
         case let .color(title, get, _), let .paint(title, get, _, _):
             content.text = title

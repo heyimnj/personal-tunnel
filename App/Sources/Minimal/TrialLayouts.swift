@@ -30,19 +30,10 @@ enum Trial {
     /// both, PTLab and the app. No `#if LAB` for it: only something still to be chosen may have one.
     static var bar: Bar { .underline }
     static var settings: Settings { .labelled }
-    /// PTLab 3.41: «Внешний вид» by the owner's mock-up (27.12: «не в ПТБ, а в ПТЛ»). Once accepted — `true` for both,
-    /// and the old pages (`AppearanceViewController`, `GlassSettingsViewController`, `BackgroundViewController`) go.
-    static var appearance: Bool {
-        #if LAB
-        return true
-        #else
-        return false
-        #endif
-    }
     /// PTLab 3.41: «Подключение», «Правила», «Управление подписками» and «Конфиденциальность» by the owner's mock-up
-    /// (27.12), in the modern style only: the classic one keeps its own settings and the rules' page as it was. Once
-    /// accepted, `appearance` goes and this is `Prefs.style == .minimal`.
-    static var pages: Bool { appearance && Prefs.style == .minimal }
+    /// (27.12), in the modern style only: the classic one keeps its own settings and the rules' page as it was.
+    /// 5.0 beta 6 (the owner, 29.12: «птл 3.42 … переносить в птб б6»): both, PTLab and the app.
+    static var pages: Bool { Prefs.style == .minimal }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
@@ -699,7 +690,7 @@ enum TrialSettings {
         func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ tint: UIColor, _ make: @escaping () -> UIViewController) -> Item {
             Item(symbol: symbol, title: title, short: short, value: value, tint: tint) { push(make()) }
         }
-        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { AppearanceViewController.page() }
+        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { LookViewController() }
         var ads = item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking), .systemRed) { AdBlockViewController() }
         if look == .switches {
             appearance.kind = .themes
@@ -714,7 +705,7 @@ enum TrialSettings {
                 item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
             ]),
             (L("Соединение"), [
-                item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController(.connection) },
+                item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController() },
                 ads,
                 item("network", "DNS", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
                 item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)", .systemOrange) { RulesViewController() },

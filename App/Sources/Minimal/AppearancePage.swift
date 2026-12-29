@@ -37,8 +37,8 @@ final class LookDraft {
         }
     }
 
-    /// The colour as it would be saved, by the rules of `Prefs.themedHex`, `textHex` and `topBarHex`: the accent and the
-    /// cards of a theme with none of its own are the other theme's.
+    /// The colour as it would be saved, by the rules of `Prefs.themedHex`, `ownHex` and `topBarHex`: only the accent of a
+    /// theme with none of its own is the other theme's.
     private func hex(_ part: Part, dark: Bool) -> String? {
         func own(_ dark: Bool) -> String? {
             switch changes[Key(part: part, dark: dark)] {
@@ -54,8 +54,8 @@ final class LookDraft {
         }
         switch part {
         case .topBar: return own(dark)
-        case .text: return own(dark) ?? (dark ? nil : shared)
-        case .accent, .cards: return own(dark) ?? own(!dark) ?? shared
+        case .text, .cards: return own(dark) ?? (dark ? nil : shared)
+        case .accent: return own(dark) ?? own(!dark) ?? shared
         }
     }
 

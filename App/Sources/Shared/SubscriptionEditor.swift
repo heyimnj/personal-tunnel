@@ -172,11 +172,11 @@ final class SubscriptionEditorViewController: UITableViewController {
 
     /// PTLab 3.41: the groups' names and the note in the app's own font, as on the other pages.
     override func tableView(_: UITableView, willDisplayHeaderView view: UIView, forSection _: Int) {
-        if Trial.appearance { FormViewController.applyFont(to: view) }
+        FormViewController.applyFont(to: view)
     }
 
     override func tableView(_: UITableView, willDisplayFooterView view: UIView, forSection _: Int) {
-        if Trial.appearance { FormViewController.applyFont(to: view) }
+        FormViewController.applyFont(to: view)
     }
 
     override func tableView(_ tableView: UITableView, viewForFooterInSection section: Int) -> UIView? {
