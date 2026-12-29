@@ -47,6 +47,26 @@ final class SiteCheckTests: XCTestCase {
         XCTAssertEqual(try check("dns.example") { $0.blockEncryptedDNS = false }, SiteCheck(way: .vpn, reason: .none))
     }
 
+    /// A network without the VPN: what no rule takes goes past it; the rules, the panels and the blocking stay.
+    func testANetworkWithoutTheVPN() throws {
+        let rules = [RoutingRule("bank.example", .proxy), RoutingRule("shut.example", .block)]
+        func way(_ site: String) throws -> SiteCheck { try check(site, rules: rules) { $0.direct = true } }
+        XCTAssertEqual(try way("youtube.com"), SiteCheck(way: .direct, reason: .none))
+        XCTAssertEqual(try way("bank.example"), SiteCheck(way: .vpn, reason: .rule(rules[0])))
+        XCTAssertEqual(try way("shut.example"), SiteCheck(way: .blocked, reason: .rule(rules[1])))
+        XCTAssertEqual(try way("ads.example"), SiteCheck(way: .blocked, reason: .ads))
+        XCTAssertEqual(try way("panel.example.org"), SiteCheck(way: .vpn, reason: .subscription))
+    }
+
+    func testAnEntryAlone() {
+        XCTAssertTrue(SiteCheck.takes("yandex.ru", "music.yandex.ru"))
+        XCTAssertFalse(SiteCheck.takes("yandex.ru", "notyandex.ru"))
+        XCTAssertTrue(SiteCheck.takes("пример.рф", "www.пример.рф"))
+        XCTAssertTrue(SiteCheck.takes("203.0.113.0/24", "shop.example", addresses: ["203.0.113.9"]))
+        XCTAssertFalse(SiteCheck.takes("203.0.113.0/24", "shop.example"))
+        XCTAssertTrue(SiteCheck.takes("203.0.113.9", "203.0.113.9"))
+    }
+
     func testTheOwnersRules() throws {
         let rules = [RoutingRule("yandex.ru", .direct), RoutingRule("music.yandex.ru", .proxy), RoutingRule("tiktok.com", .block),
                      RoutingRule("ads.example", .proxy), RoutingRule("пример.рф", .direct), RoutingRule("203.0.113.0/24", .direct),
@@ -212,17 +232,17 @@ final class NetworkTurnTests: XCTestCase {
         turn.choose()
         var next = plan
         next.wifi = .server(b)
-        turn.replan(from: plan, to: next)
+        turn.plan(for: .wifi)
         XCTAssertTrue(turn.byHand)
+        XCTAssertNil(turn.settle(next, on: .wifi("Home"), current: b, has: { _ in true }))
         next[.own("Home")] = .server(c)
-        turn.replan(from: plan, to: next)
+        turn.plan(for: .own("Home"))
         XCTAssertEqual(turn.settle(next, on: .wifi("Home"), current: b, has: { _ in true }), c)
         // Taken out of the plan: as usual again.
-        var without = next
-        without.remove("Home")
-        without.wifi = nil
-        turn.replan(from: next, to: without)
-        XCTAssertEqual(turn.settle(without, on: .wifi("Home"), current: c, has: { _ in true }), b)
+        next.remove("Home")
+        next.wifi = nil
+        XCTAssertEqual(turn.settle(next, on: .wifi("Home"), current: c, has: { _ in true }), b)
+        XCTAssertNil(turn.way(next, has: { _ in true }))
     }
 
     func testServersThatAreGone() {

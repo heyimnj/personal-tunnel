@@ -56,6 +56,9 @@ final class AutoSelect {
     }
 
     var isOn: Bool { Prefs.autoSelect }
+    /// 5.0 beta 8: it rests on a network that has a server of its own, or none (`NetworkServers`).
+    var rests: Bool { isOn && app.networks.way != nil }
+    private var acts: Bool { isOn && app.networks.way == nil }
 
     // MARK: Who takes part
 
@@ -97,6 +100,7 @@ final class AutoSelect {
         guard on != Prefs.autoSelect else { return }
         Prefs.autoSelect = on
         Prefs.autoServer = nil
+        if app.networks.chosenByHand() { app.wayChanged() }
         fallen = [:]
         // With the VPN on the server stays while it answers. The fastest one is chosen as the VPN connects next.
         if on { look() } else { stopSearch() }
@@ -105,7 +109,7 @@ final class AutoSelect {
 
     /// Before the VPN connects: its server. False: none takes part.
     func prepare() -> Bool {
-        guard isOn else { return true }
+        guard acts else { return true }
         let subscriptions = subscriptions, choice = choice
         guard choice.count(in: subscriptions) > 0 else { return false }
         // The one it chose last answers, as far as is known: no change without need. One chosen by hand is not kept.
@@ -131,7 +135,7 @@ final class AutoSelect {
     /// Whether another server should be in its place: it takes no part any more, it is silent (since before this was turned
     /// on, say), or there is a faster one and that is enough.
     private func look() {
-        guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
+        guard acts, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
         let out = !choice.holds(current, in: subscriptions)
         if out || app.health.state.value == .failing {
             // After a search in vain the next one waits, unless a server has answered a ping since.
@@ -195,7 +199,7 @@ final class AutoSelect {
     /// The likeliest of the others are asked first: their last pings may be hours old, and with no network at all none of
     /// them answers either. The server then stays: its address does not change for nothing.
     private func seek(_ why: Reason) {
-        guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
+        guard acts, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
         let falls = fallen.values.filter { $0.timeIntervalSinceNow > -Self.rest }.sorted()
         if why == .silent, falls.count >= Self.most {
             app.core.note(L("Автовыбор: за 10 минут замолчали три сервера подряд — похоже, дело не в них. VPN остаётся на этом."), level: 3)
@@ -237,7 +241,7 @@ final class AutoSelect {
 
     private func decide() {
         guard let search else { return }
-        guard isOn, going == nil, app.tunnel.state.value == .connected, current == search.from else {
+        guard acts, going == nil, app.tunnel.state.value == .connected, current == search.from else {
             stopSearch()
             return
         }
@@ -296,7 +300,7 @@ final class AutoSelect {
 
     /// Once more, if there is still a reason by then.
     private func searchLater(_ wait: TimeInterval) {
-        guard isOn else { return }
+        guard acts else { return }
         stopWaiting()
         let work = DispatchWorkItem { [weak self] in
             self?.again = nil

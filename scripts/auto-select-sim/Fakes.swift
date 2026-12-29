@@ -111,8 +111,15 @@ final class LibraryStore {
     func label(of node: ServerNode, in _: Subscription) -> (text: String, flag: String) { (node.name, "") }
 }
 
+/// «Сервер для каждой сети»: nothing is set for any.
+final class NetworkServers {
+    let way: NetworkPlan.Way? = nil
+    func chosenByHand() -> Bool { false }
+}
+
 final class App {
     static var shared: App!
+    let networks = NetworkServers()
     let tunnel = TunnelController(), latency = LatencyService(), core = CoreClient()
     let store: LibraryStore
     private(set) lazy var health = ConnectionHealth(tunnel: tunnel)
@@ -124,6 +131,7 @@ final class App {
     init(_ library: Library) { store = LibraryStore(library) }
     var library: Library { store.library.value }
     func remember(_: String, in _: Int64) {}
+    func wayChanged() {}
     func ping(more nodes: [(Subscription, ServerNode)]) { say("pings \(nodes.count): \(nodes.prefix(10).map { $0.1.id }.joined(separator: " "))"); latency.add(nodes) }
     func ping(node: ServerNode, in s: Subscription) { ping(more: [(s, node)]) }
     func pingAll() { ping(more: library.subscriptions.flatMap { s in s.nodes.map { (s, $0) } }) }

@@ -67,6 +67,7 @@ enum LabFilm {
             case "auto": await auto(window)
             case "autolog": await autolog(window)
             case "automenu": await automenu(window)
+            case "networks": await networks(window)
             default: await run(window)
             }
         }
@@ -1351,6 +1352,191 @@ enum LabFilm {
     }
 
     /// The button of that name.
+    /// A row's floating menu, as a tap on its value opens it, and closed again.
+    @MainActor
+    private static func menu(_ path: IndexPath, of page: UITableViewController, _ time: Double = 2) async {
+        page.tableView.layoutIfNeeded()
+        guard let cell = page.tableView.cellForRow(at: path), let button = view(UIButton.self, in: cell), button.showsMenuAsPrimaryAction else {
+            return print("FILM: no menu at \(path)")
+        }
+        guard #available(iOS 17.4, *) else { return }
+        button.performPrimaryAction()
+        await pause(time)
+        button.contextMenuInteraction?.dismissMenu()
+        await pause(0.8)
+    }
+
+    /// 5.0 beta 8 (PTLab 3.44): «Сервер для каждой сети», a rule that blocks its sites, and the check of a site. In Russian
+    /// on light, in English on dark.
+    @MainActor
+    private static func networks(_ window: UIWindow) async {
+        await pause(2.5)
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        guard let root = window.rootViewController, let remote = subscription(9), remote.nodes.count > 2 else { exit(1) }
+        Prefs.expandedSubscriptions = []
+        Prefs.serversLayout = "bottom"
+        TunnelController.connectTime = 1.2
+        TunnelController.stopTime = 0.3
+        func key(_ node: Int) -> RuleGroup.ServerKey { RuleGroup.ServerKey(subscription: remote.id, server: remote.nodes[node].id) }
+        func now(_ when: String) {
+            print("FILM: \(when): «\(app.library.activeNode?.name ?? "no server")», way \(app.networks.way.map { "\($0)" } ?? "as usual"),",
+                  "past the VPN \(app.networks.isDirect), auto \(app.auto.isOn), VPN \(app.tunnel.state.value)")
+        }
+        for (theme, language) in [("light", "ru"), ("dark", "en")] {
+            func say(_ text: String) { caption.show("\(theme) \(language): \(text)", from: CACurrentMediaTime()) }
+            func go(_ network: LabNetwork, _ time: Double = 5) async {
+                LabNetwork.now = network
+                await pause(time)
+                now("\(network)")
+            }
+            speak(language)
+            Prefs.theme = theme
+            app.tunnel.stop()
+            app.auto.turn(false)
+            app.networks.plan = NetworkPlan()
+            LabNetwork.now = .home
+            app.select(node: remote.nodes[0].id, in: remote.id)
+            await pause(2)
+            guard let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController else { exit(1) }
+            tabs.labShow(1)
+            say("settings")
+            await pause(2.2)
+            tabs.labShow(0)
+
+            // Its page: a network is added, a server is set for it.
+            let networks = NetworkServersViewController()
+            var pages = UINavigationController(rootViewController: networks)
+            root.present(pages, animated: false)
+            say("nothing set yet")
+            await pause(2.4)
+            gaps(networks)
+            networks.tableView(networks.tableView, didSelectRowAt: IndexPath(row: 0, section: 1))
+            say("this network is added")
+            await pause(1.8)
+            await menu(IndexPath(row: 0, section: 1), of: networks)
+            app.networks.set(.direct, for: .own("Home Wi-Fi"))
+            say("no VPN here")
+            await pause(1.4)
+            await enter("Cafe Wi-Fi", in: networks)
+            networks.view.endEditing(true)
+            app.networks.set(.server(key(1)), for: .own("Cafe Wi-Fi"))
+            app.networks.set(.server(key(2)), for: .cellular)
+            say("a server for each")
+            await pause(2.4)
+            gaps(networks)
+            end(networks)
+            await pause(1.2)
+            root.dismiss(animated: false)
+
+            // On Home, from one network to another.
+            say("home: the VPN off")
+            await pause(1.6)
+            app.connect()
+            say("home: no VPN on this network")
+            await pause(4)
+            now("connected")
+            say("home: the VPN is asked for here, by hand")
+            app.toggleConnection()
+            await pause(4)
+            now("by hand")
+            say("home: to the cafe")
+            await go(.cafe)
+            say("home: to cellular")
+            await go(.cellular)
+            await ready()
+            if let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController {
+                say("the panel: the network's server")
+                root.present(panel, animated: true)
+                await pause(2)
+                panel.labList.onToggle?(remote.id)
+                await pause(2)
+                say("the panel: auto select rests")
+                app.auto.turn(true)
+                await pause(1.4)
+                await go(.cafe, 4)
+                say("the panel: no VPN on this network")
+                await go(.home, 4)
+                panel.labList.onToggle?(remote.id)
+                await pause(1)
+                root.dismiss(animated: true)
+                await pause(1.4)
+            }
+            app.auto.turn(false)
+            await go(.cafe, 3)
+            app.select(node: remote.nodes[0].id, in: remote.id)
+            await pause(2.5)
+            now("chosen by hand")
+            pages = UINavigationController(rootViewController: NetworkServersViewController())
+            root.present(pages, animated: false)
+            say("its page: a server chosen by hand")
+            await pause(2.4)
+
+            // The rules.
+            Prefs.ruleGroups = [
+                RuleGroup(name: "Яндекс", entries: ["yandex.ru", "ya.ru"], target: .direct),
+                RuleGroup(name: "Claude", entries: ["claude.ai", "anthropic.com"], target: .proxy, via: key(1)),
+                RuleGroup(name: "TikTok", entries: ["tiktok.com", "tiktokv.com"], target: .block),
+                RuleGroup(name: "Банки", entries: ["swedbank.ee"]),
+                RuleGroup(name: "Озон", entries: ["ozon.ru"], target: .proxy, via: RuleGroup.ServerKey(subscription: remote.id, server: "gone")),
+            ]
+            let list = RulesViewController()
+            pages.setViewControllers([list], animated: false)
+            say("rules")
+            await pause(2)
+            end(list)
+            await pause(0.4)
+            end(list)
+            say("the check")
+            await pause(1.6)
+            gaps(list)
+            let sites = ["https://music.yandex.ru/home", "www.tiktok.com", "claude.ai", "ozon.ru", "swedbank.ee", "ads.doubleclick.net",
+                         "vk.com", "192.168.1.1", "youtube.com", "not a site"]
+            for (index, site) in sites.enumerated() {
+                guard let field = FormAdder.first(in: list.tableView) else { print("FILM: no field"); break }
+                if index == 0 {
+                    field.becomeFirstResponder()
+                    await pause(1.4)
+                }
+                field.text = site
+                _ = field.delegate?.textFieldShouldReturn?(field)
+                say(site)
+                await pause(index == 0 ? 2.6 : 1.5)
+                let section = list.sections.count - 1
+                if list.sections[section].rows.count > 1, case let .entry(title, note, value, warns, action) = list.sections[section].rows[1] {
+                    print("FILM: \(site): «\(title)» «\(note)» → «\(value)»\(warns ? ", orange" : "")\(action == nil ? "" : ", leads on")")
+                } else { print("FILM: \(site): no answer") }
+            }
+            if let field = FormAdder.first(in: list.tableView) {
+                _ = field.delegate?.textFieldShouldClear?(field)
+                field.text = ""
+                say("cleared")
+                await pause(1.4)
+            }
+            let editor = RuleEditorViewController(Prefs.ruleGroups[2].id)
+            pages.pushViewController(editor, animated: true)
+            say("a rule that blocks")
+            await pause(2)
+            gaps(editor)
+            let rows = editor.sections.enumerated().flatMap { section in section.element.rows.indices.map { IndexPath(row: $0, section: section.offset) } }
+            let way = rows.first { path in
+                if case let .picker(title, _, _, _) = editor.sections[path.section].rows[path.row].bare { return title == L("Куда") }
+                return false
+            }
+            if let way { await menu(way, of: editor) } else { print("FILM: no «Куда»") }
+            let flask = LabHomeViewController()
+            pages.setViewControllers([flask], animated: false)
+            say("the flask")
+            await pause(2)
+            root.dismiss(animated: false)
+            app.tunnel.stop()
+            await pause(1)
+        }
+        for line in app.core.logs where line.text.contains("Сеть сменилась") || line.text.contains("network changed") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
     private static func press(_ title: String, in root: UIView) {
         var queue = [root]
         while !queue.isEmpty {

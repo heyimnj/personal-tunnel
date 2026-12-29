@@ -51,8 +51,14 @@ public struct SiteCheck: Equatable, Sendable {
             reason = own ? (way == .blocked ? .ipv6 : .subscription) : connection.reason(rule, rules)
             return
         }
-        way = .vpn
+        way = config.at("route", "final")?.stringValue == "direct" ? .direct : .vpn
         reason = .none
+    }
+
+    /// Whether an entry of a rule stands for the site, whatever the rule is set to.
+    public static func takes(_ entry: String, _ site: String, addresses: [String] = []) -> Bool {
+        let connection = Connection(site, addresses)
+        return RuleInput.isAddress(entry) ? connection.isIn(RuleInput.cidr(entry)) : connection.isUnder(RuleInput.ascii(entry))
     }
 
     /// Whether the check understands a field of a rule: a condition it did not know would never hold (`SiteCheckTests`).
@@ -130,9 +136,9 @@ private struct Connection {
         }
     }
 
-    private func isUnder(_ suffix: String) -> Bool { domain.map { $0 == suffix || $0.hasSuffix("." + suffix) } ?? false }
+    func isUnder(_ suffix: String) -> Bool { domain.map { $0 == suffix || $0.hasSuffix("." + suffix) } ?? false }
 
-    private func isIn(_ network: String) -> Bool { addresses.contains { IPAddress.network(network, has: $0) } }
+    func isIn(_ network: String) -> Bool { addresses.contains { IPAddress.network(network, has: $0) } }
 
     func reason(_ rule: JSONValue, _ rules: [RoutingRule]) -> SiteCheck.Reason {
         if let lists = rule["rule_set"]?.stringList {

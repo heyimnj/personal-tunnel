@@ -103,6 +103,32 @@ final class RoutingRulesTests: XCTestCase {
 }
 
 /// 5.0 beta 8: a rule may shut its sites altogether.
+/// 5.0 beta 8: «Без VPN» on a network (`TunnelOptions.direct`).
+final class DirectNetworkTests: XCTestCase {
+    func testTheConfiguration() throws {
+        let subscription = Subscription(id: 1, name: "A", nodes: NodeAssembler.assemble([try ShareLink.parse("trojan://pw@a.example.com:443#A")]))
+        var options = TunnelOptions()
+        options.rules = [RoutingRule("bank.example", .proxy)]
+        let usual = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        options.direct = true
+        let direct = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
+        XCTAssertEqual(usual.at("route", "final"), "proxy")
+        XCTAssertEqual(usual.at("dns", "final"), "dns-remote")
+        XCTAssertEqual(direct.at("route", "final"), "direct")
+        XCTAssertEqual(direct.at("dns", "final"), "dns-direct")
+        // QUIC is refused only where it goes through the server: the rule's own refusal stays, the one for everything else goes.
+        func refused(_ config: JSONValue) -> [JSONValue] { config.at("route", "rules")?.arrayValue?.filter { $0 == ConfigBuilder.withoutQUIC([:]) } ?? [] }
+        XCTAssertEqual(refused(usual).count, 1)
+        XCTAssertEqual(refused(direct).count, 0)
+        let own = ConfigBuilder.withoutQUIC(["domain_suffix": ["bank.example"]])
+        XCTAssertEqual(direct.at("route", "rules")?.arrayValue?.filter { $0 == own }.count, 1)
+        // The rest is the same, the server included: the rules send their sites through it.
+        XCTAssertEqual(usual["outbounds"], direct["outbounds"])
+        XCTAssertEqual(usual.at("dns", "servers"), direct.at("dns", "servers"))
+        XCTAssertEqual(usual.at("dns", "rules"), direct.at("dns", "rules"))
+    }
+}
+
 final class BlockingRuleTests: XCTestCase {
     private func config(_ rules: [RoutingRule]) throws -> JSONValue {
         let subscription = Subscription(id: 1, name: "A", nodes: NodeAssembler.assemble([try ShareLink.parse("trojan://pw@a.example.com:443#A")]))

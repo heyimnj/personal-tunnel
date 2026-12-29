@@ -26,6 +26,9 @@ final class LabHomeViewController: FormViewController {
                     self?.dismiss(animated: true) { LabPing.fall() }
                 },
             ]),
+            FormSection("Сеть", footer: "В какой сети как будто находится iPhone: для «Сервера для каждой сети» в настройках. Смените её при включённом VPN и посмотрите на главную.", LabNetwork.allCases.map { network in
+                .check(title: network.title, selected: { LabNetwork.now == network }) { LabNetwork.now = network }
+            }),
             FormSection("Lab", [
                 .toggle(title: "Длинный сеанс (19 ч) при подключении", get: { LabSettings.longSession }, set: { LabSettings.longSession = $0 }),
             ]),

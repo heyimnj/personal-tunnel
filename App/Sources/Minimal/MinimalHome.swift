@@ -752,7 +752,15 @@ final class MinimalConnectionView: UIView {
     private let opener = UIImageView(image: UIImage(systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     private lazy var capsuleRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [flag, mark, name, autoSign, Self.filler(), delay, opener])
     /// PTLab 3.43 (the owner, 29.12): the server was chosen by «Автовыбор»: its sign after the name.
-    private let autoSign = UIImageView(image: UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+    private let autoSign = UIImageView(image: shuffle)
+    private static let shuffle = sign("shuffle", 13)
+
+    private static func sign(_ name: String, _ size: CGFloat) -> UIImage? {
+        UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))
+    }
+
+    /// «Автовыбор» with the VPN off: the server is chosen as it connects.
+    private var waits: Bool { App.shared.auto.isOn && !App.shared.auto.rests && shown == .disconnected }
 
     /// Takes all the room that is left, so that the sign stands right after the name.
     private static func filler() -> UIView {
@@ -818,6 +826,11 @@ final class MinimalConnectionView: UIView {
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] _ in self?.showDelay() }
         App.shared.auto.changed.observe(self) { [weak self] in self?.showServer() }
         App.shared.auto.told.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
+        App.shared.networks.changed.observe(self) { [weak self] in
+            self?.showServer()
+            self?.showRing(animated: true)
+        }
+        App.shared.networks.told.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
         // 3.5 beta 4 (the owner): the chevron points down while the servers are open.
         MinimalServersViewController.shown.observe(self) { [weak self] open in self?.pointOpener(down: open) }
         Prefs.appearanceChanged.observe(self) { [weak self] in
@@ -919,9 +932,10 @@ final class MinimalConnectionView: UIView {
         // green as soon as the system says connected; red only when tests through
         // the server fail (two in a row).
         case .connected:
-            let failing = App.shared.health.state.value == .failing
-            look = failing ? .failing : .on
-            let text = failing ? L("Сервер не отвечает") : Self.text(App.shared.auto.told.value) ?? L("Подключено")
+            // 5.0 beta 8: on, and nothing is hidden on this network: it must not look as though it were.
+            let direct = App.shared.networks.isDirect, failing = !direct && App.shared.health.state.value == .failing
+            look = direct ? .off : failing ? .failing : .on
+            let text = direct ? L("Трафик идёт напрямую") : failing ? L("Сервер не отвечает") : Self.told ?? L("Подключено")
             if status.text != text {
                 // What «Автовыбор» tells comes and goes in sight.
                 if animated, window != nil {
@@ -941,9 +955,10 @@ final class MinimalConnectionView: UIView {
         decor.show(look, animated: animated)
     }
 
-    /// What «Автовыбор» has just done, under the button for a few seconds.
-    private static func text(_ told: AutoSelect.Reason?) -> String? {
-        switch told {
+    /// Why the server has just changed by itself, under the button for a few seconds.
+    private static var told: String? {
+        if App.shared.networks.told.value { return L("Сменилась сеть") }
+        switch App.shared.auto.told.value {
         case .silent: return L("Прежний сервер не отвечал")
         case .faster: return L("Нашёлся сервер быстрее")
         case .out, nil: return nil
@@ -955,8 +970,9 @@ final class MinimalConnectionView: UIView {
 
     private func showServer() {
         // Chosen by itself, in sight: it is seen changing. One chosen by hand is there at once, as before.
-        let auto = App.shared.auto.isOn, library = App.shared.library, was = shownServer
-        let words = auto && shown == .disconnected ? "" : "\(library.activeSubscriptionID ?? 0)|\(library.activeNode?.id ?? "")"
+        let networks = App.shared.networks, library = App.shared.library, was = shownServer
+        let auto = App.shared.auto.isOn || networks.way != nil
+        let words = networks.isDirect ? "direct" : waits ? "" : "\(library.activeSubscriptionID ?? 0)|\(library.activeNode?.id ?? "")"
         shownServer = (words, auto)
         guard let was, was != (words, auto), was.auto || auto, window != nil else {
             fillServer()
@@ -986,13 +1002,25 @@ final class MinimalConnectionView: UIView {
             return
         }
         let label = App.shared.store.label(of: node, in: subscription)
-        // «Автовыбор» with the VPN off: the server is chosen as it connects.
-        let auto = App.shared.auto.isOn, waits = auto && shown == .disconnected
-        autoSign.hide(!auto || waits)
-        capsule.accessibilityValue = auto && !waits ? L("Автовыбор") : nil
+        let auto = App.shared.auto.isOn, networks = App.shared.networks, place = networks.place
+        // 5.0 beta 8: past the VPN on this network, whose sign it is.
+        if networks.isDirect, let place {
+            autoSign.hide(true)
+            capsule.accessibilityValue = L("Сервер для каждой сети")
+            show(name: L("Без VPN"), flag: nil)
+            mark.image = Self.sign(NetworkServers.sign(place), 18)
+            mark.tintColor = .secondaryLabel
+            showDelay()
+            return
+        }
+        // The network's own server: the network's sign in the place of «Автовыбор»'s.
+        let own = place != nil && networks.way != .direct
+        if own, let place { autoSign.image = Self.sign(NetworkServers.sign(place), 13) } else if autoSign.image != Self.shuffle { autoSign.image = Self.shuffle }
+        autoSign.hide(waits || !(own || auto))
+        capsule.accessibilityValue = own ? L("Сервер для каждой сети") : auto && !waits ? L("Автовыбор") : nil
         guard !waits else {
             show(name: L("Автовыбор"), flag: nil)
-            mark.image = UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold))
+            mark.image = Self.sign("shuffle", 18)
             mark.tintColor = AutoSelectCard.tint
             showDelay()
             return
@@ -1021,7 +1049,7 @@ final class MinimalConnectionView: UIView {
     private func showDelay() {
         let library = App.shared.library
         var text: String?
-        if !(App.shared.auto.isOn && shown == .disconnected), let subscription = library.activeSubscription, let node = library.activeNode,
+        if !waits, !App.shared.networks.isDirect, let subscription = library.activeSubscription, let node = library.activeNode,
            case let .delay(value)? = App.shared.latency.entry(subscription.id, node.id)?.result {
             text = "\(value) ms"
         }

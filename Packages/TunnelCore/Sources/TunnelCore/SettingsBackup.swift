@@ -14,7 +14,7 @@ public enum SettingsBackup {
     static let excluded: Set<String> = [
         "vpndirect.subscription.hwid", "vpndirect.subscription.hwid.v2",
         "pt.appLock", "personal.fontFile", "personal.fontName",
-        "pt.net.probeExit", "pt.net.pausedNetwork",
+        "pt.net.probeExit", "pt.net.pausedNetwork", "pt.net.planTurn",
         "pt.migrated.v1", "pt.refresh.build", "pt.latency.lastDelays", "pt.verboseLog",
     ]
 

@@ -21,6 +21,8 @@ enum Prefs {
         settle()
         arrangementKept = nil
         autoChoiceKept = nil
+        networkPlanKept = nil
+        networkTurnKept = nil
         Theme.forget()
     }
 
@@ -467,6 +469,37 @@ enum Prefs {
 
     private static var autoChoiceKept: AutoChoice?
 
+    /// 5.0 beta 8: «Сервер для каждой сети», and which line of it is in force (`NetworkServers`). Kept decoded: the lists ask
+    /// for every row.
+    static var networkPlan: NetworkPlan {
+        get {
+            if let networkPlanKept { return networkPlanKept }
+            let plan = defaults.data(forKey: "pt.net.plan").flatMap { try? JSONDecoder().decode(NetworkPlan.self, from: $0) } ?? NetworkPlan()
+            networkPlanKept = plan
+            return plan
+        }
+        set {
+            networkPlanKept = newValue
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.net.plan")
+        }
+    }
+
+    static var networkTurn: NetworkTurn {
+        get {
+            if let networkTurnKept { return networkTurnKept }
+            let turn = defaults.data(forKey: "pt.net.planTurn").flatMap { try? JSONDecoder().decode(NetworkTurn.self, from: $0) } ?? NetworkTurn()
+            networkTurnKept = turn
+            return turn
+        }
+        set {
+            networkTurnKept = newValue
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.net.planTurn")
+        }
+    }
+
+    private static var networkPlanKept: NetworkPlan?
+    private static var networkTurnKept: NetworkTurn?
+
     /// The server it chose last (`LatencyService.key`): the next connection keeps to it while it answers.
     static var autoServer: String? {
         get { defaults.string(forKey: "pt.autoServer") }
@@ -586,10 +619,13 @@ enum Prefs {
     /// interface and network switches stay.
     static func eraseServerData() {
         settle()
-        for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", "pt.autoChoice", "pt.autoServer", Arrangement.defaultsKey] {
+        for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", "pt.autoChoice", "pt.autoServer",
+                    "pt.net.plan", "pt.net.planTurn", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }
         arrangementKept = nil
         autoChoiceKept = nil
+        networkPlanKept = nil
+        networkTurnKept = nil
     }
 }

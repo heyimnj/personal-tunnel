@@ -12,6 +12,9 @@ import UIKit
 /// a new rule at once.
 ///
 /// PTLab 3.43 (the owner): a rule is deleted on its own page only, not by a swipe in the list.
+///
+/// 5.0 beta 8 (the owner, 29.12): a rule may keep its sites from opening at all; and at the end of the page a site is typed
+/// to see which rule takes it and where it goes.
 final class RulesViewController: FormViewController {
     init() {
         super.init(title: L("Правила"))
@@ -20,6 +23,7 @@ final class RulesViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if accented { tableView.keyboardDismissMode = .interactive }
         let add = UIBarButtonItem(image: UIImage(systemName: "plus"), primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
             if self.accented { self.navigationController?.pushViewController(RuleEditorViewController(), animated: true) } else { self.askName() }
@@ -31,6 +35,7 @@ final class RulesViewController: FormViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         rebuild()
+        askAgain()
     }
 
     /// The rules as the page shows them.
@@ -39,11 +44,17 @@ final class RulesViewController: FormViewController {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         // A domain typed on the rule's page and not confirmed is taken as that page goes, once this one is drawn.
-        if accented, listed != Prefs.ruleGroups { rebuild() }
+        if accented, listed != Prefs.ruleGroups {
+            rebuild()
+            askAgain()
+        }
     }
 
     private func page() -> [FormSection] {
-        let changed = { App.shared.networkSettingsChanged() }
+        let changed = { [weak self] in
+            App.shared.networkSettingsChanged()
+            self?.askAgain()
+        }
         listed = Prefs.ruleGroups
         // One without a name and domains is not a rule: its page takes it away.
         let rules = listed.filter { !$0.name.isEmpty || !$0.entries.isEmpty }
@@ -69,7 +80,116 @@ final class RulesViewController: FormViewController {
                 .note(NetworkSettingsViewController.localNote),
             ]),
             FormSection(L("Мои правила"), footer: notes.joined(separator: "\n\n"), rows),
-        ]
+        ] + (App.shared.library.activeSubscription == nil ? [] : [check])
+    }
+
+    // MARK: «Проверка»
+
+    private enum Told {
+        case nothing
+        /// Longer than a moment: its address is being looked for.
+        case waiting
+        case wrong
+        case answer(RuleCheck.Answer)
+
+        var isShown: Bool { if case .nothing = self { return false }; return true }
+    }
+
+    private var asked = ""
+    private var told = Told.nothing
+    /// The last question; the answer to an earlier one is not wanted any more.
+    private var question = 0
+
+    private var check: FormSection {
+        var rows: [FormRow] = [.asker(placeholder: L("Сайт или адрес"), keyboard: .URL, text: { [weak self] in self?.asked ?? "" },
+                                      ask: { [weak self] in self?.ask($0) }, cleared: { [weak self] in
+                                          self?.question += 1
+                                          self?.asked = ""
+                                          self?.show(.nothing)
+                                      })]
+        switch told {
+        case .nothing: break
+        case .waiting: rows.append(.entry(title: asked, note: L("Проверяется…"), value: "", warns: false, action: nil))
+        case .wrong: rows.append(.entry(title: asked, note: L("Это не домен и не IP-адрес"), value: "", warns: false, action: nil))
+        case let .answer(answer): rows.append(row(answer))
+        }
+        var footer = L("Покажет, какое правило сработает для сайта и куда он пойдёт.")
+        if App.shared.tunnel.state.value != .connected { footer += " " + L("Пока VPN выключен, проверяется только имя сайта, без его IP-адреса.") }
+        return FormSection(L("Проверка"), footer: footer, rows)
+    }
+
+    private func ask(_ typed: String) {
+        asked = typed
+        question += 1
+        let now = question
+        guard let site = RuleInput.normalize(typed) else { return show(.wrong) }
+        asked = site
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            if let self, self.question == now, !self.answered { self.show(.waiting) }
+        }
+        answered = false
+        RuleCheck.ask(site) { [weak self] answer in
+            guard let self, self.question == now else { return }
+            self.answered = true
+            self.show(answer.map(Told.answer) ?? .nothing)
+        }
+    }
+
+    private var answered = true
+
+    /// The rules have changed: the answer on the page is about how it is now.
+    private func askAgain() { if case .answer = told { ask(asked) } }
+
+    private func show(_ next: Told) {
+        let was = told.isShown, section = sections.count - 1
+        told = next
+        let path = IndexPath(row: 1, section: section)
+        switch (was, next.isShown) {
+        case (false, true): rebuild(insertingRowsAt: [path])
+        case (true, false): rebuild(removingRowAt: path)
+        case (true, true): rebuild(reloadingRowAt: path)
+        case (false, false): return
+        }
+        guard next.isShown, isViewLoaded, tableView.numberOfSections > section, tableView.numberOfRows(inSection: section) > 1 else { return }
+        tableView.scrollToRow(at: path, at: .none, animated: true)
+    }
+
+    private func row(_ answer: RuleCheck.Answer) -> FormRow {
+        var value: String, warns = false
+        switch answer.check.way {
+        case .vpn: value = L("Через VPN")
+        case .direct: value = L("Напрямую")
+        case .blocked: value = L("Заблокировано")
+        case let .server(key): value = RuleEditorViewController.serverTitle(key) ?? L("Другой сервер")
+        }
+        // The rule's own server is gone, or the core refused it: as the list says.
+        if let rule = answer.rule {
+            let state = Self.state(rule)
+            if state.warns { (value, warns) = (state.title, true) }
+        }
+        var notes: [String] = []
+        switch answer.check.reason {
+        case let .rule(entry): notes.append(Lf("Правило «%@»: %@", answer.rule?.shownName ?? entry.value, entry.value))
+        case .ads: notes.append(L("Блокировка рекламы"))
+        case .encryptedDNS: notes.append(L("Не пускать в обход блокировки"))
+        case .localNetwork: notes.append(L("Локальная сеть"))
+        case .russia: notes.append(L("Российские сайты"))
+        case .subscription: notes.append(L("Адрес подписки: всегда через VPN"))
+        case .ipv6: notes.append(L("IPv6 внутри VPN не работает"))
+        case .none: if answer.idle == nil { notes.append(answer.check.way == .direct ? L("В этой сети без VPN") : L("Ни одно правило не сработало")) }
+        }
+        if let idle = answer.idle { notes.append(Lf("Правило «%@» сейчас не действует", idle.shownName)) }
+        if answer.unknown { notes.append(L("Адрес сайта не найден")) }
+        return .entry(title: answer.site, note: notes.joined(separator: " · "), value: value, warns: warns, action: lead(answer))
+    }
+
+    /// Where the row leads: to what took the site.
+    private func lead(_ answer: RuleCheck.Answer) -> (() -> Void)? {
+        if let rule = answer.rule ?? answer.idle { return { [weak self] in self?.open(rule) } }
+        switch answer.check.reason {
+        case .ads, .encryptedDNS: return { [weak self] in self?.navigationController?.pushViewController(AdBlockViewController(), animated: true) }
+        default: return nil
+        }
     }
 
     /// Where a rule leads, or what keeps it from working.
@@ -90,7 +210,11 @@ final class RulesViewController: FormViewController {
 
     private static func state(_ rule: RuleGroup) -> State {
         guard let target = rule.target, !rule.entries.isEmpty, rule.scope.picked.map({ !$0.subscriptions.isEmpty || !$0.servers.isEmpty }) ?? true else { return .unset }
-        guard target == .proxy else { return .leads(L("Напрямую")) }
+        switch target {
+        case .direct: return .leads(L("Напрямую"))
+        case .block: return .leads(L("Заблокировано"))
+        case .proxy: break
+        }
         guard let via = rule.via else { return .leads(L("Через VPN")) }
         guard let name = RuleEditorViewController.serverTitle(via) else { return .lost }
         return App.shared.refusedServers.contains(via) ? .refused : .leads(name)
@@ -118,6 +242,7 @@ final class RulesViewController: FormViewController {
         let fresh = rules.filter { $0.target == nil }
         let proxy = rules.filter { $0.target == .proxy && $0.via == nil }
         let direct = rules.filter { $0.target == .direct }
+        let blocked = rules.filter { $0.target == .block }
         var sections: [FormSection] = []
         if rules.isEmpty {
             // 3.8.2 (the owner: the page jumped as the last rule went — «Пока нет правил»
@@ -147,12 +272,15 @@ final class RulesViewController: FormViewController {
         if !direct.isEmpty {
             sections.append(FormSection(L("Напрямую"), footer: L("Мимо VPN, с вашим настоящим IP."), rows(direct)))
         }
+        if !blocked.isEmpty {
+            sections.append(FormSection(L("Заблокировано"), footer: L("Сайты этих правил не открываются, пока включён VPN."), rows(blocked)))
+        }
         sections.append(FormSection(footer: Self.orderNote, []))
         return sections
     }
 
     private static var orderNote: String {
-        L("Свои правила важнее встроенных и блокировки рекламы: домен из правила не блокируется. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения.")
+        L("Свои правила важнее встроенных и блокировки рекламы: домен из правила она не трогает. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения.")
     }
 
     /// 5.0 beta 5: the core refused the server's settings; the VPN runs without it.
@@ -272,7 +400,7 @@ final class RuleEditorViewController: FormViewController {
         // 3.7 beta 7 (the owner): where and for which connections — floating menus that
         // open from the value, not lists on the page.
         var targets: [(value: String, title: String)] = [(RoutingRule.Target.proxy.rawValue, L("Через VPN")), (Self.otherServer, L("Другой сервер")),
-                                                         (RoutingRule.Target.direct.rawValue, L("Напрямую"))]
+                                                         (RoutingRule.Target.direct.rawValue, L("Напрямую")), (RoutingRule.Target.block.rawValue, L("Заблокировать"))]
         let other = awaitsServer || (rule.target == .proxy && rule.via != nil)
         if rule.target == nil, !other { targets.insert(("", L("Не выбрано")), at: 0) }
         var ways: [FormRow] = [
@@ -373,6 +501,7 @@ final class RuleEditorViewController: FormViewController {
     private static func wayNote(_ rule: RuleGroup, awaitsServer: Bool) -> String {
         if awaitsServer { return L("Выберите сервер: до этого правило работает, как раньше.") }
         guard rule.target != nil else { return L("Пока не выбрано, куда, правило не действует.") }
+        if rule.target == .block { return L("Сайты из правила не открываются, пока включён VPN.") + "\n\n" + scopeNote(rule.scope) }
         guard rule.target == .proxy, let via = rule.via else { return scopeNote(rule.scope) }
         if App.shared.refusedServers.contains(via) { return RulesViewController.refusedNote + "\n\n" + scopeNote(rule.scope) }
         return L("Сайты из правила идут через этот сервер, остальные — через сервер подключения. Если этот сервер не отвечает, сайты из правила не открываются: ваш адрес не сменится незаметно.")
@@ -380,10 +509,7 @@ final class RuleEditorViewController: FormViewController {
     }
 
     /// The name of a rule's server as the lists show it; nil once its subscription has it no more.
-    static func serverTitle(_ key: RuleGroup.ServerKey) -> String? {
-        guard let subscription = App.shared.library.subscription(key.subscription), let node = subscription.node(key.server) else { return nil }
-        return App.shared.store.label(of: node, in: subscription).text
-    }
+    static func serverTitle(_ key: RuleGroup.ServerKey) -> String? { ServerMenu.title(key) }
 
     static func scopeNote(_ scope: RuleGroup.Scope) -> String {
         scope.picked == nil ? L("Правило действует при любом подключении.")
@@ -451,38 +577,22 @@ final class RuleEditorViewController: FormViewController {
     /// 4.1 (the owner): the servers a rule may go through, folded as in «Применять». When
     /// the other rules name as many as there may be (`RuleServers.limit`), only those.
     private func serverMenu(_ refresh: @escaping () -> Void) -> UIMenu {
-        let library = App.shared.library
         let current = rule?.via
-        func action(_ key: RuleGroup.ServerKey, _ title: String) -> UIAction {
-            UIAction(title: title, state: key == current ? .on : .off) { [weak self] _ in
-                self?.awaitsServer = false
-                self?.update(apply: false, rebuildPage: false) { $0.target = .proxy; $0.via = key }
-                refresh()
-                DispatchQueue.main.async { App.shared.networkSettingsChanged() }
-                // The note of «Куда» follows once the menu is gone.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self?.rebuild() }
-            }
+        func choose(_ key: RuleGroup.ServerKey) {
+            awaitsServer = false
+            update(apply: false, rebuildPage: false) { $0.target = .proxy; $0.via = key }
+            refresh()
+            DispatchQueue.main.async { App.shared.networkSettingsChanged() }
+            // The note of «Куда» follows once the menu is gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.rebuild() }
         }
-        func actions(_ subscription: Subscription) -> [UIAction] {
-            subscription.nodes.map { action(RuleGroup.ServerKey(subscription: subscription.id, server: $0.id), App.shared.store.label(of: $0, in: subscription).text) }
+        let taken = RuleGroup.servers(Prefs.ruleGroups.filter { $0.id != ruleID }).compactMap { key in
+            Self.serverTitle(key).map { UIAction(title: $0, state: key == current ? .on : .off) { _ in choose(key) } }
         }
-        let taken = RuleGroup.servers(Prefs.ruleGroups.filter { $0.id != ruleID }).compactMap { key in Self.serverTitle(key).map { action(key, $0) } }
         guard taken.count < RuleServers.limit else {
             return UIMenu(children: [UIMenu(title: Lf("Серверов в правилах может быть не больше %@", "\(RuleServers.limit)"), options: .displayInline, children: taken)])
         }
-        let groups = library.subscriptions.filter { !$0.nodes.isEmpty && !$0.isStandalone }.map { subscription -> UIMenu in
-            let menu = UIMenu(title: subscription.name, children: actions(subscription))
-            menu.subtitle = current.flatMap { $0.subscription == subscription.id ? Self.serverTitle($0) : nil }
-            return menu
-        }
-        let own = library.subscriptions.filter(\.isStandalone)
-        var children: [UIMenuElement] = groups
-        if !own.isEmpty {
-            let menu = UIMenu(title: L("Серверы"), children: own.flatMap(actions))
-            menu.subtitle = current.flatMap { key in own.contains { $0.id == key.subscription } ? Self.serverTitle(key) : nil }
-            children.append(menu)
-        }
-        return UIMenu(children: children)
+        return UIMenu(children: ServerMenu.children(chosen: current, choose))
     }
 
     private func askEntries() {

@@ -145,8 +145,9 @@ public struct NetworkTurn: Codable, Equatable, Sendable {
         usual = nil
     }
 
-    /// The owner has set something else for this very network: it acts at once.
-    public mutating func replan(from old: NetworkPlan, to new: NetworkPlan) {
-        if let place, old[place] != new[place] { byHand = false }
+    /// Something has just been set for a line of the plan: in this very network it acts at once, and what was chosen by
+    /// hand gives way to it.
+    public mutating func plan(for set: NetworkPlan.Place) {
+        if place == set { byHand = false }
     }
 }

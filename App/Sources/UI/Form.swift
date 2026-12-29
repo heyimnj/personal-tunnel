@@ -33,22 +33,28 @@ enum FormRow {
     case text(title: String, placeholder: String, get: () -> String, set: (String) -> Void, keyboard: UIKeyboardType)
     /// PTLab 3.41: a page with a small line under its name.
     case lined(title: String, note: String, action: () -> Void)
-    /// PTLab 3.41: the same with what is set on the right (`warns`: in orange, something is missing).
-    case entry(title: String, note: String, value: String, warns: Bool, action: () -> Void)
+    /// PTLab 3.41: the same with what is set on the right (`warns`: in orange, something is missing). Without an action it
+    /// leads nowhere, and has no arrow.
+    case entry(title: String, note: String, value: String, warns: Bool, action: (() -> Void)?)
     /// PTLab 3.41: one of a list, taken out of it by the ✕ on its right; `remove` changes the data, the list takes the
     /// row away itself.
     case crossed(title: String, remove: () -> Void)
     /// PTLab 3.41: typed right in the list. «Return», or leaving the field, hands it over; true: taken.
     case adder(placeholder: String, keyboard: UIKeyboardType, add: (String) -> Bool)
+    /// 5.0 beta 8: a question typed in the list; only the keyboard's own key hands it over, and it stays in the field. `cleared`:
+    /// the field was emptied.
+    case asker(placeholder: String, keyboard: UIKeyboardType, text: () -> String, ask: (String) -> Void, cleared: () -> Void)
     /// Any row with a symbol in front of it, in the settings' icon style.
     indirect case symbol(String, FormRow)
     /// PTLab 3.41: a row that changes nothing as things are set now; `locked`: its switch cannot be moved either.
     indirect case dimmed(locked: Bool, FormRow)
+    /// 5.0 beta 8: a setting with a small line under its name.
+    indirect case noted(String, FormRow)
 
     /// The row without its symbol.
     var bare: FormRow {
         switch self {
-        case let .symbol(_, row), let .dimmed(_, row): return row.bare
+        case let .symbol(_, row), let .dimmed(_, row), let .noted(_, row): return row.bare
         default: return self
         }
     }
@@ -382,6 +388,16 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
     }
 
+    /// 5.0 beta 8: one row drawn anew, and nothing else: a field being typed in keeps the keyboard.
+    func rebuild(reloadingRowAt path: IndexPath) {
+        let old = sections
+        quietly = true
+        sections = build()
+        quietly = false
+        guard isViewLoaded else { return }
+        if Self.differ(old, sections, only: [], by: 0) { tableView.reloadRows(at: [path], with: .fade) } else { tableView.reloadData() }
+    }
+
     /// The table may have a layout due as it is told of a change, and asks for its old rows then: the list changes with it.
     private func change(from old: [FormSection], to new: [FormSection], completion: @escaping (Bool) -> Void, _ rows: @escaping () -> Void) {
         func list(_ list: [FormSection]) {
@@ -667,10 +683,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         var row = sections[indexPath.section].rows[indexPath.row]
-        var locked: Bool?
+        var locked: Bool?, note: String?
         if case let .dimmed(still, inner) = row {
             row = inner
             locked = still
+        }
+        if case let .noted(text, inner) = row {
+            row = inner
+            note = text
         }
         let cell = makeCell(row, symbol: nil)
         defer { if let locked { Self.dim(cell, locked: locked) } }
@@ -690,22 +710,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 content.image = Self.icon(name, tint: destructive ? .systemRed : Self.signTint(name))
             }
         }
+        if let note { content = Self.noted(content, note, padding: 2, margin: 10) }
         if let info = infos[indexPath] {
             if look == .single || look == .summary {
                 // Б, В: the description under the setting, seen at once.
-                var subtitle = UIListContentConfiguration.subtitleCell()
-                subtitle.text = title
-                subtitle.image = content.image
-                subtitle.imageProperties = content.imageProperties
-                subtitle.textProperties = content.textProperties
-                subtitle.secondaryText = info
-                subtitle.secondaryTextProperties.font = Theme.font(13)
-                subtitle.secondaryTextProperties.color = .secondaryLabel
-                subtitle.secondaryTextProperties.numberOfLines = 0
-                subtitle.textToSecondaryTextVerticalPadding = 3
-                subtitle.directionalLayoutMargins.top = 11
-                subtitle.directionalLayoutMargins.bottom = 11
-                content = subtitle
+                content = Self.noted(content, info, padding: 3, margin: 11)
             } else {
                 content.attributedText = Self.titleWithInfo(title, mark: look == .cards ? "questionmark.circle" : "info.circle")
             }
@@ -720,6 +729,23 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
         }
         return cell
+    }
+
+    /// The same row with a small line under its name.
+    private static func noted(_ content: UIListContentConfiguration, _ note: String, padding: CGFloat, margin: CGFloat) -> UIListContentConfiguration {
+        var subtitle = UIListContentConfiguration.subtitleCell()
+        subtitle.text = content.text
+        subtitle.image = content.image
+        subtitle.imageProperties = content.imageProperties
+        subtitle.textProperties = content.textProperties
+        subtitle.secondaryText = note
+        subtitle.secondaryTextProperties.font = Theme.font(13)
+        subtitle.secondaryTextProperties.color = .secondaryLabel
+        subtitle.secondaryTextProperties.numberOfLines = 0
+        subtitle.textToSecondaryTextVerticalPadding = padding
+        subtitle.directionalLayoutMargins.top = margin
+        subtitle.directionalLayoutMargins.bottom = margin
+        return subtitle
     }
 
     /// PTLab 3.41: Medeo is wide, and a long value broke its setting's name in the middle of a word («Примен-ять»). Where the
@@ -797,6 +823,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     private func makeCell(_ row: FormRow, symbol: String?) -> UITableViewCell {
         if case let .symbol(name, inner) = row { return makeCell(inner, symbol: name) }
         if case let .dimmed(_, inner) = row { return makeCell(inner, symbol: symbol) }
+        if case let .noted(_, inner) = row { return makeCell(inner, symbol: symbol) }
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         cell.backgroundColor = FormViewController.cellColor
         cell.selectionStyle = .none
@@ -805,7 +832,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         content.textProperties.color = Theme.text
         if let symbol { content.image = FormViewController.icon(symbol) }
         switch row {
-        case .symbol, .dimmed: break
+        case .symbol, .dimmed, .noted: break
         case let .lined(title, note, _):
             let image = content.image
             content = .subtitleCell()
@@ -821,9 +848,9 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             content.directionalLayoutMargins.bottom = 10
             cell.accessoryType = .disclosureIndicator
             cell.selectionStyle = .default
-        case let .entry(title, note, value, warns, _):
-            cell.selectionStyle = .default
-            let row = FormEntryRow(title: title, note: note, value: value, warns: warns,
+        case let .entry(title, note, value, warns, action):
+            if action != nil { cell.selectionStyle = .default }
+            let row = FormEntryRow(title: title, note: note, value: value, warns: warns, leads: action != nil,
                                    width: tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right)
             cell.contentView.addSubview(row)
             row.pin(to: cell.contentView, insets: UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0))
@@ -838,13 +865,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 if let cell, let path = self.tableView.indexPath(for: cell) { self.rebuild(removingRowAt: path) } else { self.rebuild() }
             }
         case let .adder(placeholder, keyboard, add):
-            let field = FormAdder(placeholder: placeholder, keyboard: keyboard, add: add)
-            // The sign, the text and what ends the row stand where the other rows have them.
-            let stack = UIStackView(.horizontal, spacing: 16, alignment: .center, [Self.iconView(symbol ?? "plus", tinted: true), field].compactMap { $0 })
-            cell.contentView.addSubview(stack)
-            stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 20))
-            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
-            return cell
+            return Self.typing(FormAdder(placeholder: placeholder, keyboard: keyboard, add: add), symbol ?? "plus", in: cell)
+        case let .asker(placeholder, keyboard, text, ask, cleared):
+            let field = FormAdder(placeholder: placeholder, keyboard: keyboard) { ask($0); return true }
+            field.keeps = true
+            field.returnKeyType = .search
+            field.text = text()
+            field.cleared = cleared
+            return Self.typing(field, symbol ?? "magnifyingglass", in: cell)
         case let .link(own, title, _):
             content.text = title
             if let own { content.image = FormViewController.icon(own) }
@@ -1091,6 +1119,15 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return cell
     }
 
+    /// The sign, the text and what ends the row stand where the other rows have them.
+    private static func typing(_ field: FormAdder, _ symbol: String, in cell: UITableViewCell) -> UITableViewCell {
+        let stack = UIStackView(.horizontal, spacing: 16, alignment: .center, [iconView(symbol, tinted: true), field].compactMap { $0 })
+        cell.contentView.addSubview(stack)
+        stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 16, bottom: 11, right: 20))
+        stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
+        return cell
+    }
+
     /// 2: a choice of up to three as segments under its name.
     private func segmentCell(title: String, options: [(value: String, title: String)], get: @escaping () -> String, set: @escaping (String) -> Void, info: Bool) -> UITableViewCell {
         let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
@@ -1149,10 +1186,10 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.13 (the owner): the settings' buttons answer to the touch.
         switch sections[indexPath.section].rows[indexPath.row].bare {
         case let .link(_, _, action), let .button(_, _, action), let .swatch(_, _, action), let .item(_, _, action),
-             let .lined(_, _, action), let .entry(_, _, _, _, action):
+             let .lined(_, _, action), let .entry(_, _, _, _, action?):
             Haptics.tap()
             action()
-        case .adder:
+        case .adder, .asker:
             // Beside the field, on the plus.
             (tableView.cellForRow(at: indexPath)?.contentView).flatMap(FormAdder.first(in:))?.becomeFirstResponder()
         case let .check(_, _, action):
@@ -1447,7 +1484,7 @@ final class FormEntryRow: UIView {
     let contentHeight: CGFloat
     static let chevron = UIImage(systemName: "chevron.right", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
 
-    init(title: String, note: String, value: String, warns: Bool, width: CGFloat) {
+    init(title: String, note: String, value: String, warns: Bool, leads: Bool = true, width: CGFloat) {
         let name = UILabel(title, font: Theme.font(17), color: Theme.text)
         name.lineBreakMode = .byTruncatingTail
         let small = UILabel(note, font: Theme.font(13), color: .secondaryLabel)
@@ -1461,11 +1498,11 @@ final class FormEntryRow: UIView {
         chevron.setContentHuggingPriority(.required, for: .horizontal)
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let texts = UIStackView(.vertical, spacing: 2, alignment: .fill, [name, small])
-        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, [texts, state, chevron])
+        let line = UIStackView(.horizontal, spacing: 8, alignment: .center, leads ? [texts, state, chevron] : [texts, state])
         let whole = width - 36
         let open = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         // «Сервера больше нет» is long: a short name leaves it more than its share.
-        let after = ceil(chevron.sizeThatFits(open).width) + 16
+        let after = leads ? ceil(chevron.sizeThatFits(open).width) + 16 : 8
         let side = min(0.6, max(0.45, (whole - ceil(name.sizeThatFits(open).width) - after) / max(whole, 1)))
         // As tall as its two or three lines of text at this width.
         let rest = whole - min(ceil(state.sizeThatFits(open).width), whole * side) - after
@@ -1522,6 +1559,9 @@ final class FormAdder: UITextField, UITextFieldDelegate {
     private let add: (String) -> Bool
     /// Not taken as it stands: it waits to be put right, and is not asked about twice.
     private var refused: String?
+    /// 5.0 beta 8 (`FormRow.asker`): what is typed stays, and goes nowhere but by the keyboard's own key.
+    var keeps = false
+    var cleared: (() -> Void)?
 
     init(placeholder: String, keyboard: UIKeyboardType, add: @escaping (String) -> Bool) {
         self.add = add
@@ -1554,11 +1594,18 @@ final class FormAdder: UITextField, UITextFieldDelegate {
     }
 
     func textFieldShouldReturn(_: UITextField) -> Bool {
-        if (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { resignFirstResponder() } else { hand() }
+        let typed = (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if keeps || typed.isEmpty { resignFirstResponder() } else { hand() }
+        if keeps, !typed.isEmpty { _ = add(typed) }
         return false
     }
 
-    func textFieldDidEndEditing(_: UITextField) { hand() }
+    func textFieldDidEndEditing(_: UITextField) { if !keeps { hand() } }
+
+    func textFieldShouldClear(_: UITextField) -> Bool {
+        cleared?()
+        return true
+    }
 
     static func first(in view: UIView) -> FormAdder? {
         if let field = view as? FormAdder { return field }

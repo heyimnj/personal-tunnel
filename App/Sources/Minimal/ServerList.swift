@@ -928,11 +928,14 @@ final class ServerRowView: SwipeRow {
     let badges = BadgeRow()
     let check = UIImageView(image: ServerRowView.tick)
     private static let tick = UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
-    /// PTLab 3.43: the server in use was chosen by «Автовыбор», whose sign stands in the tick's place.
-    var isAuto = false {
-        didSet { if isAuto != oldValue { check.image = isAuto ? Self.autoSign : Self.tick } }
+    /// PTLab 3.43: the server in use was chosen by «Автовыбор» (5.0 beta 8: or by the network), whose sign stands in the
+    /// tick's place.
+    var chosenBy: String? {
+        didSet {
+            guard chosenBy != oldValue else { return }
+            check.image = chosenBy.flatMap { UIImage(systemName: $0, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)) } ?? Self.tick
+        }
     }
-    private static let autoSign = UIImage(systemName: "shuffle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))
     let ping = UILabel(font: Theme.font(13), color: .secondaryLabel)
     /// The figure, and in its place the spinner while it is tested.
     private let latency = UIStackView(.horizontal, spacing: 0, alignment: .center, [])
@@ -1124,7 +1127,7 @@ final class ServerRowView: SwipeRow {
         hasher.combine(badges.badges)
         for view in [flag, check, mark] as [UIView] { hasher.combine(view.isHidden) }
         hasher.combine(isTesting)
-        hasher.combine(isAuto)
+        hasher.combine(chosenBy)
         hasher.combine(order?.shown != nil)
         hasher.combine(card.layer.borderWidth > 0)
         hasher.combine(plain)

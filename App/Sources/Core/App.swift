@@ -18,6 +18,8 @@ final class App {
     lazy var health = ConnectionHealth(tunnel: tunnel)
     /// PTLab 3.43: the server chosen by the app itself.
     lazy var auto = AutoSelect(self)
+    /// 5.0 beta 8: a server of its own for each network.
+    lazy var networks = NetworkServers(self)
     /// Subscriptions being refreshed right now.
     let refreshing = Observable<Set<Int64>>([])
     /// A short message for the user (errors, results of actions).
@@ -48,7 +50,7 @@ final class App {
         // 3.3 beta 4: it stays up while the VPN restarts on another server (stopping,
         // the beat before the start, starting): it went back and rose again in
         // that time, and the list jerked.
-        guard tunnel.state.value != .disconnected || reconnecting, let subscription = library.activeSubscription,
+        guard tunnel.state.value != .disconnected || reconnecting, !networks.isDirect, let subscription = library.activeSubscription,
               let node = library.selectedNodeID(in: subscription) else { return nil }
         return Arrangement.server(subscription.id, node)
     }
@@ -58,6 +60,9 @@ final class App {
         switch state {
         case .connecting:
             sawStart = true
+        // 5.0 beta 8: on, and everything goes past it on this network: no server carries it.
+        case .connected where networks.isDirect, .reasserting where networks.isDirect:
+            carrier = nil
         case .connected, .reasserting:
             // Not connected yet, and another server already: it begins as the VPN connects.
             if carrier == nil, state == .reasserting { return }
@@ -194,6 +199,8 @@ final class App {
         if paths == nil {
             notice.value = Lf("Нет доступа к общей группе приложения (%@). Туннель не запустится: проверьте подпись.", "\(AppGroup.identifier)")
         }
+        // It follows the network from the start, whatever is on the screen.
+        if Trial.networks { _ = networks }
     }
 
     var library: Library { store.library.value }
@@ -204,7 +211,11 @@ final class App {
         Haptics.tap()
         switch tunnel.state.value {
         case .disconnected:
+            networks.connecting()
             connect()
+        // 5.0 beta 8: on, and everything goes past it on this network: the button says «off», and a press asks for the VPN.
+        case .connected where networks.isDirect:
+            if networks.chosenByHand() { wayChanged() }
         default:
             reconnecting = false
             latency.cancel()
@@ -444,8 +455,13 @@ final class App {
         let current = library.activeSubscription
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
         let wasAuto = Prefs.autoSelect
-        let changed = current?.id != subscription || previousNode != node
-        if byHand { Prefs.autoSelect = false }
+        var changed = current?.id != subscription || previousNode != node
+        // 5.0 beta 8: the network's own server, in use already: the usual one is not lost by a tap on it.
+        if byHand, !changed, case .server? = networks.way { return }
+        if byHand {
+            Prefs.autoSelect = false
+            if networks.chosenByHand() { changed = true }
+        }
         latency.cancel()
         store.update { $0.select(node: node, in: subscription) }
         if byHand, wasAuto { auto.changed.fire() }
@@ -464,6 +480,10 @@ final class App {
             self.applySelection(changed: changed)
         }
     }
+
+    /// 5.0 beta 8: the network lets everything past the VPN, or through it again (`NetworkServers`): the same server, another
+    /// configuration.
+    func wayChanged() { applySelection(changed: true) }
 
     /// Used last: first among those that are not pinned.
     func remember(_ node: String, in subscription: Int64) {

@@ -1,3 +1,4 @@
+#if !LAB
 import Foundation
 import Network
 import NetworkExtension
@@ -36,3 +37,4 @@ enum CurrentWiFi {
         }
     }
 }
+#endif

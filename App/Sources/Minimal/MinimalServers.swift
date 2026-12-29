@@ -1169,6 +1169,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         list.addSubview(autoCard)
         placeAuto()
         App.shared.auto.changed.observe(self) { [weak self] in self?.changed { self?.showAuto() } }
+        App.shared.networks.changed.observe(self) { [weak self] in self?.changed { self?.showLive(); self?.showAuto() } }
     }
 
     /// Between the search and the first subscription; what is searched for has nothing to do with it.
@@ -1196,12 +1197,20 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     /// The app chooses the server: marked as its choice while the VPN goes through it; with the VPN off none is chosen.
-    private enum AutoMark { case off, none, inUse }
+    /// 5.0 beta 8: or the network does, and its sign is the mark.
+    private enum AutoMark: Equatable { case off, none, inUse, network(String) }
     private var autoMark = AutoMark.off
+
+    private func markNow() -> AutoMark {
+        let networks = App.shared.networks
+        if case .server? = networks.way, let place = networks.place { return .network(NetworkServers.sign(place)) }
+        guard App.shared.auto.isOn else { return .off }
+        return networks.isDirect || App.shared.tunnel.state.value == .disconnected && !App.shared.reconnecting ? .none : .inUse
+    }
 
     private func showAuto() {
         autoCard.show(animated: up)
-        let mark: AutoMark = !App.shared.auto.isOn ? .off : App.shared.tunnel.state.value == .disconnected && !App.shared.reconnecting ? .none : .inUse
+        let mark = markNow()
         guard mark != autoMark else { return }
         autoMark = mark
         list.reconfigureRows()
@@ -1658,7 +1667,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         row.badges.set(store.badges(for: subscription)[node.id] ?? [])
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
-        row.isAuto = autoMark == .inUse
+        if case let .network(sign) = autoMark { row.chosenBy = sign } else { row.chosenBy = autoMark == .inUse ? "shuffle" : nil }
         row.check.hide(autoMark == .none || !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id))
         // PTLab 2.79 (the owner): the chosen server on the accent.
         // 2.82 (the owner): swiped, it and its plate deepen on the accent together.

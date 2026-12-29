@@ -279,13 +279,13 @@ final class LibraryStore {
         options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
                                           selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id))
         options.ruleServers = current.servers(for: options.rules)
+        // 5.0 beta 8: this network goes past the VPN (`NetworkServers`).
+        options.direct = Prefs.networkTurn.way(Prefs.networkPlan) { _ in true } == .direct
         return options
     }
 
-    /// Writes the configuration the tunnel should run. Returns its text.
-    @discardableResult
-    func writeActiveConfig() throws -> String {
-        if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
+    /// The configuration the tunnel should run, and the rules in it.
+    func makeActiveConfig() throws -> (config: JSONValue, xray: JSONValue?, rules: [RoutingRule]) {
         let current = library.value
         guard let subscription = current.activeSubscription else {
             throw ImportError(L("Сначала добавьте сервер или подписку."))
@@ -297,6 +297,14 @@ final class LibraryStore {
         // 3.2.7: the app's tests leave by a loopback way out of their own while the
         // kill switch is on; the extension drops it when iOS holds the switch off.
         let made = try ConfigBuilder.tunnel(subscription: running, selected: selected, options: options, probeExit: Prefs.probeExit)
+        return (made.config, made.xray, options.rules)
+    }
+
+    /// Writes it for the tunnel. Returns its text.
+    @discardableResult
+    func writeActiveConfig() throws -> String {
+        if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
+        let made = try makeActiveConfig()
         let text = made.config.serialized()
         if let paths {
             try Data(text.utf8).write(to: paths.activeConfig, options: .atomic)

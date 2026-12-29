@@ -65,7 +65,7 @@ final class AutoSelectCard: UIView {
     /// Everything as it is now; seen changing when `animated`.
     func show(animated: Bool) {
         let auto = App.shared.auto, state = App.shared.tunnel.state.value
-        let on = auto.isOn, live = on && state.isOn
+        let on = auto.isOn, live = on && state.isOn && !auto.rests
         let (text, warns) = Self.line(auto, state)
         let animated = animated && window != nil && shownOn != nil
         if line.text != text {
@@ -106,6 +106,8 @@ final class AutoSelectCard: UIView {
     private static func line(_ auto: AutoSelect, _ state: TunnelState) -> (text: String, warns: Bool) {
         let count = auto.count
         if count.taking == 0 { return (L("Ни один сервер не участвует"), true) }
+        // 5.0 beta 8: its turn comes on the next network.
+        if auto.rests { return (App.shared.networks.way == .direct ? L("В этой сети без VPN") : L("В этой сети свой сервер"), false) }
         if auto.isOn, state == .reasserting { return (L("Смена сервера…"), false) }
         if auto.isOn, state == .connected, let subscription = App.shared.library.activeSubscription, let node = App.shared.library.activeNode {
             let label = App.shared.store.label(of: node, in: subscription)

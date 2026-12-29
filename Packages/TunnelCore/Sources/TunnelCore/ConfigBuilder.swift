@@ -54,6 +54,9 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
     /// unless its subscription already says how (`TLSFragment.apply`).
     public var tlsFragment = TLSFragment.off
+    /// 5.0 beta 8 (the owner): «Без VPN» on this network (`NetworkPlan.Way.direct`): the tunnel stays, and what no rule takes
+    /// leaves past the server, its names included.
+    public var direct = false
 
     public init() {}
 }
@@ -472,7 +475,7 @@ public enum ConfigBuilder {
             dnsRules.append(Self.withoutIPv6(["rule_set": ["pt-ru-domains", "pt-ru-inside"]]))
             dnsRules.append(["rule_set": ["pt-ru-domains", "pt-ru-inside"], "server": .string(DirectResolvers.russianTag)])
         }
-        if options.blockQUIC {
+        if options.blockQUIC, !options.direct {
             // After every rule that sends traffic outside the VPN, so only QUIC for
             // the server is refused; a refusal (not a silent drop, `no_drop`) makes
             // the app fall back to TCP at once instead of waiting out its timeout.
@@ -494,7 +497,7 @@ public enum ConfigBuilder {
             // Server addresses are resolved outside the tunnel, or it could not start.
             "default_domain_resolver": ["server": "dns-direct", "strategy": .string(options.dnsStrategy)],
             "rules": .array(routeRules),
-            "final": .string(selectorTag),
+            "final": .string(options.direct ? "direct" : selectorTag),
         ]
         if !ruleSets.isEmpty { route["rule_set"] = .array(ruleSets) }
 
@@ -503,7 +506,7 @@ public enum ConfigBuilder {
             "servers": .array(remoteResolvers("dns-remote", through: selectorTag, options)
                 + ruleResolvers.flatMap { remoteResolvers($0.tag, through: $0.detour, options) }
                 + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])),
-            "final": "dns-remote",
+            "final": .string(options.direct ? "dns-direct" : "dns-remote"),
             "strategy": .string(options.dnsStrategy),
         ]
         if !dnsRules.isEmpty { dns["rules"] = .array(dnsRules) }
