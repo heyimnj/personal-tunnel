@@ -140,38 +140,13 @@ enum Trial {
     /// Read on every frame of the list's layout (`headerHeight`).
     static var servers: Servers { .strip }
 
-    /// PTLab 3.43 (the owner, 29.12): «Автовыбор» in the servers' panel, on Home and in the settings. In PTLab only, until
-    /// its look is chosen; the classic style keeps its own.
-    static var auto: Bool {
-        #if LAB
-        return Prefs.style == .minimal
-        #else
-        return false
-        #endif
-    }
-
-    /// Where it stands in the panel: a card over the subscriptions, chosen as a server is; that card with a switch;
-    /// a button in the panel's head.
-    enum AutoPanel: String, CaseIterable { case card, toggle, button }
-    static let autoPanelKey = "pt.lab.trial.autoPanel"
-    static var autoPanel: AutoPanel { UserDefaults.standard.string(forKey: autoPanelKey).flatMap(AutoPanel.init(rawValue:)) ?? .card }
-
-    /// How Home says that the server was chosen by itself: a small sign beside its name; a line of its own under it.
-    enum AutoHome: String, CaseIterable { case sign, line }
-    static let autoHomeKey = "pt.lab.trial.autoHome"
-    static var autoHome: AutoHome { UserDefaults.standard.string(forKey: autoHomeKey).flatMap(AutoHome.init(rawValue:)) ?? .sign }
-
-    /// Whether its page in the settings has the switch too, or it is turned on in the panel only.
-    static let autoSwitchKey = "pt.lab.trial.autoSwitch"
-    static var autoSwitch: Bool { UserDefaults.standard.bool(forKey: autoSwitchKey) }
-
     /// A subscription's own colour (the «strip» edge and bar, the «tinted» card).
     static func tint(_ id: Int64) -> UIColor {
         let colors: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemPink, .systemTeal, .systemIndigo]
         return colors[Int(UInt64(bitPattern: id) % UInt64(colors.count))]
     }
 
-    static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)|\(autoPanel.rawValue)" }
+    static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)" }
 
     static func set(_ value: Any, for key: String) {
         UserDefaults.standard.set(value, forKey: key)
@@ -727,9 +702,10 @@ enum TrialSettings {
         let groups: [(String, [Item])] = [
             (L("Оформление"), [appearance]),
             // PTLab 3.43 (the owner, 29.12): «Автовыбор сервера» beside the subscriptions; by the approved mock-up the group is «Серверы» then.
-            (Trial.auto ? L("Серверы") : L("Данные"), [
+            (L("Серверы"), [
                 item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
-            ] + (Trial.auto ? [item("shuffle", L("Автовыбор сервера"), L("Автовыбор"), onOff(App.shared.auto.isOn), .systemTeal) { AutoSelectViewController() }] : [])),
+                item("shuffle", L("Автовыбор сервера"), L("Автовыбор"), onOff(App.shared.auto.isOn), .systemTeal) { AutoSelectViewController() },
+            ]),
             (L("Соединение"), [
                 item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController() },
                 ads,

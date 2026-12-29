@@ -403,6 +403,7 @@ final class App {
             guard let error else {
                 self.runningServers = target
                 self.core.note(L("Сервер сменён без перезапуска VPN."))
+                self.auto.arrived()
                 return
             }
             // 3.3 beta 4: the tunnel has started again meanwhile (iOS brings it back
@@ -418,7 +419,7 @@ final class App {
 
     func connect() {
         reconnecting = false
-        guard !Trial.auto || auto.prepare() else {
+        guard auto.prepare() else {
             notice.value = L("В автовыборе не участвует ни один сервер. Отметьте серверы в настройках автовыбора.")
             return
         }
@@ -436,19 +437,18 @@ final class App {
     /// on the new server, so nothing keeps running on the previous one.
     func select(node: String, in subscription: Int64) { choose(node, in: subscription, byHand: true) }
 
-    /// PTLab 3.43: the same for «Автовыбор», which stays on.
+    /// The same for «Автовыбор», which stays on.
     func goOver(to node: String, in subscription: Int64) { choose(node, in: subscription, byHand: false) }
 
     private func choose(_ node: String, in subscription: Int64, byHand: Bool) {
         let current = library.activeSubscription
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
         let wasAuto = Prefs.autoSelect
-        // With the core's own automatic selection the tunnel runs all of them.
-        let changed = current?.id != subscription || previousNode != node || wasAuto && !Trial.auto
+        let changed = current?.id != subscription || previousNode != node
         if byHand { Prefs.autoSelect = false }
         latency.cancel()
         store.update { $0.select(node: node, in: subscription) }
-        if byHand, wasAuto, Trial.auto { auto.changed.fire() }
+        if byHand, wasAuto { auto.changed.fire() }
         remember(node, in: subscription)
         // PTLab 2.98 (the owner: the chosen server changed about a second after the tap): the
         // core's configuration was written in the same moment as the list showed the choice,
@@ -484,6 +484,7 @@ final class App {
             try store.writeActiveConfig()
         } catch {
             notice.value = error.localizedDescription
+            auto.stay()
             return
         }
         if changed { switchServer() }
@@ -915,8 +916,10 @@ final class App {
     }
 
     /// One server's ping: joins a running test instead of stopping it.
-    func ping(node: ServerNode, in subscription: Subscription) {
-        latency.add([(subscription: subscription, node: node)], tunnelSubscription: tunnelSubscription, tunnelUp: tunnel.state.value != .disconnected)
+    func ping(node: ServerNode, in subscription: Subscription) { ping(more: [(subscription, node)]) }
+
+    func ping(more nodes: [(Subscription, ServerNode)]) {
+        latency.add(nodes.map { (subscription: $0.0, node: $0.1) }, tunnelSubscription: tunnelSubscription, tunnelUp: tunnel.state.value != .disconnected)
     }
 }
 

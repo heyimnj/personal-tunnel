@@ -1021,8 +1021,8 @@ enum LabFilm {
         exit(0)
     }
 
-    /// PTLab 3.43, alone: «Автовыбор» in the panel, on Home and in the settings, each of its variants, and a server that
-    /// stops answering. In Russian on light, the main of it in English on dark.
+    /// PTLab 3.43, alone: «Автовыбор» in the panel, on Home and in the settings, and a server that stops answering. In
+    /// Russian on light, the main of it in English on dark.
     @MainActor
     private static func auto(_ window: UIWindow) async {
         await pause(2.5)
@@ -1037,10 +1037,6 @@ enum LabFilm {
         Prefs.expandedSubscriptions = []
         TunnelController.connectTime = 1.2
         TunnelController.stopTime = 0.3
-        func variant(_ panel: Trial.AutoPanel, _ layout: String = "bottom") {
-            Trial.set(panel.rawValue, for: Trial.autoPanelKey)
-            if Prefs.serversLayout != layout { Prefs.serversLayout = layout }
-        }
         /// What is in use, and whether that is the fastest of those taking part that have not fallen.
         func inUse(_ when: String) {
             guard let subscription = app.library.activeSubscription, let node = app.library.activeNode else { return print("FILM: \(when): no server") }
@@ -1070,9 +1066,7 @@ enum LabFilm {
             app.tunnel.stop()
             app.auto.turn(false)
             app.auto.choice = AutoChoice()
-            Trial.set("sign", for: Trial.autoHomeKey)
-            Trial.set(false, for: Trial.autoSwitchKey)
-            variant(.card)
+            Prefs.serversLayout = "bottom"
             await pause(2)
             if let slow = subscription(9) { app.select(node: slow.nodes[0].id, in: slow.id) }
             say("home, by hand")
@@ -1096,8 +1090,8 @@ enum LabFilm {
                     await pause(1)
                 }
                 say("the server falls")
-                app.auto.serverFell()
-                await pause(3.4)
+                LabPing.fall()
+                await pause(6)
                 inUse("after it fell")
                 if whole {
                     say("the order of servers")
@@ -1111,16 +1105,10 @@ enum LabFilm {
             say("home")
             await pause(1.6)
             say("home, the server falls")
-            app.auto.serverFell()
-            await pause(whole ? 9 : 3)
+            LabPing.fall()
+            await pause(whole ? 12 : 6)
             inUse("after another one fell")
-            Trial.set("line", for: Trial.autoHomeKey)
-            say("home, a line of its own")
-            await pause(2)
             app.tunnel.stop()
-            say("home, off, a line of its own")
-            await pause(2)
-            Trial.set("sign", for: Trial.autoHomeKey)
             say("home, off")
             await pause(2)
             app.connect()
@@ -1130,18 +1118,17 @@ enum LabFilm {
             await pause(1)
 
             if whole {
-                for (panel, layout, name) in [(Trial.AutoPanel.toggle, "bottom", "the card with a switch"), (.button, "bottom", "the button"), (.button, "header", "the button, layout 1"),
-                                              (.card, "header", "the card, layout 1"), (.card, "search", "the card, layout 3")] {
-                    variant(panel, layout)
+                for (layout, name) in [("header", "layout 1"), ("search", "layout 3")] {
+                    Prefs.serversLayout = layout
                     await pause(1.4)
                     app.auto.turn(false)
                     guard let shown = await open(name + ", off", 0.9) else { continue }
                     say(name + ", on")
-                    if let button = view(AutoSelectButton.self, in: shown.view) { button.sendActions(for: .touchUpInside) } else { view(AutoSelectCard.self, in: shown.view)?.onTurn?(true) }
+                    view(AutoSelectCard.self, in: shown.view)?.onTurn?(true)
                     await pause(1.5)
                     await close()
                 }
-                variant(.card)
+                Prefs.serversLayout = "bottom"
                 await pause(1.4)
             }
 
@@ -1177,15 +1164,6 @@ enum LabFilm {
             await pause(2)
             app.auto.choice.switching = .faster
             await pause(1.6)
-            if whole {
-                Trial.set(true, for: Trial.autoSwitchKey)
-                settings.rebuild()
-                await pause(0.8)
-                top(settings)
-                say("its page with the switch")
-                await pause(2)
-                Trial.set(false, for: Trial.autoSwitchKey)
-            }
             if let big = subscription(100) {
                 let servers = AutoServersViewController(big)
                 pages.pushViewController(servers, animated: true)
@@ -1264,7 +1242,7 @@ enum LabFilm {
                 await ready()
                 await part("\(way): connects on Home", 4.4) { app.toggleConnection() }
                 await part("\(way): another server, on Home", 3) {
-                    if way == "auto" { app.auto.serverFell() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
+                    if way == "auto" { LabPing.fall() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
                 }
                 await part("\(way): disconnects", 2) { app.toggleConnection() }
                 if way == "auto" { app.auto.turn(false) }
@@ -1276,7 +1254,7 @@ enum LabFilm {
                 await part("\(way): the panel opens", 1.4) { home.present(MinimalServersViewController.wrapped(), animated: true) }
                 await part("\(way): connects in the panel", 5) { app.toggleConnection() }
                 await part("\(way): another server, in the panel", 3) {
-                    if way == "auto" { app.auto.serverFell() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
+                    if way == "auto" { LabPing.fall() } else { app.select(node: small.nodes[round % 3].id, in: small.id) }
                 }
                 await part("\(way): the panel closes, disconnects", 2.6) {
                     home.dismiss(animated: true)

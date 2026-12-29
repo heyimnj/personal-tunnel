@@ -458,14 +458,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             search.topAnchor.constraint(equalTo: subtitle.bottomAnchor, constant: 12), search.heightAnchor.constraint(equalToConstant: 44),
             search.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 16), search.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16),
         ])
-        if let autoButton {
-            autoButton.translatesAutoresizingMaskIntoConstraints = false
-            bar.addSubview(autoButton)
-            NSLayoutConstraint.activate([
-                autoButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16), autoButton.heightAnchor.constraint(equalToConstant: 36),
-                autoButton.centerYAnchor.constraint(equalTo: title.bottomAnchor),
-            ])
-        }
 
         pingItem.addTarget(self, action: #selector(pingTapped), for: .touchUpInside)
         // 3.6.12 (the owner): the order opens the same menu as «Ещё» (`HoldMenuView`),
@@ -645,12 +637,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         sortButton.setContentHuggingPriority(.required, for: .horizontal)
         pingButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let pills = UIStackView(.horizontal, spacing: 8, alignment: .fill, [pingButton, sortButton, moreGlass])
-        if let autoButton {
-            // Beside the «+»: between the capsules it cuts the order's name short.
-            autoButton.translatesAutoresizingMaskIntoConstraints = false
-            bar.addSubview(autoButton)
-        }
-        let last: UIView = autoButton ?? plusButton
 
         for item in [grabber, title, subtitle, plusButton, pills] as [UIView] {
             item.translatesAutoresizingMaskIntoConstraints = false
@@ -662,21 +648,15 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             grabber.topAnchor.constraint(equalTo: bar.topAnchor, constant: 7), grabber.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             grabber.widthAnchor.constraint(equalToConstant: 36), grabber.heightAnchor.constraint(equalToConstant: 5),
             title.topAnchor.constraint(equalTo: bar.topAnchor, constant: 24), title.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 20),
-            title.trailingAnchor.constraint(lessThanOrEqualTo: last.leadingAnchor, constant: -12),
+            title.trailingAnchor.constraint(lessThanOrEqualTo: plusButton.leadingAnchor, constant: -12),
             subtitle.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 1), subtitle.leadingAnchor.constraint(equalTo: title.leadingAnchor),
-            subtitle.trailingAnchor.constraint(lessThanOrEqualTo: last.leadingAnchor, constant: -12),
+            subtitle.trailingAnchor.constraint(lessThanOrEqualTo: plusButton.leadingAnchor, constant: -12),
             plusButton.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16), plusButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
             plusButton.widthAnchor.constraint(equalToConstant: 52), plusButton.heightAnchor.constraint(equalToConstant: 52),
             pills.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 16), pills.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -16),
             pills.bottomAnchor.constraint(equalTo: bar.bottomAnchor, constant: -10), pills.heightAnchor.constraint(equalToConstant: 50),
             moreGlass.widthAnchor.constraint(equalToConstant: 50),
         ])
-        if let autoButton {
-            NSLayoutConstraint.activate([
-                autoButton.trailingAnchor.constraint(equalTo: plusButton.leadingAnchor, constant: -8), autoButton.centerYAnchor.constraint(equalTo: plusButton.centerYAnchor),
-                autoButton.widthAnchor.constraint(equalToConstant: 52), autoButton.heightAnchor.constraint(equalToConstant: 52),
-            ])
-        }
         list.contentInset.top = barHeight + 6
         list.verticalScrollIndicatorInsets.top = barHeight + 6
         showBar()
@@ -1166,13 +1146,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     // MARK: «Автовыбор» (PTLab 3.43)
 
-    /// A card over the subscriptions, or a button in the head (`Trial.autoPanel`; the head of «C» has no room for one).
-    private var autoCard: AutoSelectCard?
-    private lazy var autoButton: AutoSelectButton? = Trial.auto && Trial.autoPanel == .button && layout != .search ? AutoSelectButton(named: layout == .bottom) : nil
+    /// Over the subscriptions, in every layout.
+    private let autoCard = AutoSelectCard()
 
     private func buildAuto() {
-        guard Trial.auto else { return }
-        let turn = { [weak self] (on: Bool) in
+        autoCard.onTurn = { [weak self] on in
             guard let self else { return }
             let auto = App.shared.auto
             // None takes part: they are to be chosen first.
@@ -1184,26 +1162,17 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             Haptics.item()
             auto.turn(on)
         }
-        if let autoButton {
-            autoButton.onTurn = turn
-            autoButton.onOpen = { [weak self] in self?.openAuto() }
-        } else {
-            let card = AutoSelectCard(Trial.autoPanel == .toggle ? .toggle : .card)
-            card.onTurn = turn
-            card.onOpen = { [weak self] in
-                Haptics.item()
-                self?.openAuto()
-            }
-            list.addSubview(card)
-            autoCard = card
-            placeAuto()
+        autoCard.onOpen = { [weak self] in
+            Haptics.item()
+            self?.openAuto()
         }
+        list.addSubview(autoCard)
+        placeAuto()
         App.shared.auto.changed.observe(self) { [weak self] in self?.changed { self?.showAuto() } }
     }
 
     /// Between the search and the first subscription; what is searched for has nothing to do with it.
     private func placeAuto() {
-        guard let autoCard else { return }
         autoCard.hide(!query.isEmpty)
         list.above = query.isEmpty ? AutoSelectCard.height + ServerListView.gap : 0
         let frame = CGRect(x: ServerListView.margin, y: searchSlot, width: max(0, list.bounds.width - 2 * ServerListView.margin), height: AutoSelectCard.height)
@@ -1212,9 +1181,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     /// Servers are being picked or put in order: it is out of play.
     private func setAside(_ aside: Bool, animated: Bool) {
-        guard let part: UIView = autoCard ?? autoButton, part.isUserInteractionEnabled == aside else { return }
-        part.isUserInteractionEnabled = !aside
-        UIView.animate(withDuration: animated ? 0.3 : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { part.alpha = aside ? 0.35 : 1 }
+        guard autoCard.isUserInteractionEnabled == aside else { return }
+        autoCard.isUserInteractionEnabled = !aside
+        UIView.animate(withDuration: animated ? 0.3 : 0, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.autoCard.alpha = aside ? 0.35 : 1 }
     }
 
     /// Its page, where the servers that take part are chosen.
@@ -1231,9 +1200,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private var autoMark = AutoMark.off
 
     private func showAuto() {
-        guard Trial.auto else { return }
-        autoCard?.show(animated: up)
-        autoButton?.show(animated: up)
+        autoCard.show(animated: up)
         let mark: AutoMark = !App.shared.auto.isOn ? .off : App.shared.tunnel.state.value == .disconnected && !App.shared.reconnecting ? .none : .inUse
         guard mark != autoMark else { return }
         autoMark = mark

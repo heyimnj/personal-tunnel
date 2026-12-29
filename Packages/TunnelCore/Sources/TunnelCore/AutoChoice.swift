@@ -1,7 +1,7 @@
 import Foundation
 
-/// PTLab 3.43 (the owner, 26.12 and 29.12): «Автовыбор» — which servers take part in it, when it leaves one for another,
-/// and the choice itself.
+/// PTLab 3.43 (the owner, 26.12 and 29.12), 5.0 beta 7: «Автовыбор» — which servers take part in it, when it leaves one
+/// for another, and the choice itself.
 public struct AutoChoice: Codable, Equatable, Sendable {
     public typealias Key = RuleGroup.ServerKey
 
@@ -148,11 +148,49 @@ public struct AutoChoice: Codable, Equatable, Sendable {
         return fastest?.key ?? untested
     }
 
+    /// Whom to ask once the server in use has stopped answering, `limit` at most. One of each subscription is always among
+    /// them, as a provider may be down as a whole (its key has run out, say). The likeliest come first: the fastest by
+    /// their last pings, then those nobody has tested, each subscription's in turn, last those that did not answer then.
+    public func candidates(of subscriptions: [Subscription], but left: Set<Key> = [], limit: Int, result: (Key) -> ProbeResult?) -> [Key] {
+        var answered: [(key: Key, delay: Int)] = []
+        var untested: [[Key]] = [], silent: [[Key]] = []
+        for subscription in subscriptions {
+            let part = part(of: subscription.id)
+            guard part.isOn else { continue }
+            var new: [Key] = [], mute: [Key] = []
+            for node in subscription.nodes where part.picks(node.id) {
+                let key = Key(subscription: subscription.id, server: node.id)
+                guard !left.contains(key) else { continue }
+                switch result(key) {
+                case let .delay(delay)?: answered.append((key, delay))
+                case nil: new.append(key)
+                case .failed?: mute.append(key)
+                }
+            }
+            untested.append(new)
+            silent.append(mute)
+        }
+        let all = answered.sorted { $0.delay < $1.delay }.map(\.key) + Self.inTurn(untested) + Self.inTurn(silent)
+        var seen: Set<Int64> = []
+        let first = Array(all.filter { seen.insert($0.subscription).inserted }.prefix(limit))
+        let taken = Set(first)
+        return first + all.lazy.filter { !taken.contains($0) }.prefix(limit - first.count)
+    }
+
+    private static func inTurn(_ lists: [[Key]]) -> [Key] {
+        (0 ..< (lists.map(\.count).max() ?? 0)).flatMap { row in lists.compactMap { row < $0.count ? $0[row] : nil } }
+    }
+
+    /// Whether the server takes part, and is still there.
+    public func holds(_ key: Key, in subscriptions: [Subscription]) -> Bool {
+        has(key.server, in: key.subscription) && subscriptions.contains { $0.id == key.subscription && $0.node(key.server) != nil }
+    }
+
     /// What to go over to from the server in use; nil: it stays. One that takes no part any more is left at once.
     /// `failed`: did not answer lately, whatever their last ping was.
     public func next(from current: Key, of subscriptions: [Subscription], but failed: Set<Key> = [], result: (Key) -> ProbeResult?) -> Key? {
         let now = result(current)
-        var stays = has(current.server, in: current.subscription) && subscriptions.contains { $0.id == current.subscription && $0.node(current.server) != nil }
+        var stays = holds(current, in: subscriptions)
         if case .failed? = now { stays = false }
         let others = failed.union([current])
         guard stays, !failed.contains(current) else { return best(of: subscriptions, but: others, result: result) }

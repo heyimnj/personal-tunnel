@@ -387,7 +387,7 @@ final class RuleEditorViewController: FormViewController {
 
     static func scopeNote(_ scope: RuleGroup.Scope) -> String {
         scope.picked == nil ? L("Правило действует при любом подключении.")
-            : L("Правило действует, только когда VPN подключён к выбранной подписке или серверу. С «Автовыбором» правило для серверов действует, если выбранный сервер есть в подключённой подписке.")
+            : L("Правило действует, только когда VPN подключён к выбранной подписке или серверу.")
     }
 
     /// Subscriptions (those with servers; 1.x's empty ones are left out) each fold open:

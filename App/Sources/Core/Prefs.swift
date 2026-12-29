@@ -445,7 +445,7 @@ enum Prefs {
         }
     }
 
-    /// «Автовыбор» instead of the manually chosen server.
+    /// «Автовыбор» (`AutoSelect`) chooses the server, not the owner.
     static var autoSelect: Bool {
         get { bool("pt.autoSelect", false) }
         set { if newValue != autoSelect { defaults.set(newValue, forKey: "pt.autoSelect") } }
@@ -489,8 +489,8 @@ enum Prefs {
         options.bypassRussia = bypassRussia
         options.bypassPrivate = localNetwork
         options.blockQUIC = blockQUIC
-        // PTLab 3.43: with `Trial.auto` the app chooses, and the tunnel runs the server chosen.
-        options.autoSelect = autoSelect && !Trial.auto
+        // 5.0 beta 7: «Автовыбор» chooses in the app (`AutoSelect`), and the tunnel runs the one server chosen: the
+        // core's own group (`autoSelect`), as in 1.x, held and tested every server of the subscription.
         options.directResolvers = DirectResolvers.addresses(directResolvers)
         options.dnsServer = TunnelDNS.address(tunnelDNS, custom: tunnelDNSCustom)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).

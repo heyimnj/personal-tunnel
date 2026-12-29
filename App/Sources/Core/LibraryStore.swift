@@ -275,10 +275,9 @@ final class LibraryStore {
         options.subscriptionHosts = Array(Set(current.subscriptions.filter(\.isRemote).compactMap { subscription in
             subscription.url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() }
         })).sorted()
-        // 3.7 beta 6: the rules for this connection (all, this subscription, this server;
-        // with automatic selection a server's rule holds when the server is in it).
+        // 3.7 beta 6: the rules for this connection (all, this subscription, this server).
         options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
-                                          selected: options.autoSelect ? nil : current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id))
+                                          selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id))
         options.ruleServers = current.servers(for: options.rules)
         return options
     }
@@ -293,7 +292,7 @@ final class LibraryStore {
         }
         let options = tunnelOptions(on: subscription)
         let selected = current.selectedNodeID(in: subscription)
-        // 3.1.6: only what the tunnel runs (the chosen server, or all with automatic selection).
+        // 3.1.6: only what the tunnel runs, the chosen server.
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         // 3.2.7: the app's tests leave by a loopback way out of their own while the
         // kill switch is on; the extension drops it when iOS holds the switch off.

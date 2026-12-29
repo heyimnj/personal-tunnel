@@ -1,11 +1,13 @@
 import Foundation
 import TunnelCore
+import UIKit
 
-/// PTLab 3.43 (the owner, 29.12): «Автовыбор» — the app chooses the server by itself among those that take part
+/// PTLab 3.43 (the owner, 29.12), 5.0 beta 7: «Автовыбор» — the app chooses the server by itself among those that take part
 /// (`AutoChoice`), and goes over to another one when it does not answer. The server in use is the library's choice, as
 /// one chosen by hand is: the lists, Home, the rules and the tunnel all go by it. `Prefs.autoSelect` says who chose it.
 ///
-/// In PTLab only so far (`Trial.auto`), where the delays and the failures are pretended.
+/// It never tests all the servers by itself: it goes by the last pings the owner asked for. Only when the server in use
+/// has fallen are a few of the others asked (`search`). While the app is closed nothing of this works.
 final class AutoSelect {
     typealias Key = AutoChoice.Key
 
@@ -23,23 +25,37 @@ final class AutoSelect {
     private var going: Reason?
     private var silence: DispatchWorkItem?
     private var check: DispatchWorkItem?
-    /// Did not answer since the VPN is on: it does not come back to them.
-    private var fallen: Set<Key> = []
 
     init(_ app: App) {
         self.app = app
         // Each after everyone else has heard of it: the server may change there and then.
         app.health.state.observe(self, fireNow: false) { [weak self] state in
-            if state == .failing { DispatchQueue.main.async { self?.serverFell() } }
+            DispatchQueue.main.async { if state == .failing { self?.serverFell() } else if state == .ok { self?.serverAnswers() } }
+        }
+        app.latency.changed.observe(self, fireNow: false) { [weak self] _ in
+            guard let self, self.search != nil else { return }
+            DispatchQueue.main.async { self.decide() }
         }
         app.latency.progress.observe(self, fireNow: false) { [weak self] progress in
-            if !progress.running { DispatchQueue.main.async { self?.look() } }
+            guard !progress.running else { return }
+            DispatchQueue.main.async {
+                self?.decide()
+                self?.look()
+            }
         }
         app.tunnel.state.observe(self, fireNow: false) { [weak self] in self?.follow($0) }
         app.store.library.observe(self, fireNow: false) { [weak self] _ in self?.tidy() }
+        // Off the screen the app stands still: what it was told before is old news once it is back.
+        let center = NotificationCenter.default
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.stopSearch() }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            // The end of a change may have passed unseen.
+            self?.arrived()
+            self?.searchLater(10)
+        }
     }
 
-    var isOn: Bool { Trial.auto && Prefs.autoSelect }
+    var isOn: Bool { Prefs.autoSelect }
 
     // MARK: Who takes part
 
@@ -82,7 +98,7 @@ final class AutoSelect {
         Prefs.autoSelect = on
         Prefs.autoServer = nil
         // With the VPN on the server stays while it answers. The fastest one is chosen as the VPN connects next.
-        if on { look() }
+        if on { look() } else { stopSearch() }
         changed.fire()
     }
 
@@ -91,44 +107,42 @@ final class AutoSelect {
         guard isOn else { return true }
         let subscriptions = subscriptions, choice = choice
         guard choice.count(in: subscriptions) > 0 else { return false }
-        fallen = []
         // The one it chose last answers, as far as is known: no change without need. One chosen by hand is not kept.
-        let next: Key?
         if let current, Prefs.autoServer == Self.text(current) {
-            next = choice.next(from: current, of: subscriptions, result: result)
-        } else {
-            next = choice.best(of: subscriptions, current: current, result: result)
+            if let next = choice.next(from: current, of: subscriptions, but: resting, result: known) { take(next) }
+            return true
         }
-        if let next, next != current {
+        let best = choice.best(of: subscriptions, but: resting, current: current, result: known)
+        if let best { take(best) }
+        // With no ping to go by it is no choice yet: it is made as the VPN connects next.
+        if best.flatMap(known)?.milliseconds == nil { Prefs.autoServer = nil }
+        return true
+    }
+
+    private func take(_ next: Key) {
+        if next != current {
             app.store.update { $0.select(node: next.server, in: next.subscription) }
             app.remember(next.server, in: next.subscription)
         }
         hold()
-        return true
-    }
-
-    /// The server in use does not answer: the best of the others; with none left it stays.
-    func serverFell() {
-        guard isOn, going == nil, app.tunnel.state.value == .connected, let current else { return }
-        fallen.insert(current)
-        guard let next = choice.next(from: current, of: subscriptions, but: fallen, result: result) else {
-            app.core.note(L("Автовыбор: сервер не отвечает, а других участвующих нет."), level: 3)
-            return
-        }
-        go(to: next, .silent)
     }
 
     /// Whether another server should be in its place: it takes no part any more, or there is a faster one and that is enough.
     private func look() {
-        guard isOn, going == nil, app.tunnel.state.value == .connected, let current else { return }
-        // One lost ping of the server in use is no silence: `health` asks twice.
-        let result = { [unowned self] (key: Key) -> ProbeResult? in
-            let known = self.result(key)
-            if key == current, case .failed? = known { return nil }
-            return known
+        guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
+        guard choice.holds(current, in: subscriptions) else {
+            seek(.out)
+            return
         }
-        guard let next = choice.next(from: current, of: subscriptions, but: fallen, result: result) else { return }
-        go(to: next, choice.has(current.server, in: current.subscription) ? .faster : .out)
+        let result = { [unowned self] (key: Key) -> ProbeResult? in
+            let new = self.recent(key, 600)
+            // One lost ping of the server in use is no silence: `health` asks twice.
+            if key == current, case .failed? = new { return nil }
+            return new
+        }
+        // Compared by the ping that has just ended, not by what a server showed hours ago. It answers, so it rests no more.
+        guard let next = choice.next(from: current, of: subscriptions, but: resting.subtracting([current]), result: result), result(next) != nil else { return }
+        go(to: next, .faster)
     }
 
     private func go(to next: Key, _ reason: Reason) {
@@ -141,20 +155,160 @@ final class AutoSelect {
         hold()
     }
 
+    // MARK: The server in use is silent
+
+    /// How many of the others are asked at a time.
+    private static let asks = 10
+    /// The fastest of those that have answered by now is taken; with none, the slow ones have until `patience`.
+    private static let haste: TimeInterval = 4
+    private static let patience: TimeInterval = 10
+
+    private struct Search {
+        let from: Key
+        let why: Reason
+        let asked: [Key]
+        let began = Date()
+        /// Whether the server in use has answered after all; nil: it is still asked.
+        var back: Bool?
+    }
+
+    private var search: Search?
+    /// Asked in vain since it fell: others come next.
+    private var inVain: Set<Key> = []
+    private var again: DispatchWorkItem?
+    /// Did not answer in the tunnel, and when: for a while it does not come back to them, whatever their pings say.
+    private var fallen: [Key: Date] = [:]
+    private static let rest: TimeInterval = 10 * 60
+    private var resting: Set<Key> { Set(fallen.filter { $0.value.timeIntervalSinceNow > -Self.rest }.keys) }
+
+    func serverFell() { seek(.silent) }
+
+    /// The likeliest of the others are asked first: their last pings may be hours old, and with no network at all none of
+    /// them answers either. The server then stays: its address does not change for nothing.
+    private func seek(_ why: Reason) {
+        guard isOn, going == nil, search == nil, app.tunnel.state.value == .connected, let current else { return }
+        let subscriptions = subscriptions, choice = choice, left = resting.union([current])
+        var asked = choice.candidates(of: subscriptions, but: left.union(inVain), limit: Self.asks, result: known)
+        if asked.isEmpty, !inVain.isEmpty {
+            // Every one has been asked by now: from the beginning.
+            inVain = []
+            asked = choice.candidates(of: subscriptions, but: left, limit: Self.asks, result: known)
+        }
+        let nodes = asked.compactMap { key in subscriptions.first { $0.id == key.subscription }.flatMap { subscription in subscription.node(key.server).map { (subscription, $0) } } }
+        guard !nodes.isEmpty else {
+            if why == .silent { app.core.note(L("Автовыбор: сервер не отвечает, а других участвующих нет."), level: 3) }
+            return
+        }
+        if why == .silent { app.core.note(Lf("Автовыбор: сервер не отвечает, проверяются другие: %@.", "\(nodes.count)"), level: 3) }
+        let search = Search(from: current, why: why, asked: asked)
+        self.search = search
+        again?.cancel()
+        app.ping(more: nodes)
+        for wait in [Self.haste, Self.patience] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                if self?.search?.began == search.began { self?.decide() }
+            }
+        }
+        guard why == .silent else { return }
+        // And the server itself once more: it may only have been the network, gone for a moment.
+        Task { @MainActor [weak self] in
+            let probes = NetworkProbes()
+            let result = await LatencyRunner.deadline(seconds: 3) { await probes.url(tag: current.server, link: ConfigBuilder.probeURL, timeoutMs: 2500) }
+            guard let self, self.search?.began == search.began else { return }
+            self.search?.back = result.milliseconds != nil
+            self.decide()
+        }
+    }
+
+    private func decide() {
+        guard let search else { return }
+        guard isOn, going == nil, app.tunnel.state.value == .connected, current == search.from else {
+            stopSearch()
+            return
+        }
+        if search.back == true {
+            app.core.note(L("Автовыбор: сервер снова отвечает, VPN остаётся на нём."))
+            stopSearch()
+            app.health.ask()
+            return
+        }
+        let waited = Date().timeIntervalSince(search.began)
+        let all = (search.back != nil || search.why != .silent) && search.asked.allSatisfy { recent($0, waited) != nil }
+        guard all || waited >= Self.haste else { return }
+        // Any server that answered just now will do: a ping the owner has asked for may be running too.
+        let next = choice.best(of: subscriptions, but: resting.union([search.from])) { recent($0, waited + 60) ?? .failed(.timeout) }
+        guard next != nil || all || waited >= Self.patience || !app.latency.progress.value.running else { return }
+        self.search = nil
+        guard let next else {
+            inVain.formUnion(search.asked)
+            app.core.note(L("Автовыбор: другие серверы тоже не ответили — похоже, нет интернета. VPN остаётся на прежнем."), level: 3)
+            searchLater(30)
+            return
+        }
+        inVain = []
+        if search.why == .silent { fallen[search.from] = Date() }
+        go(to: next, search.why)
+    }
+
+    private func stopSearch() {
+        search = nil
+        inVain = []
+        again?.cancel()
+    }
+
+    private func serverAnswers() {
+        guard search?.why != .silent else {
+            search?.back = true
+            decide()
+            return
+        }
+        inVain = []
+        again?.cancel()
+    }
+
+    /// Once more, if there is still a reason by then.
+    private func searchLater(_ wait: TimeInterval) {
+        guard isOn else { return }
+        again?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.app.health.state.value == .failing { self.serverFell() } else { self.look() }
+        }
+        again = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    // MARK: The tunnel
+
+    /// The server that was gone over to runs, as the core says. Its state alone may say nothing: with a configuration that
+    /// runs already nothing is loaded again.
+    func arrived() {
+        guard going != nil, app.tunnel.state.value == .connected else { return }
+        follow(.connected)
+        app.health.ask()
+    }
+
+    /// The change came to nothing: the core has got no configuration for that server.
+    func stay() { going = nil }
+
     private func follow(_ state: TunnelState) {
         switch state {
         case .connected:
-            guard let going else { return }
-            self.going = nil
-            told.set(going)
-            silence?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.told.set(nil) }
-            silence = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.toldFor, execute: work)
+            if let going {
+                self.going = nil
+                told.set(going)
+                silence?.cancel()
+                let work = DispatchWorkItem { [weak self] in self?.told.set(nil) }
+                silence = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.toldFor, execute: work)
+            }
         case .disconnected:
             told.set(nil)
             // Not while the VPN only starts again on the other server.
-            if !app.reconnecting { going = nil }
+            if !app.reconnecting {
+                going = nil
+                stopSearch()
+            }
         case .connecting, .disconnecting, .reasserting:
             break
         }
@@ -177,12 +331,21 @@ final class AutoSelect {
 
     private static func text(_ key: Key) -> String { LatencyService.key(key.subscription, key.server) }
 
-    private func result(_ key: Key) -> ProbeResult? {
-        if let known = app.latency.entry(key.subscription, key.server)?.result { return known }
+    // MARK: What the pings said
+
+    /// A server's last ping; before the first one since the app started, the last delay of the day.
+    private func known(_ key: Key) -> ProbeResult? {
+        if let last = app.latency.entry(key.subscription, key.server) ?? app.latency.lastDelay(key.subscription, key.server) { return last.result }
         #if LAB
         return LabPing.steady(key.server)
         #else
         return nil
         #endif
+    }
+
+    /// Its last ping, if it is no older than that.
+    private func recent(_ key: Key, _ age: TimeInterval) -> ProbeResult? {
+        guard let entry = app.latency.entry(key.subscription, key.server), entry.date.timeIntervalSinceNow >= -age else { return nil }
+        return entry.result
     }
 }

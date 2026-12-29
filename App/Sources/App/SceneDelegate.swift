@@ -13,6 +13,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.overrideUserInterfaceStyle = Theme.userInterfaceStyle
         window.makeKeyAndVisible()
         self.window = window
+        // At work whatever the screen shows of it: the classic style has no card for it.
+        _ = App.shared.auto
         #if LAB
         LabOverlay.install(in: window)
         #endif

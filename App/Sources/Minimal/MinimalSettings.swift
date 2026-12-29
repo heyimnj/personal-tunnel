@@ -60,7 +60,7 @@ final class MinimalSettingsViewController: FormViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         // Turned on in the panel, over this page: it says so here.
-        if Trial.auto { App.shared.auto.changed.observe(self) { [weak self] in self?.rebuild() } }
+        App.shared.auto.changed.observe(self) { [weak self] in self?.rebuild() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -844,7 +844,7 @@ final class NetworkSettingsViewController: FormViewController {
                 .symbol("bolt.slash", .toggle(title: L("Без QUIC"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() })),
                 .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
             ]),
-        ] + (Trial.auto ? [] : [Self.pingSection])
+        ]
     }
 }
 

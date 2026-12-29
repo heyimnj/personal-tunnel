@@ -55,6 +55,11 @@ final class ConnectionHealth {
         state.set(.unknown)
     }
 
+    /// «Автовыбор» has just heard from the server: the ring does not wait for the next test.
+    func ask() {
+        if running, !inBackground { schedule(after: 0) }
+    }
+
     private func schedule(after delay: TimeInterval) {
         timer?.invalidate()
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in self?.check() }

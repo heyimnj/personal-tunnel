@@ -48,15 +48,7 @@ final class AutoSelectViewController: FormViewController {
         // As it is once the picking on the page of its servers is over.
         for subscription in subscriptions { choice.settle(subscription) }
 
-        var sections: [FormSection] = []
-        if Trial.autoSwitch {
-            sections.append(FormSection([
-                .symbol("shuffle", .toggle(title: L("Автовыбор"), get: { auto.isOn }, set: { auto.turn($0) })),
-                .note(Self.what),
-            ]))
-        } else {
-            sections.append(FormSection([.note(Self.what + " " + L("Включается в панели серверов."))]))
-        }
+        var sections = [FormSection([.note(L("VPN сам выбирает самый быстрый из участвующих серверов и меняет его, когда нужно.") + " " + L("Включается в панели серверов."))])]
 
         func taking(_ subscription: Subscription, _ symbol: String) -> FormRow {
             .symbol(symbol, .toggle(title: subscription.name, get: { choice.part(of: subscription.id).isOn }, set: { [weak self] on in
@@ -88,16 +80,14 @@ final class AutoSelectViewController: FormViewController {
             }
         }
         sections.append(FormSection(L("Когда менять сервер"), footer: faster
-            ? L("VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс. IP-адрес при этом меняется чаще.")
-            : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных."), [
+            ? L("VPN переходит и тогда, когда после пинга другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс. IP-адрес при этом меняется чаще. Работает, пока приложение открыто.")
+            : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных. Работает, пока приложение открыто."), [
                 way(L("Когда не отвечает"), .failure),
                 way(L("Ещё и когда есть быстрее"), .faster),
             ]))
         if !inPanel { sections.append(NetworkSettingsViewController.pingSection) }
         return sections
     }
-
-    private static var what: String { L("VPN сам выбирает самый быстрый из участвующих серверов и меняет его, когда нужно.") }
 }
 
 /// The servers of a subscription that take part in «Автовыбор»: hundreds of them, so with a search, and all or none at a tap.

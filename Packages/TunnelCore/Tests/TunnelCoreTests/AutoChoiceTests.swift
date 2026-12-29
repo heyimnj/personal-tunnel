@@ -147,6 +147,43 @@ final class AutoChoiceTests: XCTestCase {
         XCTAssertEqual(AutoChoice().next(from: Key(subscription: 1, server: "gone"), of: [one]) { _ in .delay(20) }, key(one, 0))
     }
 
+    func testWhomToAskOnceTheServerIsSilent() throws {
+        let one = try subscription(1, ["a", "b", "c", "e"]), two = try subscription(2, ["d", "f", "g"]), three = try subscription(3, ["h"])
+        var choice = AutoChoice()
+        let pings: [Key: ProbeResult] = [key(one, 0): .delay(90), key(one, 1): .failed(.timeout), key(two, 0): .delay(30), key(two, 2): .failed(.dns)]
+        // One of each subscription; then the fastest, the untested by turns, those that were silent.
+        XCTAssertEqual(choice.candidates(of: [one, two, three], limit: 10) { pings[$0] },
+                       [key(two, 0), key(one, 0), key(three, 0), key(one, 2), key(two, 1), key(one, 3), key(one, 1), key(two, 2)])
+        XCTAssertEqual(choice.candidates(of: [one, two, three], limit: 4) { pings[$0] }, [key(two, 0), key(one, 0), key(three, 0), key(one, 2)])
+        XCTAssertEqual(choice.candidates(of: [one, two, three], limit: 2) { pings[$0] }, [key(two, 0), key(one, 0)])
+        // A provider nobody has tested is asked at once, whatever the others showed.
+        let fast = try subscription(4, (1 ... 30).map { "s\($0)" })
+        let asked = choice.candidates(of: [fast, three], limit: 10) { $0.subscription == 4 ? .delay(20 + (Int($0.server.dropFirst()) ?? 0)) : nil }
+        XCTAssertEqual(asked.count, 10)
+        XCTAssertTrue(asked.contains(key(three, 0)))
+        // The next ten: again one of each that has any left.
+        XCTAssertEqual(choice.candidates(of: [one, two, three], but: [key(two, 0), key(one, 0), key(three, 0), key(one, 2)], limit: 2) { pings[$0] },
+                       [key(one, 3), key(two, 1)])
+        // Not the one in use, not those asked already, and none that takes no part.
+        choice.set(false, for: 3)
+        choice.pick(false, [one.nodes[2].id], in: 1)
+        XCTAssertEqual(choice.candidates(of: [one, two, three], but: [key(two, 0)], limit: 3) { pings[$0] }, [key(one, 0), key(two, 1), key(one, 3)])
+        XCTAssertEqual(choice.candidates(of: [], limit: 10) { pings[$0] }, [])
+        choice.set(false, for: 1)
+        choice.set(false, for: 2)
+        XCTAssertEqual(choice.candidates(of: [one, two, three], limit: 10) { pings[$0] }, [])
+    }
+
+    func testWhoIsStillThere() throws {
+        let one = try subscription(1, ["a", "b"])
+        var choice = AutoChoice()
+        XCTAssertTrue(choice.holds(key(one, 0), in: [one]))
+        XCTAssertFalse(choice.holds(key(one, 0), in: []))
+        XCTAssertFalse(choice.holds(Key(subscription: 1, server: "gone"), in: [one]))
+        choice.pick(false, [one.nodes[0].id], in: 1)
+        XCTAssertFalse(choice.holds(key(one, 0), in: [one]))
+    }
+
     func testStored() throws {
         var choice = AutoChoice(switching: .faster)
         choice.pick(false, ["x"], in: 7)

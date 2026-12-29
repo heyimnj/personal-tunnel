@@ -201,6 +201,16 @@ extension LabData {
 /// A believable delay for a server, the same for it every time (with a little
 /// jitter); now and then a server does not answer.
 enum LabPing {
+    private static let lock = NSLock()
+    private static var silent: Set<String> = []
+
+    /// 5.0 beta 7: the server in use stops answering, as long as the app runs (the flask, the films): «Автовыбор» looks for another one.
+    static func fall() {
+        guard let node = App.shared.library.activeNode else { return }
+        lock.lock(); silent.insert(node.id); lock.unlock()
+        App.shared.auto.serverFell()
+    }
+
     static func probe(_ key: String) async -> ProbeResult {
         guard let base = steady(key).milliseconds else {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
@@ -217,6 +227,8 @@ enum LabPing {
     static func steady(_ key: String) -> ProbeResult {
         let parts = key.split(separator: ":", maxSplits: 1)
         let name = parts.count == 2 && Int64(parts[0]) != nil ? parts[1] : key[...]
+        lock.lock(); defer { lock.unlock() }
+        if !silent.isEmpty, silent.contains(String(name)) { return .failed(.timeout) }
         var hash: UInt64 = 5381
         for byte in name.utf8 { hash = (hash &* 33) &+ UInt64(byte) }
         return hash % 11 == 0 ? .failed(.timeout) : .delay(45 + Int(hash % 380))

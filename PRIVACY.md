@@ -37,8 +37,8 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 |------|-------|-------------------|
 | Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при включённом «Автообновлении подписок» ещё при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
 | Ваши VPN-серверы | когда VPN включён | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
-| Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде: TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
-| `www.gstatic.com/generate_204` через сервер | при проверке задержки; при «Автовыборе» — каждые 3 минуты, пока VPN включён | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
+| Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде; при «Автовыборе» — и без неё, пока приложение открыто: до 10 серверов за раз, когда выбранный перестал отвечать. TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
+| `www.gstatic.com/generate_204` через сервер | при проверке задержки; раз в 45 секунд, пока VPN включён и приложение на экране, — отвечает ли сервер (кольцо кнопки подключения); при «Автовыборе» — ещё один раз после подключения и при поиске другого сервера, когда выбранный перестал отвечать | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
 | DNS-резолверы | пока VPN включён и при пинге | см. ниже |
 
 ### Только по вашему нажатию в «Диагностике»
@@ -61,6 +61,8 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 **Пинг при включённом VPN.** Ядро приложения, которое проверяет задержку серверов, подключается к ним по физической сети
 (Wi-Fi, сотовая): так оно измеряет сам сервер, а в туннеле для этого нет никаких обходов. С kill switch iOS ничего не
 выпускает мимо туннеля, и тогда пинг идёт через него. Сам по себе пинг не запускается: только по вашей команде.
+Исключение — «Автовыбор», если вы его включили: один раз после подключения проверяется выбранный сервер, а когда он
+перестал отвечать — до 10 других за раз, пока один из них не ответит. Всё это только пока приложение открыто.
 
 **DNS.** Имена сайтов, когда VPN включён, разрешаются **через VPN-сервер** резолвером из настройки «DNS» (по
 умолчанию Cloudflare 1.1.1.1; можно выбрать Google, Quad9, AdGuard или свой адрес): сначала обычным DNS по TCP, а если
@@ -263,8 +265,8 @@ app actually does with data. It is taken from the source code of this repository
 |-------|------|--------------|
 | A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); with “Update subscriptions automatically” on, also on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
 | Your VPN servers | while the VPN is on | your IP address and the device's traffic, over the server's protocol (details in section 7) |
-| Your servers' addresses directly | during a latency check (ping), on your command: a TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
-| `www.gstatic.com/generate_204` through a server | during a latency check; with “Auto select”, every 3 minutes while the VPN is on | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
+| Your servers' addresses directly | during a latency check (ping), on your command; with “Auto select” also without it, while the app is open: up to 10 servers at a time, when the chosen one has stopped answering. A TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
+| `www.gstatic.com/generate_204` through a server | during a latency check; every 45 seconds while the VPN is on and the app is on screen, to see whether the server answers (the connect button's ring); with “Auto select”, also once after the VPN connects and while it looks for another server because the chosen one has stopped answering | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
 | DNS resolvers | while the VPN is on, and during ping | see below |
 
 ### Only when you tap it in “Diagnostics”
@@ -286,7 +288,9 @@ The “Full privacy policy” link opens this page on `github.com` in the browse
 
 **Ping with the VPN on.** The app's own core that measures servers reaches them over the physical network (Wi-Fi,
 cellular): it measures the server itself, and the tunnel keeps no way around itself for that. With the kill switch iOS
-lets nothing around the tunnel, and then ping goes through it. Ping never starts by itself, only on your command.
+lets nothing around the tunnel, and then ping goes through it. Ping never starts by itself, only on your command. The
+exception is “Auto select”, if you turned it on: the chosen server is tested once after the VPN connects and, when it
+has stopped answering, up to 10 others at a time until one of them answers. All of that only while the app is open.
 
 **DNS.** With the VPN on, site names are resolved **through the VPN server** by the resolver of the “DNS” setting
 (Cloudflare 1.1.1.1 by default; Google, Quad9, AdGuard or an address of your own can be chosen): over plain DNS on TCP
