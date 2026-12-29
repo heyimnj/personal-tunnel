@@ -12,6 +12,8 @@ final class App {
     let tunnel = TunnelController()
     let core = CoreClient()
     let latency = LatencyService()
+    /// 5.0 beta 6: how long the app has been on screen, for the copied log.
+    let screen = ScreenWatch()
     /// 3.5: whether traffic really goes through the connected server.
     lazy var health = ConnectionHealth(tunnel: tunnel)
     /// Subscriptions being refreshed right now.
@@ -831,6 +833,7 @@ final class App {
             self.core.resetStatistics()
             DeviceIdentity.erase()
             Prefs.eraseServerData()
+            self.screen.erase()
             let group = AppGroup.defaults
             // 3.13.1 beta 3 (the owner): the traffic over time and the last session's total go too.
             let keys = [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil,

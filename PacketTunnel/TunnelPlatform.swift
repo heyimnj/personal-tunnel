@@ -2,6 +2,7 @@ import Foundation
 import Libbox
 import Network
 import NetworkExtension
+import TunnelCore
 
 /// What the sing-box core asks the extension for: the TUN device, the state of
 /// the physical network and control of the service.
@@ -157,13 +158,24 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
         lock.unlock()
         let first = DispatchSemaphore(value: 0)
         let once = OnceFlag()
-        monitor.pathUpdateHandler = { path in
+        monitor.pathUpdateHandler = { [weak provider = self.provider] path in
+            provider?.noteNetwork(TunnelPlatform.kind(path))
             TunnelPlatform.report(path, to: listener)
             if once.claim() { first.signal() }
         }
         monitor.start(queue: DispatchQueue(label: "personaltunnel.path", qos: .utility))
         // The core needs the first answer before it dials anything.
         _ = first.wait(timeout: .now() + 5)
+    }
+
+    /// 5.0 beta 6: for the hourly line of the extension's log (`NetworkUse`).
+    private static func kind(_ path: Network.NWPath) -> NetworkUse.Kind {
+        guard path.status != .unsatisfied else { return .neither }
+        switch path.availableInterfaces.first?.type {
+        case .wifi?: return .wifi
+        case .cellular?: return .cellular
+        default: return .neither
+        }
     }
 
     private static func report(_ path: Network.NWPath, to listener: any LibboxInterfaceUpdateListenerProtocol) {

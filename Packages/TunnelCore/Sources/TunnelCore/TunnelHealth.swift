@@ -137,15 +137,16 @@ public enum TunnelEvents {
 
     public static func file(_ paths: SharedPaths) -> URL { paths.data.appendingPathComponent("tunnel-events.log") }
 
-    /// Appends a line with its time, keeping the last `keep` lines. The text must
-    /// already be redacted.
+    /// Appends a line with its time, keeping `keep` lines. The text must already be redacted.
     public static func append(_ line: String, to url: URL, date: Date = Date()) {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         let entry = formatter.string(from: date) + " " + line.replacingOccurrences(of: "\n", with: " ")
         var lines = read(url)
         lines.append(entry)
-        if lines.count > keep { lines.removeFirst(lines.count - keep) }
+        // 5.0 beta 6: the oldest memory lines go first (a busy day writes hundreds, and the night's hourly lines went with
+        // them); what the crash report shows, the last forty, stays whole.
+        while lines.count > keep { lines.remove(at: lines.dropLast(40).firstIndex { $0.contains("[mem]") } ?? 0) }
         try? (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 

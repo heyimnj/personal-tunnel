@@ -471,6 +471,9 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
         // 5.0 beta 2: a call or a voice mode that stays silent leaves no error; here it shows.
         let udp = App.shared.core.udpLines
         if !udp.isEmpty { text += ["", L("Соединения UDP (звонки, голос):")] + udp }
+        // 5.0 beta 6: the lit screen is part of what iOS counts as the app's share of the battery.
+        let screen = App.shared.screen.lines
+        if !screen.isEmpty { text += ["", L("Приложение на экране, по часам:")] + screen }
         if let paths = App.shared.paths {
             // 3.5: only the last three sessions of the extension, not its events of days ago.
             let all = TunnelEvents.read(TunnelEvents.file(paths))

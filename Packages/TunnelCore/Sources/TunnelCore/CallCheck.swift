@@ -74,6 +74,8 @@ public struct UDPSession: Equatable, Sendable {
     public var started: Date
     /// Nil: still open.
     public var ended: Date?
+    /// 5.0 beta 6: nobody saw it end (`close`): `ended` is when it was last known to be open.
+    public var endUnseen = false
     /// What the core recognised (stun, dtls, quic); empty: nothing; «tcp» (5.0 beta 4): TCP to the server of a call.
     public var kind: String
     public var port: Int
@@ -92,6 +94,16 @@ public struct UDPSession: Equatable, Sendable {
         self.received = received
     }
 
+    /// 5.0 beta 6 (the owner's log: calls of hours ago stood as open, and one of them that had been answered kept the hint
+    /// about a silent call away for good): the sessions that ended out of the app's sight — while it was in the background,
+    /// or with the core that carried them. `open`: what the core still has; `lastSeen`: until when the app was watching.
+    public static func close(_ sessions: inout [String: UDPSession], except open: Set<String> = [], lastSeen: Date) {
+        for (id, session) in sessions where session.ended == nil && !open.contains(id) {
+            sessions[id]?.ended = max(lastSeen, session.started)
+            sessions[id]?.endUnseen = true
+        }
+    }
+
     /// The port of «1.2.3.4:443», «[2001:db8::1]:443», «example.com:443»; 0: none.
     public static func port(of destination: String) -> Int {
         guard let colon = destination.lastIndex(of: ":") else { return 0 }
@@ -104,7 +116,7 @@ public struct UDPSession: Equatable, Sendable {
         return String(destination[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     }
 
-    /// The last `limit` sessions, oldest first: «12:04:51 stun, 3478, vless, ↑1.2 KB ↓840 B, 14 s».
+    /// The last `limit` sessions, oldest first: «12:04:51 stun, 3478, vless, ↑1.2 KB ↓840 B, 14 s» («14+ s»: at least that long).
     public static func lines(_ sessions: [UDPSession], limit: Int = 40, now: Date = Date(), timeZone: TimeZone = .current) -> [String] {
         let clock = DateFormatter()
         clock.locale = Locale(identifier: "en_US_POSIX")
@@ -113,7 +125,7 @@ public struct UDPSession: Equatable, Sendable {
         func size(_ value: Int64) -> String { value < 1000 ? "\(value) B" : Format.bytes(value) }
         return sessions.sorted { $0.started < $1.started }.suffix(limit).map { session in
             let seconds = max(0, Int((session.ended ?? now).timeIntervalSince(session.started).rounded()))
-            var line = "\(clock.string(from: session.started)) \(session.kind.isEmpty ? "udp" : session.kind), \(session.port), \(session.way), ↑\(size(session.sent)) ↓\(size(session.received)), \(seconds) s"
+            var line = "\(clock.string(from: session.started)) \(session.kind.isEmpty ? "udp" : session.kind), \(session.port), \(session.way), ↑\(size(session.sent)) ↓\(size(session.received)), \(seconds)\(session.endUnseen ? "+" : "") s"
             if session.received == 0 { line += ", " + CoreText.t("без ответа") }
             if session.ended == nil { line += ", " + CoreText.t("открыт") }
             return line

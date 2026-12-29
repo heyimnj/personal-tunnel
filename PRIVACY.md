@@ -126,7 +126,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 |-----|-----|--------|----------|
 | Подписки (их адреса, цифры трафика и срока от панели), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
 | Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
-| Журнал расширения: последние 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час время процессора и трафик (`[cpu]`) и память среды Go (`[go]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
+| Журнал расширения: до 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час и при остановке время процессора и трафик (`[cpu]`), память среды Go (`[go]`), сколько минут и трафика пришлось на Wi-Fi и на сотовую сеть (`[net]`), сколько телефон спал, пробуждения и энергия процессора (`[power]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
 | Журнал Xray-core, отчёты о падениях ядра (хранятся 7 дней) | `Library/Caches/…` в App Group | то же | нет |
 | Данные версии 1.x, если вы обновлялись с неё | App Group: `settings.db`, `configs/` — не удаляются при обновлении | то же | нет |
 | HWID | Keychain, «только на этом устройстве» | Keychain iOS | нет |
@@ -134,6 +134,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 | «Мои сети» — названия ваших сетей Wi-Fi для автоподключения (3.2.11); приложение читает название текущей сети, только когда открыт этот экран или вы выключаете VPN, и никуда его не отправляет | настройки приложения (UserDefaults) | — | да |
 | Шрифт, который вы выбрали сами | папка приложения `Application Support/Fonts` | — | да |
 | Последние результаты пинга (задержка и время проверки по названию сервера), чтобы плитка задержки не пустела после запуска | настройки приложения (UserDefaults), в резервную копию приложения не входят | — | да |
+| Сколько приложение было на экране, по часам за двое суток: минуты, число открытий, время процессора и энергия. Нужно, чтобы понять, на что уходит батарея; попадает только в журнал, который вы скопируете | настройки приложения (UserDefaults), в резервную копию приложения не входит | — | да |
 | Трафик по времени (общие суммы раз в 2 минуты, до полутора суток), итог последнего сеанса (начало, конец, объём), суммы трафика при перезагрузке ядра; без адресов и сайтов | общие настройки приложения и расширения (App Group) | — | да |
 | Статистика по сайтам и маршрутам (сколько трафика ушло на каждый сайт и через какой сервер), список соединений, журнал ядра на экране | только в памяти приложения и VPN-расширения, на диск не пишутся; пропадают при выключении VPN | — | — |
 
@@ -155,8 +156,8 @@ HWID, блокировки приложения, своего шрифта, па
 **Как удалить всё.** *Настройки → Конфиденциальность → «Удалить все данные»*. VPN отключается, его настройка удаляется
 из iOS, стираются подписки и серверы, статистика, результаты пинга, журналы, отчёты о падениях, копии конфигурации,
 данные 1.x, временные файлы, HWID в Keychain и скопированная приложением ссылка, если она ещё в буфере. Настройки
-интерфейса и сети остаются, в том числе «Мои сети» и правила. Суммы трафика по времени и итог последнего сеанса тоже
-стираются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
+интерфейса и сети остаются, в том числе «Мои сети» и правила. Суммы трафика по времени, итог последнего сеанса и время
+приложения на экране тоже стираются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
 стирает.
 
 ## 5. Журналы
@@ -164,10 +165,12 @@ HWID, блокировки приложения, своего шрифта, па
 - Ядро пишет только предупреждения и ошибки. «Подробный журнал для диагностики» в меню «Журнала службы» включает
   запись каждого соединения на 30 минут и выключается сам, даже если приложение закрыто. «Подробный журнал» — каждый
   пакет, для разработки.
-- Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (последние 200 строк: запуски, остановки,
-  память, раз в час — время процессора, трафик и память среды Go) хранится в файле. Сами они никуда не отправляются.
+- Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (до 200 строк: запуски, остановки, память,
+  раз в час — время процессора, трафик, сеть Wi-Fi или сотовая, сон телефона, пробуждения и энергия процессора, память
+  среды Go) хранится в файле. Сами они никуда не отправляются.
 - В скопированный журнал входят последние 40 соединений UDP (через него идут звонки): время, протокол, порт, путь (через
   VPN или напрямую), сколько отправлено и получено. Без имён сайтов и адресов; приложение держит их только в памяти.
+  В нём же — сколько само приложение было на экране, по часам за двое суток.
 - При копировании журнала, отчёта о падении или результата диагностики текст проходит через фильтр. Вырезаются:
   - ссылки серверов — все схемы, которые приложение понимает;
   - адреса подписок с путём или параметрами, токены после `Bearer`;
@@ -218,7 +221,7 @@ VPN прячет ваш трафик от провайдера интернет�
 
 ---
 
-Действует для **Personal Tunnel 5.0**. Дата: **27 декабря 2026 г.** При изменении
+Действует для **Personal Tunnel 5.0**. Дата: **29 декабря 2026 г.** При изменении
 поведения приложения политика обновляется вместе с ним.
 
 ---
@@ -351,7 +354,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 |------|-------|------------|------------|
 | Subscriptions (their addresses, the panel's traffic and expiry figures), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
 | The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
-| The extension's log: the last 200 lines — starts, stops, core reloads, memory (`[mem]`), hourly processor time and traffic (`[cpu]`) and Go runtime memory (`[go]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
+| The extension's log: up to 200 lines — starts, stops, core reloads, memory (`[mem]`), and hourly and at a stop: processor time and traffic (`[cpu]`), Go runtime memory (`[go]`), the minutes and traffic on Wi-Fi and on the cellular network (`[net]`), how long the phone slept, processor wake-ups and energy (`[power]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
 | Xray-core's log, core crash reports (kept 7 days) | `Library/Caches/…` in the App Group | same | no |
 | Data of version 1.x, if you updated from it | App Group: `settings.db`, `configs/`, not deleted by updates | same | no |
 | HWID | Keychain, “this device only” | iOS Keychain | no |
@@ -359,6 +362,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 | «My networks»: the names of your Wi-Fi networks for automatic connection (3.2.11); the app reads the current network's name only while that screen is open or when you turn the VPN off, and sends it nowhere | app settings (UserDefaults) | — | yes |
 | A font you picked yourself | the app's `Application Support/Fonts` folder | — | yes |
 | The latest ping results (delay and time of the check, by server name), so the delay tile is not empty after a launch | app settings (UserDefaults); not in the app's own backup file | — | yes |
+| How long the app was on screen, by the hour for two days: minutes, visits, processor time and energy. It shows where the battery goes and appears only in a log you copy | app settings (UserDefaults); not in the app's own backup file | — | yes |
 | Traffic over time (running totals every 2 minutes, up to a day and a half), the last session's summary (start, end, amount), traffic totals across core reloads; no addresses or sites | settings shared by the app and the extension (App Group) | — | yes |
 | Per-site and per-route statistics (how much traffic went to each site and through which server), the connection list, the on-screen core log | only in the memory of the app and the VPN extension, never written to disk; gone when the VPN is turned off | — | — |
 
@@ -375,19 +379,20 @@ and leave the clipboard after 2 minutes.
 **How to delete everything.** *Settings → Privacy → “Delete all data”*. The VPN disconnects and its configuration is
 removed from iOS. Erased: subscriptions and servers, statistics, ping results, logs, crash reports, configuration
 copies, 1.x data, temporary files, the HWID in the Keychain, and a link the app copied if it is still on the clipboard.
-Interface and network settings stay, “My networks” and rules among them. The traffic totals over time and the last
-session's summary are erased too. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
+Interface and network settings stay, “My networks” and rules among them. The traffic totals over time, the last
+session's summary and the app's time on screen are erased too. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
 is deleted.
 
 ## 5. Logs
 
 - The core logs only warnings and errors. “Diagnostic log” in the “Service log” menu logs every connection for 30
   minutes and turns itself off, even when the app is closed. “Verbose log” logs every packet, for development.
-- The log is shown in “Service log” (up to 1000 lines). The extension's short log (the last 200 lines: starts, stops,
-  memory and, hourly, processor time, traffic and Go runtime memory) is kept in a file. Neither is sent anywhere by
-  itself.
+- The log is shown in “Service log” (up to 1000 lines). The extension's short log (up to 200 lines: starts, stops, memory
+  and, hourly, processor time, traffic, Wi-Fi or cellular, the phone's sleep, processor wake-ups and energy, Go runtime
+  memory) is kept in a file. Neither is sent anywhere by itself.
 - A copied log also lists the last 40 UDP connections (calls use them): the time, protocol, port, way (through the VPN or
-  directly), how much was sent and received. No site names, no addresses; the app keeps them in memory only.
+  directly), how much was sent and received. No site names, no addresses; the app keeps them in memory only. It also says
+  how long the app itself was on screen, by the hour for two days.
 - When you copy the log, a crash report or a diagnostics result, the text goes through a filter. Removed:
   - server links, every scheme the app understands;
   - subscription addresses with a path or parameters, tokens after `Bearer`;
@@ -440,5 +445,5 @@ Left as it is on purpose (details in `audit/security-2026-11.md`):
 
 ---
 
-Applies to **Personal Tunnel 5.0**. Date: **27 December 2026**. The policy is updated
+Applies to **Personal Tunnel 5.0**. Date: **29 December 2026**. The policy is updated
 whenever the app's behaviour changes.

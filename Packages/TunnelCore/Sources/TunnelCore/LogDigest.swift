@@ -125,14 +125,24 @@ extension TunnelEvents {
         lines.filter(isStart).compactMap(date(of:))
     }
 
+    /// An hourly line about what the battery went on: processor time and traffic, the network, wake-ups and sleep.
+    static func isHourly(_ line: String) -> Bool {
+        ["[cpu] за ", "[net] за ", "[power] за "].contains { line.contains($0) }
+    }
+
     /// 3.5: the events worth copying — the last `sessions` starts of the
     /// extension and what followed, nothing older than `maxAge`; of the memory
-    /// lines each session keeps its highest and its last.
+    /// lines each session keeps its highest and its last. 5.0 beta 6: of the sessions
+    /// before them, the hourly lines of the last day and a half: a VPN turned off and on
+    /// a few times left nothing of the day in the copy.
     public static func digest(_ lines: [String], now: Date = Date(), sessions: Int = 3, maxAge: TimeInterval = 3 * 86_400) -> [String] {
         let oldest = now.addingTimeInterval(-maxAge)
         var recent = lines.filter { (date(of: $0) ?? now) >= oldest }
         let startIndices = recent.indices.filter { isStart(recent[$0]) }
-        if startIndices.count > sessions { recent = Array(recent[startIndices[startIndices.count - sessions]...]) }
+        if startIndices.count > sessions {
+            let first = startIndices[startIndices.count - sessions], day = now.addingTimeInterval(-36 * 3600)
+            recent = recent[..<first].filter { isHourly($0) && (date(of: $0) ?? .distantPast) >= day } + recent[first...]
+        }
         // Sessions: from one start to the next.
         var keep = Array(repeating: true, count: recent.count)
         var segment: [Int] = []

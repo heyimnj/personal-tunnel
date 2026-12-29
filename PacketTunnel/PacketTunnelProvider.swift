@@ -55,8 +55,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var earlyTrafficTimer: DispatchSourceTimer?
     /// 3.6.21: what the session's earlier core instances counted (see `TrafficCarry`).
     private var carry = TrafficCarry(started: 0)
-    /// 3.12.1: where the last `[cpu]` line left off — time, processor seconds, traffic.
-    private var usageMark: (date: Date, cpu: Double, down: Int64, up: Int64)?
+    /// 3.12.1: where the last `[cpu]` line left off — time, the process's use, the phone's sleep, traffic.
+    private var usageMark: (date: Date, use: ProcessUse, slept: Double, down: Int64, up: Int64)?
+    /// 5.0 beta 6: the network the phone is on, what went over each since the last line, and how many times the phone fell
+    /// asleep since then.
+    private var networkKind: NetworkUse.Kind?
+    private var networkUse: NetworkUse?
+    private var sleeps = 0
     /// 3.13.1 (battery): the last ten minutes of samples (every two minutes), for `idleBurn`.
     private var recentUsage: [(date: Date, cpu: Double, collecting: Double, bytes: Int64)] = []
     private var burnRestartedAt: Date?
@@ -108,6 +113,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             AppGroup.defaults.removeObject(forKey: SharedKey.tunnelStartedAt)
             self.stopping = true
             self.saveSessionSummary()
+            self.noteUsage(last: true)
             self.log("остановка, причина \(reason.rawValue)")
             self.event("остановка, причина \(reason.rawValue)")
             // 3.2.4: iOS shows the VPN off only after the completion handler. The
@@ -210,6 +216,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func sleep(completionHandler: @escaping () -> Void) {
+        queue.async { self.sleeps += 1 }
         commandServer?.pause()
         completionHandler()
     }
@@ -559,34 +566,55 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     /// 3.12.1 (battery): once an hour, on the memory timer (no wake-up of its own),
     /// the extension's processor time and traffic since the last line, in its log.
-    private func noteUsage() {
-        var usage = rusage()
-        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return }
-        func seconds(_ value: timeval) -> Double { Double(value.tv_sec) + Double(value.tv_usec) / 1_000_000 }
-        let cpu = seconds(usage.ru_utime) + seconds(usage.ru_stime)
-        let total = commandServer?.trafficTotal()
-        let down = carry.down + (total?.downlink ?? 0)
-        let up = carry.up + (total?.uplink ?? 0)
+    /// 5.0 beta 6: with the network, the wake-ups and the phone's sleep (`BatteryUse`), and
+    /// at the stop as well (`last`): up to an hour of every session was not in the log.
+    private func noteUsage(last: Bool = false) {
+        let use = ProcessUse.now(), slept = ProcessUse.phoneSlept()
+        let (down, up) = sessionTotals
         let now = Date()
         guard let mark = usageMark else {
-            usageMark = (now, cpu, down, up)
+            usageMark = (now, use, slept, down, up)
+            networkUse = NetworkUse(kind: networkKind, now: now, down: down, up: up)
+            sleeps = 0
             return
         }
-        #if TUNNEL_XRAY
-        let collecting = PtbridgeGCSeconds()
-        #else
-        let collecting = 0.0
-        #endif
-        recentUsage.append((now, cpu, collecting, down + up))
-        recentUsage.removeAll { now.timeIntervalSince($0.date) > 11 * 60 }
-        idleBurn(now: now)
+        if !last {
+            #if TUNNEL_XRAY
+            let collecting = PtbridgeGCSeconds()
+            #else
+            let collecting = 0.0
+            #endif
+            recentUsage.append((now, use.cpu, collecting, down + up))
+            recentUsage.removeAll { now.timeIntervalSince($0.date) > 11 * 60 }
+            idleBurn(now: now)
+        }
         let minutes = now.timeIntervalSince(mark.date) / 60
-        guard minutes >= 59 else { return }
-        event(UsageSpan(minutes: minutes, cpuSeconds: max(cpu - mark.cpu, 0), down: down - mark.down, up: up - mark.up).line)
+        guard minutes >= (last ? 1 : 59) else { return }
+        let spent = use.since(mark.use)
+        event(UsageSpan(minutes: minutes, cpuSeconds: spent.cpu, down: down - mark.down, up: up - mark.up).line)
         #if TUNNEL_XRAY
         event("[go] " + PtbridgeRuntimeStats())
         #endif
-        usageMark = (now, cpu, down, up)
+        if let line = networkUse?.take(now: now, down: down, up: up) { event(line) }
+        event(PowerSpan(minutes: minutes, slept: slept - mark.slept, sleeps: sleeps, use: spent).line)
+        sleeps = 0
+        usageMark = (now, use, slept, down, up)
+    }
+
+    /// The session's traffic so far: what the earlier core instances counted and what the running one has.
+    private var sessionTotals: (down: Int64, up: Int64) {
+        let total = commandServer?.trafficTotal()
+        return (carry.down + (total?.downlink ?? 0), carry.up + (total?.uplink ?? 0))
+    }
+
+    /// 5.0 beta 6: the network the phone is on now, told by the core's path monitor on its own queue.
+    func noteNetwork(_ kind: NetworkUse.Kind) {
+        queue.async {
+            guard kind != self.networkKind else { return }
+            self.networkKind = kind
+            let totals = self.sessionTotals
+            self.networkUse?.change(to: kind, now: Date(), down: totals.down, up: totals.up)
+        }
     }
 
     /// 3.13.1 (the owner's log: about 1100 s of processor an hour all night with almost

@@ -163,6 +163,9 @@ final class CoreClient {
     /// read, until the socket's buffer filled.
     private var inBackground = false
     private var wantsConnections = false
+    /// 5.0 beta 6: when the streams were opened, and how many in a row ended by themselves at once (`streamEnded`).
+    private var streamsOpened = Date.distantPast
+    private var shortStreams = 0
     private var logCounter = 0
     private let work = DispatchQueue(label: "personaltunnel.core-client", qos: .utility)
     /// Connection events and log lines are prepared here, off the main thread:
@@ -227,7 +230,11 @@ final class CoreClient {
         disconnect()
         status.value = nil
         connections.value = CoreConnections()
-        parse.async { self.store = nil; self.forgetRoutes() }
+        parse.async {
+            self.store = nil
+            self.forgetRoutes()
+            UDPSession.close(&self.udpSessions, lastSeen: self.streamSeen)
+        }
     }
 
     /// On `parse`: a new session — none of the routes counted so far are its.
@@ -375,13 +382,32 @@ final class CoreClient {
 
     private func disconnect() {
         generation += 1
-        if let client { work.async { try? client.disconnect() } }
+        if let client {
+            work.async { try? client.disconnect() }
+            let now = Date()
+            parse.async { self.streamSeen = now }
+        }
         client = nil
+    }
+
+    /// 5.0 beta 6: a stream ended by itself. Another server chosen with the VPN on starts the core again in place, and the
+    /// stream of connections ends with the old core: «Куда уходит трафик», the counts of connections and the UDP sessions
+    /// stood still until the app was left and opened again. All the streams are opened anew; when they do not last, ever later.
+    fileprivate func streamEnded() {
+        disconnect()
+        shortStreams = Date().timeIntervalSince(streamsOpened) < 10 ? shortStreams + 1 : 0
+        let token = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(30, 0.5 + 2 * Double(shortStreams))) { [weak self] in
+            // Stopped, left or opened again in the meantime: the generation is another.
+            guard let self, self.running, self.generation == token else { return }
+            self.connect()
+        }
     }
 
     private func connect() {
         guard !inBackground else { return }
         generation += 1
+        streamsOpened = Date()
         let token = generation
         let options = LibboxCommandClientOptions()
         options.addCommand(LibboxCommandStatus)
@@ -604,10 +630,16 @@ final class CoreClient {
         }
         // A snapshot comes in no order: the calls first, so that TCP to their servers is known for what it is.
         if events.reset, let iterator = events.iterator() {
+            var open: Set<String> = []
             while iterator.hasNext() {
-                if let event = iterator.next(), event.connection?.network == "udp" { noteUDP(event.id_, event) }
+                guard let event = iterator.next(), let item = event.connection else { continue }
+                if max(item.closedAt, event.closedAt) == 0 { open.insert(event.id_) }
+                if item.network == "udp" { noteUDP(event.id_, event) }
             }
+            // 5.0 beta 6: every open connection is in it; the sessions that are not ended while the app was not watching.
+            UDPSession.close(&udpSessions, except: open, lastSeen: streamSeen)
         }
+        streamSeen = Date()
         guard let iterator = events.iterator() else { return }
         while iterator.hasNext() {
             guard let event = iterator.next() else { continue }
@@ -658,6 +690,8 @@ final class CoreClient {
     private var udpSessions: [String: UDPSession] = [:]
     /// 5.0 beta 4: the server of each call among them, and the way there.
     private var callPlaces: [String: (host: String, chain: [String])] = [:]
+    /// Owned by `parse` (5.0 beta 6): until when the stream of connections is known to have been watched.
+    private var streamSeen = Date.distantPast
 
     /// The last UDP sessions, for the copied report: calls and voice modes go over them.
     var udpLines: [String] { parse.sync { UDPSession.lines(Array(udpSessions.values)) } }
@@ -723,7 +757,8 @@ final class CoreClient {
         }
 
         func connected() {}
-        func disconnected(_: String?) {}
+        /// Called for every stream that ends; those the app closed itself carry an old token.
+        func disconnected(_: String?) { owner?.receive(token) { $0.streamEnded() } }
         func setDefaultLogLevel(_: Int32) {}
 
         /// The core always sends its lines right after this (none after a new start).

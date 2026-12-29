@@ -64,6 +64,29 @@ final class CallCheckTests: XCTestCase {
         XCTAssertEqual(UDPSession.lines([silent, talking], limit: 1, now: start).count, 1)
         XCTAssertEqual(UDPSession.lines([]), [])
     }
+
+    /// 5.0 beta 6: a session that ended while the app was away is not open for good.
+    func testUDPSessionsThatEndedUnseen() {
+        let start = Date(timeIntervalSince1970: 1_798_000_000)
+        func session(_ from: TimeInterval, _ to: TimeInterval? = nil) -> UDPSession {
+            UDPSession(started: start.addingTimeInterval(from), ended: to.map(start.addingTimeInterval), kind: "stun", port: 3478, way: "vless", sent: 900, received: 40)
+        }
+        var sessions = ["gone": session(0), "open": session(10), "ended": session(20, 25), "later": session(100)]
+        UDPSession.close(&sessions, except: ["open"], lastSeen: start.addingTimeInterval(60))
+        XCTAssertEqual(sessions["gone"]?.ended, start.addingTimeInterval(60))
+        XCTAssertEqual(sessions["gone"]?.endUnseen, true)
+        XCTAssertEqual(sessions["open"], session(10))
+        XCTAssertEqual(sessions["ended"], session(20, 25))
+        // Begun after the app last looked: it ends no earlier than it began.
+        XCTAssertEqual(sessions["later"]?.ended, start.addingTimeInterval(100))
+        let lines = UDPSession.lines(Array(sessions.values), now: start.addingTimeInterval(4_000), timeZone: TimeZone(identifier: "UTC")!)
+        XCTAssertTrue(lines[0].hasSuffix("↑900 B ↓40 B, 60+ s"), lines[0])
+        XCTAssertTrue(lines[1].hasSuffix("3990 s, открыт"), lines[1])
+        XCTAssertTrue(lines[2].hasSuffix("5 s"), lines[2])
+        UDPSession.close(&sessions, lastSeen: start.addingTimeInterval(5_000))
+        XCTAssertFalse(sessions.values.contains { $0.ended == nil })
+        XCTAssertEqual(sessions["gone"]?.ended, start.addingTimeInterval(60))
+    }
 }
 
 final class KillSwitchCheckTests: XCTestCase {
