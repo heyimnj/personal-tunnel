@@ -485,7 +485,10 @@ final class App {
         latency.cancel()
         if !pendingSwitch { held = current.flatMap { subscription in previousNode.map { .init(subscription: subscription.id, server: $0) } } }
         store.update { $0.select(node: node, in: subscription) }
-        if byHand, wasAuto { auto.changed.fire() }
+        if byHand, wasAuto {
+            auto.told.set(nil)
+            auto.changed.fire()
+        }
         remember(node, in: subscription)
         // PTLab 2.98 (the owner: the chosen server changed about a second after the tap): the
         // core's configuration was written in the same moment as the list showed the choice,

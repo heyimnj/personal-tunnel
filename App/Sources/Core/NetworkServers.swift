@@ -260,6 +260,9 @@ final class NetworkServers {
     @discardableResult
     func chosenByHand() -> Bool {
         catchUp()
+        // Whatever it has changed for before, it is not the network now.
+        going = false
+        told.set(false)
         guard let was = way else { return false }
         // With the VPN off nothing has gone past it yet: the mode waits for it to be on.
         if mode == .direct, app.tunnel.state.value != .disconnected { Prefs.trafficMode = .rules }

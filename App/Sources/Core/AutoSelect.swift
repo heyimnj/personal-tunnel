@@ -419,7 +419,8 @@ final class AutoSelect {
         case .connected:
             if let going {
                 self.going = nil
-                tell(going)
+                // Another one may have been chosen by hand on the way.
+                if isOn { tell(going) }
             }
             // On since before the app was opened, or loaded anew by the tunnel itself.
             catchUp()
