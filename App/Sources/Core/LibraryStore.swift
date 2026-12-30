@@ -283,17 +283,41 @@ final class LibraryStore {
                                           selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id),
                                           keepsOwn: choosesItself)
         options.ruleServers = current.servers(for: options.rules)
-        return options
+        // 5.0 beta 8 (the owner): «Режим трафика» puts the rules aside, and a server may go through another one.
+        return current.chained(options.following(Prefs.trafficMode), on: subscription, selected: current.selectedNodeID(in: subscription), by: Prefs.chains)
     }
 
-    /// What this network asks for by the owner's plan (`NetworkServers`); nil: as usual.
-    private var way: NetworkPlan.Way? {
+    /// What this network asks for by the owner's plan (`NetworkServers`), or the traffic's mode wherever the iPhone is; nil:
+    /// as usual.
+    var way: NetworkPlan.Way? {
+        let mode = Prefs.trafficMode, current = library.value
+        guard mode != .direct else { return .direct }
+        let way = Prefs.networkTurn.way(Prefs.networkPlan) { current.subscription($0.subscription)?.node($0.server) != nil }
+        return mode == .vpn && way == .direct ? nil : way
+    }
+
+    /// The server in use goes through another one. «Автовыбор» leaves it then: one in its place would see the address this
+    /// one was not to see.
+    var isChained: Bool {
+        guard let subscription = library.value.activeSubscription, let node = library.value.selectedNodeID(in: subscription) else { return false }
+        return Prefs.chains[.init(subscription: subscription.id, server: node)] != nil
+    }
+
+    /// The server the iPhone itself connects to: the one in use, or the first of its chain.
+    var reached: ServerNode? {
         let current = library.value
-        return Prefs.networkTurn.way(Prefs.networkPlan) { current.subscription($0.subscription)?.node($0.server) != nil }
+        guard let subscription = current.activeSubscription, let node = current.selectedNodeID(in: subscription) else { return nil }
+        guard let first = Prefs.chains[.init(subscription: subscription.id, server: node)] else { return subscription.node(node) }
+        return current.subscription(first.subscription)?.node(first.server)
     }
 
     /// 5.0 beta 8: «Автовыбор» is at work: the VPN may go over to another server by itself, inside the tunnel too.
-    private var choosesItself: Bool { Prefs.autoSelect && way == nil }
+    private var choosesItself: Bool { Prefs.autoSelect && way == nil && !isChained }
+
+    /// 5.0 beta 8: what the app's own core tests a subscription's servers with: each through the first server it has.
+    func probeOptions(for subscription: Subscription) -> TunnelOptions {
+        library.value.chained(Prefs.tunnelOptions, on: subscription, by: Prefs.chains)
+    }
 
     /// 5.0 beta 8: a server's last ping, as «Автовыбор» knows it (`AutoSelect`). Who stands by in the tunnel goes by that.
     var lastPing: (AutoChoice.Key) -> ProbeResult? = { _ in nil }
@@ -315,7 +339,7 @@ final class LibraryStore {
         var options = tunnelOptions(on: subscription)
         let selected = current.selectedNodeID(in: subscription)
         if choosesItself {
-            options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: Prefs.ruleGroups, known: lastPing)
+            options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: Prefs.ruleGroups, chains: Prefs.chains, known: lastPing)
             options.standbysFaster = Prefs.autoChoice.switching == .faster
         }
         // 3.1.6: only what the tunnel runs, the chosen server.

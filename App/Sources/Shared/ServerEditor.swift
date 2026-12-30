@@ -1,6 +1,33 @@
 import TunnelCore
 import UIKit
 
+private extension FormViewController {
+    /// ✕ (nil: the arrow back instead) and ✓, as every editor of a server has them.
+    func putSaving(closes: Bool, saves: Bool = true, _ save: @escaping () -> Void) {
+        veilTop()
+        let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
+        close.accessibilityLabel = L("Отмена")
+        close.tintColor = .label
+        let done = UIBarButtonItem(image: UIImage(systemName: "checkmark"), primaryAction: UIAction { _ in save() })
+        done.accessibilityLabel = L("Сохранить")
+        if #available(iOS 26.0, *) {
+            done.style = .prominent
+            done.tintColor = Theme.accentInk
+        }
+        if closes { navigationItem.leftBarButtonItem = close }
+        if saves { navigationItem.rightBarButtonItem = done }
+    }
+}
+
+private extension UINavigationController {
+    /// An editor on its own, over whatever is there.
+    static func editing(_ editor: FormViewController) -> UINavigationController {
+        let navigation = UINavigationController(rootViewController: editor)
+        navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
+        return navigation
+    }
+}
+
 /// «Создать вручную» and «Редактировать»: a server's fields by protocol (both styles).
 /// Every row carries its symbol; long values (UUID, keys, address) sit under their
 /// title and wrap, so they are seen whole. Editing writes the fields over the server
@@ -8,6 +35,7 @@ import UIKit
 /// stay as they were.
 final class ServerEditorViewController: FormViewController {
     private var draft: ServerDraft
+    private let before: ServerDraft
     private let original: JSONValue?
     private let onSave: (JSONValue, String) -> Void
     /// How the form becomes the server (3.1.6: a server Xray-core runs is written
@@ -15,19 +43,30 @@ final class ServerEditorViewController: FormViewController {
     var write: ((ServerDraft) throws -> JSONValue)?
     /// Presented on its own (closes itself) or pushed inside another editor (goes back).
     var dismissesItself = true
+    /// 5.0 beta 8: the server that goes before this one, once it stands in the lists.
+    private var chain: ServerChainForm?
 
-    static func wrapped(_ draft: ServerDraft = ServerDraft(), original: JSONValue? = nil, title: String,
+    /// `key`: the server's place in the lists.
+    static func wrapped(_ draft: ServerDraft = ServerDraft(), original: JSONValue? = nil, title: String, key: ServerChains.Key? = nil,
                         write: ((ServerDraft) throws -> JSONValue)? = nil,
                         onSave: @escaping (JSONValue, String) -> Void) -> UINavigationController {
         let editor = ServerEditorViewController(draft, original: original, title: title, onSave: onSave)
         editor.write = write
-        let navigation = UINavigationController(rootViewController: editor)
-        navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
-        return navigation
+        editor.chain = key.map { key in
+            ServerChainForm(key, in: editor) { [weak editor] in
+                guard var node = App.shared.library.subscription(key.subscription)?.node(key.server), var outbound = try? editor?.made() else { return nil }
+                outbound["tag"] = .string(node.id)
+                node.outbound = outbound
+                node.members = []
+                return node
+            }
+        }
+        return .editing(editor)
     }
 
     init(_ draft: ServerDraft, original: JSONValue? = nil, title: String, onSave: @escaping (JSONValue, String) -> Void) {
         self.draft = draft
+        before = draft
         self.original = original
         self.onSave = onSave
         super.init(title: title)
@@ -35,32 +74,32 @@ final class ServerEditorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        veilTop()
-        let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        close.accessibilityLabel = L("Отмена")
-        close.tintColor = .label
-        let save = UIBarButtonItem(image: UIImage(systemName: "checkmark"), primaryAction: UIAction { [weak self] _ in self?.save() })
-        save.accessibilityLabel = L("Сохранить")
-        if #available(iOS 26.0, *) {
-            save.style = .prominent
-            save.tintColor = Theme.accentInk
-        }
-        if dismissesItself { navigationItem.leftBarButtonItem = close }
         // PTLab 3.22, inner pages 4: saving is in the bar at the bottom.
-        if inner != .dock { navigationItem.rightBarButtonItem = save }
+        putSaving(closes: dismissesItself, saves: inner != .dock) { [weak self] in self?.save() }
         tableView.keyboardDismissMode = .interactive
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        chain?.measure()
     }
 
     override func dockActions() -> [InfoLook.Action] {
         [InfoLook.Action(symbol: "checkmark", title: L("Сохранить")) { [weak self] in self?.save() }]
     }
 
+    /// The server as the form has it.
+    private func made() throws -> JSONValue { try write?(draft) ?? original.map { try draft.outbound(updating: $0) } ?? draft.outbound() }
+
     private func save() {
         view.endEditing(true)
         do {
-            let outbound = try write?(draft) ?? original.map { try draft.outbound(updating: $0) } ?? draft.outbound()
+            let outbound = try made()
             let name = draft.name.trimmingCharacters(in: .whitespaces)
-            onSave(outbound, name.isEmpty ? draft.host : name)
+            // 5.0 beta 8: one nothing was changed in stays as its provider gave it, its link with it.
+            let changed = original == nil || draft != before
+            chain?.save(edited: changed)
+            if changed { onSave(outbound, name.isEmpty ? draft.host : name) }
             Haptics.result(true)
             if dismissesItself { dismiss(animated: true) } else { navigationController?.popViewController(animated: true) }
         } catch {
@@ -106,6 +145,7 @@ final class ServerEditorViewController: FormViewController {
                 .symbol("tag", .field(title: L("Название"), placeholder: L("Необязательно"), get: { [weak self] in self?.draft.name ?? "" },
                                       set: { [weak self] in self?.draft.name = $0 }, keyboard: .default)),
             ]),
+        ] + [chain?.section()].compactMap { $0 } + [
             FormSection([
                 picker("arrow.triangle.swap", L("Протокол"), ServerDraft.Proto.allCases.map { ($0.rawValue, $0.title) },
                        get: { $0.proto.rawValue }, set: { $0.proto = ServerDraft.Proto(rawValue: $1) ?? .vless }),
@@ -191,7 +231,7 @@ final class ServerEditorViewController: FormViewController {
         return sections
     }
 
-    private static func fingerprintTitle(_ value: String) -> String {
+    static func fingerprintTitle(_ value: String) -> String {
         switch value {
         case "ios": return "iOS"
         case "qq": return "QQ"
@@ -208,15 +248,19 @@ final class GroupEditorViewController: FormViewController {
     private var outbound: JSONValue
     private var members: [JSONValue]
     private var name: String
+    private let node: ServerNode
     private let onSave: (JSONValue, [JSONValue], String) -> Void
+    /// 5.0 beta 8: the server that goes before each one of the group.
+    private lazy var chain = ServerChainForm(key, in: self) { [weak self] in self?.edited }
+    private let key: ServerChains.Key
 
-    static func wrapped(node: ServerNode, onSave: @escaping (JSONValue, [JSONValue], String) -> Void) -> UINavigationController {
-        let navigation = UINavigationController(rootViewController: GroupEditorViewController(node: node, onSave: onSave))
-        navigation.overrideUserInterfaceStyle = Theme.userInterfaceStyle
-        return navigation
+    static func wrapped(node: ServerNode, key: ServerChains.Key, onSave: @escaping (JSONValue, [JSONValue], String) -> Void) -> UINavigationController {
+        .editing(GroupEditorViewController(node: node, key: key, onSave: onSave))
     }
 
-    init(node: ServerNode, onSave: @escaping (JSONValue, [JSONValue], String) -> Void) {
+    init(node: ServerNode, key: ServerChains.Key, onSave: @escaping (JSONValue, [JSONValue], String) -> Void) {
+        self.node = node
+        self.key = key
         outbound = node.outbound
         members = node.members
         name = node.name
@@ -226,18 +270,20 @@ final class GroupEditorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        veilTop()
-        let close = UIBarButtonItem(image: UIImage(systemName: "xmark"), primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })
-        close.accessibilityLabel = L("Отмена")
-        close.tintColor = .label
-        let save = UIBarButtonItem(image: UIImage(systemName: "checkmark"), primaryAction: UIAction { [weak self] _ in self?.save() })
-        save.accessibilityLabel = L("Сохранить")
-        if #available(iOS 26.0, *) {
-            save.style = .prominent
-            save.tintColor = Theme.accentInk
-        }
-        navigationItem.leftBarButtonItem = close
-        navigationItem.rightBarButtonItem = save
+        putSaving(closes: true) { [weak self] in self?.save() }
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        chain.measure()
+    }
+
+    /// The group as the form has it.
+    private var edited: ServerNode {
+        var edited = node
+        edited.outbound = outbound
+        edited.members = members
+        return edited
     }
 
     private var included: [String] { outbound["outbounds"]?.stringList ?? [] }
@@ -257,7 +303,7 @@ final class GroupEditorViewController: FormViewController {
         var sections = [FormSection([
             .symbol("tag", .field(title: L("Название"), placeholder: "", get: { [weak self] in self?.name ?? "" },
                                   set: { [weak self] in self?.name = $0 }, keyboard: .default)),
-        ])]
+        ]), chain.section()]
         let tags = members.compactMap { $0["tag"]?.stringValue }
         let rows: [FormRow] = members.compactMap { member in
             guard let tag = member["tag"]?.stringValue else { return nil }
@@ -310,7 +356,55 @@ final class GroupEditorViewController: FormViewController {
             App.shared.notice.value = L("В группе должен остаться хотя бы один сервер.")
             return
         }
-        onSave(outbound, members, name.trimmingCharacters(in: .whitespaces))
+        let name = name.trimmingCharacters(in: .whitespaces)
+        let changed = outbound != node.outbound || members != node.members || name != node.name
+        chain.save(edited: changed)
+        if changed { onSave(outbound, members, name) }
+        Haptics.result(true)
+        dismiss(animated: true)
+    }
+}
+
+/// «Редактировать» on a server no form describes (5.0 beta 8; its name alone was asked for before): the name, and the server
+/// that goes before it.
+final class ServerNameViewController: FormViewController {
+    private let node: ServerNode
+    private let key: ServerChains.Key
+    private var name: String
+    private lazy var chain = ServerChainForm(key, in: self) { nil }
+
+    static func wrapped(node: ServerNode, key: ServerChains.Key) -> UINavigationController { .editing(ServerNameViewController(node, key)) }
+
+    private init(_ node: ServerNode, _ key: ServerChains.Key) {
+        self.node = node
+        self.key = key
+        name = node.name
+        super.init(title: L("Редактировать"))
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        putSaving(closes: true) { [weak self] in self?.save() }
+        tableView.keyboardDismissMode = .interactive
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        chain.measure()
+    }
+
+    override func build() -> [FormSection] {
+        [FormSection([
+            .symbol("tag", .field(title: L("Название"), placeholder: "", get: { [weak self] in self?.name ?? "" },
+                                  set: { [weak self] in self?.name = $0 }, keyboard: .default)),
+        ]), chain.section()]
+    }
+
+    private func save() {
+        view.endEditing(true)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, name != node.name { App.shared.rename(node: node.id, in: key.subscription, to: name) }
+        chain.save(edited: false)
         Haptics.result(true)
         dismiss(animated: true)
     }

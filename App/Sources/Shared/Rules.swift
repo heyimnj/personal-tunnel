@@ -14,7 +14,7 @@ import UIKit
 /// PTLab 3.43 (the owner): a rule is deleted on its own page only, not by a swipe in the list.
 ///
 /// 5.0 beta 8 (the owner, 29.12): a rule may keep its sites from opening at all; and at the end of the page a site is typed
-/// to see which rule takes it and where it goes.
+/// to see which rule takes it and where it goes. 30.12: «Режим трафика» on top puts all of it aside without changing it.
 final class RulesViewController: FormViewController {
     init() {
         super.init(title: L("Правила"))
@@ -58,29 +58,48 @@ final class RulesViewController: FormViewController {
         listed = Prefs.ruleGroups
         // One without a name and domains is not a rule: its page takes it away.
         let rules = listed.filter { !$0.name.isEmpty || !$0.entries.isEmpty }
+        // What the traffic's mode puts aside has nothing wrong with it.
+        let mode = Prefs.trafficMode, acts = rules.map { mode == .rules || $0.target == .block }
         let states = rules.map(Self.state)
+        let wrong = zip(states, acts).filter(\.1).map(\.0)
         var notes: [String] = []
-        if states.contains(.lost) {
+        if mode != .rules, acts.contains(false) { notes.append(Lf("В режиме «%@» из правил действуют только «Заблокировать».", mode.title)) }
+        if wrong.contains(.lost) {
             notes.append(L("«Сервера больше нет»: сервер правила удалён или пропал из подписки, и сайты правила не открываются. Откройте правило и выберите другой."))
         }
-        if states.contains(.refused) {
+        if wrong.contains(.refused) {
             notes.append(L("«Не запустился»: ядро не приняло настройки этого сервера. VPN работает, но сайты правила не открываются и через основной сервер не идут. Обновите подписку или выберите другой сервер."))
         }
         if rules.isEmpty { notes.append(L("Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru.")) }
         notes.append(Self.orderNote)
-        var rows: [FormRow] = zip(rules, states).map { rule, state in
-            .entry(title: rule.shownName, note: Self.line(rule), value: state.title, warns: state.warns) { [weak self] in self?.open(rule) }
+        var rows: [FormRow] = zip(zip(rules, states), acts).map { rule, acts in
+            let row = FormRow.entry(title: rule.0.shownName, note: Self.line(rule.0), value: rule.1.title, warns: rule.1.warns && acts) { [weak self] in self?.open(rule.0) }
+            return acts ? row : .dimmed(locked: false, row)
         }
         if rows.isEmpty { rows = [.dimmed(locked: false, .value(title: L("Пока нет правил"), detail: { "" }))] }
+        let russia = FormRow.symbol("arrow.triangle.branch", .toggle(title: L("Российские сайты"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() }))
         return [
+            FormSection(modeRows { changed() }),
             FormSection(L("Мимо VPN"), [
-                .symbol("arrow.triangle.branch", .toggle(title: L("Российские сайты"), get: { Prefs.bypassRussia }, set: { Prefs.bypassRussia = $0; changed() })),
+                mode == .rules ? russia : .dimmed(locked: false, russia),
                 .note(NetworkSettingsViewController.bypassNote),
                 .symbol("wifi.router", .toggle(title: L("Локальная сеть"), get: { Prefs.localNetwork }, set: { Prefs.localNetwork = $0; changed() })),
                 .note(NetworkSettingsViewController.localNote),
             ]),
             FormSection(L("Мои правила"), footer: notes.joined(separator: "\n\n"), rows),
         ] + (App.shared.library.activeSubscription == nil ? [] : [check])
+    }
+
+    /// 5.0 beta 8 (the owner, 30.12): «Режим трафика»; «По правилам» unless another one is chosen.
+    private func modeRows(_ changed: @escaping () -> Void) -> [FormRow] {
+        [
+            .symbol(TrafficMode.sign, .picker(title: L("Режим трафика"), options: TrafficMode.allCases.map { ($0.rawValue, $0.title) },
+                                                   get: { Prefs.trafficMode.rawValue }, set: { value in
+                                                       App.shared.networks.mode = TrafficMode(rawValue: value) ?? .rules
+                                                       changed()
+                                                   })),
+            .note(L("«По правилам» — как обычно: что идёт мимо VPN, решают правила и переключатели на этой странице. «Всё через VPN» — через сервер подключения идут все сайты, даже российские и из правил «Напрямую». «Всё напрямую» — VPN включён, но сайты открываются мимо него, с вашим настоящим IP-адресом. Реклама и сайты из правил «Заблокировать» блокируются в любом режиме.")),
+        ]
     }
 
     // MARK: «Проверка»
@@ -168,7 +187,7 @@ final class RulesViewController: FormViewController {
             if state.warns { (value, warns) = (state.title, true) }
         }
         var notes: [String] = []
-        switch answer.check.reason {
+        if let mode = answer.mode { notes.append(Lf("Режим «%@»", mode.title)) } else { switch answer.check.reason {
         case let .rule(entry): notes.append(Lf("Правило «%@»: %@", answer.rule?.shownName ?? entry.value, entry.value))
         case .ads: notes.append(L("Блокировка рекламы"))
         case .encryptedDNS: notes.append(L("Не пускать в обход блокировки"))
@@ -177,7 +196,7 @@ final class RulesViewController: FormViewController {
         case .subscription: notes.append(L("Адрес подписки: всегда через VPN"))
         case .ipv6: notes.append(L("IPv6 внутри VPN не работает"))
         case .none: if answer.idle == nil { notes.append(answer.check.way == .direct ? L("В этой сети без VPN") : L("Ни одно правило не сработало")) }
-        }
+        } }
         if let idle = answer.idle { notes.append(Lf("Правило «%@» сейчас не действует", idle.shownName)) }
         if answer.unknown { notes.append(L("Адрес сайта не найден")) }
         return .entry(title: answer.site, note: notes.joined(separator: " · "), value: value, warns: warns, action: lead(answer))
@@ -243,7 +262,7 @@ final class RulesViewController: FormViewController {
         let proxy = rules.filter { $0.target == .proxy && $0.via == nil }
         let direct = rules.filter { $0.target == .direct }
         let blocked = rules.filter { $0.target == .block }
-        var sections: [FormSection] = []
+        var sections = [FormSection(modeRows { App.shared.networkSettingsChanged() })]
         if rules.isEmpty {
             // 3.8.2 (the owner: the page jumped as the last rule went — «Пока нет правил»
             // stood higher than the rule had): a heading of the same height (empty), and

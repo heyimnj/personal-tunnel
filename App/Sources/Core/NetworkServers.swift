@@ -1,11 +1,24 @@
 import Foundation
 import TunnelCore
 
+extension TrafficMode {
+    var title: String {
+        switch self {
+        case .rules: return L("По правилам")
+        case .vpn: return L("Всё через VPN")
+        case .direct: return L("Всё напрямую")
+        }
+    }
+
+    /// Of the mode, wherever it stands (Rules, Home).
+    static let sign = "arrow.triangle.swap"
+}
+
 /// 5.0 beta 8 (the owner, 29.12): «Сервер для каждой сети» — at home one server, on someone else's Wi-Fi another, on cellular
 /// a third. A network's own server becomes the library's choice while the iPhone is there, and the usual one comes back
 /// after it; a server chosen by hand stays until the network changes. «Автовыбор» rests where a network has its own.
 final class NetworkServers {
-    /// The plan, the network the iPhone is on, or what that asks for.
+    /// The plan, the network the iPhone is on, or what that asks for; and the traffic's mode.
     let changed = Signal()
     /// For a few seconds after the server changed because of the network.
     let told = Observable(false)
@@ -19,7 +32,7 @@ final class NetworkServers {
 
     init(_ app: App) {
         self.app = app
-        shown = Shown(way: nil, network: nil, plan: Prefs.networkPlan)
+        shown = Shown(way: nil, network: nil, plan: Prefs.networkPlan, mode: Prefs.trafficMode)
         // Each after everyone else has heard of it: the server may change there and then.
         watch.network.observe(self) { [weak self] _ in self?.settleNext() }
         app.store.library.observe(self, fireNow: false) { [weak self] _ in self?.settleNext() }
@@ -57,11 +70,23 @@ final class NetworkServers {
         set { if newValue != Prefs.networkTurn { Prefs.networkTurn = newValue } }
     }
 
-    /// What this network asks for; nil: as usual.
-    var way: NetworkPlan.Way? { turn.way(plan, has: has) }
+    /// 5.0 beta 8 (the owner, 30.12): «Режим трафика», wherever the iPhone is.
+    var mode: TrafficMode {
+        get { Prefs.trafficMode }
+        set {
+            guard newValue != Prefs.trafficMode else { return }
+            Prefs.trafficMode = newValue
+            shown.way = way
+            shown.mode = newValue
+            changed.fire()
+        }
+    }
 
-    /// The line of the plan that is in force; nil: as usual.
-    var place: NetworkPlan.Place? { way == nil ? nil : turn.place }
+    /// What this network, or the mode, asks for; nil: as usual.
+    var way: NetworkPlan.Way? { app.store.way }
+
+    /// The line of the plan that is in force; nil: as usual, or by the mode.
+    var place: NetworkPlan.Place? { way == nil || mode == .direct ? nil : turn.place }
 
     /// The sign of a network, wherever it stands.
     static func sign(_ place: NetworkPlan.Place) -> String { place == .cellular ? "antenna.radiowaves.left.and.right" : "wifi" }
@@ -81,6 +106,7 @@ final class NetworkServers {
         var way: NetworkPlan.Way?
         var network: NetworkPlan.Network?
         var plan: NetworkPlan
+        var mode: TrafficMode
     }
 
     private var shown: Shown
@@ -89,7 +115,7 @@ final class NetworkServers {
         // Whether the VPN is on must be known by then.
         guard app.tunnel.loaded.value, let network else { return }
         let next = turn.settle(plan, on: network, current: current, has: has)
-        let was = shown, now = Shown(way: way, network: network, plan: plan)
+        let was = shown, now = Shown(way: way, network: network, plan: plan, mode: mode)
         shown = now
         if next != nil || (was.way == .direct) != (now.way == .direct) {
             if app.tunnel.state.value.isOn {
@@ -110,19 +136,22 @@ final class NetworkServers {
         }
     }
 
-    /// A server, or «Автовыбор», was chosen by hand: the plan waits for the next network. True: everything went past the VPN
-    /// here, and the tunnel needs another configuration, even with the same server.
+    /// A server, or «Автовыбор», was chosen by hand: the plan waits for the next network, and «Всё напрямую» is over. True:
+    /// everything went past the VPN here, and the tunnel needs another configuration, even with the same server.
     @discardableResult
     func chosenByHand() -> Bool {
         guard let was = way else { return false }
+        // With the VPN off nothing has gone past it yet: the mode waits for it to be on.
+        if mode == .direct, app.tunnel.state.value != .disconnected { Prefs.trafficMode = .rules }
         turn.choose()
-        shown.way = nil
+        shown.way = way
+        shown.mode = mode
         changed.fire()
         return was == .direct
     }
 
-    /// The VPN is turned on by hand where the plan has none: it is wanted here.
-    func connecting() { if way == .direct { chosenByHand() } }
+    /// The VPN is turned on by hand where the plan has none: it is wanted here. The mode is no plan: it was set by hand too.
+    func connecting() { if mode != .direct, way == .direct { chosenByHand() } }
 
     private func follow(_ state: TunnelState) {
         switch state {

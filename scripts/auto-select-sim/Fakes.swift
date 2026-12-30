@@ -16,6 +16,7 @@ enum Prefs {
     static var autoSelect = false
     static var autoChoice = AutoChoice()
     static var autoServer: String?
+    static var chains = ServerChains()
 }
 
 enum TunnelState { case disconnected, connecting, connected, disconnecting, reasserting }
@@ -109,6 +110,11 @@ final class LibraryStore {
     init(_ l: Library) { library = Observable(l) }
     func update(_ f: (inout Library) -> Void) { var l = library.value; f(&l); library.value = l }
     func label(of node: ServerNode, in _: Subscription) -> (text: String, flag: String) { (node.name, "") }
+    var isChained: Bool {
+        let current = library.value
+        guard let subscription = current.activeSubscription, let node = current.selectedNodeID(in: subscription) else { return false }
+        return Prefs.chains[.init(subscription: subscription.id, server: node)] != nil
+    }
 
     var lastPing: (AutoChoice.Key) -> ProbeResult? = { _ in nil }
     private(set) var standbys: AutoStandbys.Given?
@@ -118,9 +124,9 @@ final class LibraryStore {
     func writeActiveConfig() throws {
         standbys = nil
         let current = library.value
-        guard givesStandbys, Prefs.autoSelect, let subscription = current.activeSubscription, let selected = current.selectedNodeID(in: subscription) else { return }
+        guard givesStandbys, Prefs.autoSelect, !isChained, let subscription = current.activeSubscription, let selected = current.selectedNodeID(in: subscription) else { return }
         var options = TunnelOptions()
-        options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: [], known: lastPing)
+        options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: [], chains: Prefs.chains, known: lastPing)
         options.standbysFaster = Prefs.autoChoice.switching == .faster
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         standbys = AutoStandbys.given(in: try ConfigBuilder.build(subscription: running, selected: selected, options: options))
@@ -198,6 +204,12 @@ final class App {
     var runningStandbys: AutoStandbys.Given?
     var reloads = 0
     func withStandbys() { store.givesStandbys = true; standby = Standby(self) }
+    /// A server goes through another one from now on, or by itself again.
+    func chain(_ server: String, after first: String?) {
+        say(first.map { "\(server) goes through \($0)" } ?? "\(server) goes by itself again")
+        Prefs.chains[.init(subscription: 1, server: server)] = first.map { .init(subscription: 2, server: $0) }
+        auto.chainsChanged()
+    }
     func reloadTunnel() {
         reloads += 1
         say("the tunnel is loaded anew")

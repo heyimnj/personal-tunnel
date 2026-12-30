@@ -841,6 +841,10 @@ final class NetworkSettingsViewController: FormViewController {
                 .symbol("scissors", .picker(title: L("Фрагментация TLS"), options: Prefs.tlsFragmentOptions, get: { Prefs.tlsFragment.rawValue },
                                             set: { Prefs.tlsFragment = TLSFragment(rawValue: $0) ?? .off; changed() })),
                 .note(Prefs.tlsFragmentNote),
+                // 5.0 beta 8 (the owner, 30.12): off unless chosen.
+                .symbol("hand.raised", .picker(title: L("Общий отпечаток TLS"), options: Prefs.tlsFingerprintOptions, get: { Prefs.tlsFingerprint ?? "" },
+                                               set: { Prefs.tlsFingerprint = $0.isEmpty ? nil : $0; changed() })),
+                .note(Prefs.tlsFingerprintNote),
                 .symbol("bolt.slash", .toggle(title: L("Без QUIC"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() })),
                 .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
             ]),

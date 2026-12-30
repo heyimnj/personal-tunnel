@@ -247,6 +247,82 @@ let autoGroup = ServerNode(id: "Local", name: "Local", outbound: ["type": "urlte
                            members: [autoLocal.subscriptions[0].nodes[0].outbound, autoLocal.subscriptions[1].nodes[0].outbound])
 try standing("e2e-local-auto-group", Library(subscriptions: [Subscription(id: 1, name: "one", nodes: [autoGroup, autoLocal.subscriptions[0].nodes[1]]),
                                                              Subscription(id: 2, name: "two", nodes: [autoLocal.subscriptions[1].nodes[1]])]))
+// 5.0 beta 8: «Цепочка серверов» — every kind of server behind another one, and in front of one; what the app measures them with.
+func chain(_ name: String, _ library: Library, _ links: [(RuleGroup.ServerKey, RuleGroup.ServerKey)], rules routes: [RoutingRule] = [], _ configure: (inout TunnelOptions) -> Void = { _ in }) throws {
+    var chains = ServerChains()
+    for (server, first) in links { chains[server] = first }
+    let own = library.subscriptions[0]
+    var options = TunnelOptions()
+    options.rules = routes
+    options.ruleServers = library.servers(for: routes)
+    configure(&options)
+    options = library.chained(options, on: own, by: chains)
+    let config = try ConfigBuilder.build(subscription: ConfigBuilder.tunnelSubscription(own, selected: library.selectedNodeID(in: own), options: options), selected: library.selectedNodeID(in: own), options: options)
+    for (name, config) in [(name, config)] + (name.hasPrefix("e2e") ? [] : [(name + "-app", try ConfigBuilder.probe(subscription: own, options: options))]) {
+        try ConfigBuilder.relocateRuleSets(in: config, directory: rules).serialized(pretty: true).write(to: output.appendingPathComponent(name + ".json"), atomically: true, encoding: .utf8)
+        written += 1
+    }
+}
+let near = Subscription(id: 1, name: "near", nodes: NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@near.example.org:443?security=tls&sni=near.example.org#Near")]))
+let chainKinds = Library(subscriptions: [near] + ruleLibrary.subscriptions.dropFirst())
+let nearKey = RuleGroup.ServerKey(subscription: 1, server: "Near")
+let behind = ruleServers.filter { key in chainKinds.subscription(key.subscription).flatMap { subscription in subscription.node(key.server).map(subscription.takesFirst) } == true }
+// Behind another one: as the servers of rules, all of them at once.
+try chain("chain-behind", chainKinds, behind.map { ($0, nearKey) }, rules: behind.enumerated().map { RoutingRule("site\($0.offset).example", .proxy, via: $0.element) })
+// In front of one: the same servers' own, each before a rule's.
+let farther = Library(subscriptions: chainKinds.subscriptions + [Subscription(id: 4, name: "far", nodes: NodeAssembler.assemble(try behind.indices.map {
+    try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@far\($0).example.org:443?security=tls&sni=far.example.org#Far \($0)")
+}))])
+let far = farther.subscriptions[3].nodes.map { RuleGroup.ServerKey(subscription: 4, server: $0.id) }
+try chain("chain-first", farther, Array(zip(far, behind)), rules: far.enumerated().map { RoutingRule("site\($0.offset).example", .proxy, via: $0.element) }) { $0.tlsFingerprint = "safari" }
+// Real traffic: `scripts/e2e-ways.py`. The second servers are known by names only the first one can tell.
+let chainLocal = { (held: String) throws -> Library in
+    var nodes = NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@exit.example:30002?security=tls&sni=local.example&allowInsecure=1#Exit"),
+                                        try ShareLink.parse("hysteria2://secret@udp.example:30003?insecure=1&sni=local.example#Udp"),
+                                        try ShareLink.parse("wireguard://\(TextCoding.percentEncode(wgPrivate))@guard.example:30004?publickey=\(TextCoding.percentEncode(wgPublic))&address=10.7.0.2&mtu=1280#Guard")])
+    nodes[2].outbound["listen_port"] = 30009
+    nodes.append(ServerNode(id: "Group", name: "Group", outbound: ["type": "urltest", "tag": "Group", "outbounds": ["Group · 1", "Group · 2"], "interval": "10m"],
+                            members: nodes.prefix(2).enumerated().map { index, node in
+                                var member = node.outbound
+                                member["tag"] = .string("Group · \(index + 1)")
+                                return member
+                            }))
+    var library = Library(subscriptions: [Subscription(id: 1, name: "own", nodes: nodes),
+                                          Subscription(id: 2, name: "first", nodes: NodeAssembler.assemble([try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:30001?security=none#Near")]))])
+    library.select(node: held, in: 1)
+    return library
+}
+for (name, held) in [("", "Exit"), ("-udp", "Udp"), ("-guard", "Guard"), ("-group", "Group")] {
+    let first = RuleGroup.ServerKey(subscription: 2, server: "Near")
+    var links = [(RuleGroup.ServerKey(subscription: 1, server: held), first), (.init(subscription: 1, server: "Udp"), first)]
+    var routes = [RoutingRule("near.example", .proxy, via: first), RoutingRule("udp.rule.example", .proxy, via: .init(subscription: 1, server: "Udp"))]
+    // A rule's server whose first one is gone: its sites must open by no other way.
+    if held != "Exit" {
+        links.append((.init(subscription: 1, server: "Exit"), .init(subscription: 2, server: "gone")))
+        routes.append(RoutingRule("shut.example", .proxy, via: .init(subscription: 1, server: "Exit")))
+    }
+    try chain("e2e-local-chain" + name, try chainLocal(held), links, rules: routes)
+}
+// 5.0 beta 8: «Режим трафика», the owner's rules put aside; and «Общий отпечаток TLS» for every kind of server.
+for (name, mode) in [("vpn", TrafficMode.vpn), ("direct", .direct)] {
+    try write("tunnel-mode-" + name, ruleLibrary.subscriptions[0]) { options in
+        options.rules = [RoutingRule("bank.example", .direct), RoutingRule("far.example", .proxy, via: ruleServers[0]), RoutingRule("shut.example", .block), RoutingRule("open.shut.example", .proxy)]
+        options.ruleServers = ruleLibrary.servers(for: options.rules)
+        options.subscriptionHosts = ["panel.example.org"]
+        options = options.following(mode)
+    }
+}
+for (name, mode) in [("vpn", TrafficMode.vpn), ("direct", .direct)] {
+    try write("e2e-local-mode-" + name, ruleLocal.subscriptions[0]) { options in
+        options.rules = [RoutingRule("bank.example", .direct), RoutingRule("rule.example", .proxy, via: .init(subscription: 2, server: "Local")), RoutingRule("shut.example", .block), RoutingRule("open.shut.example", .proxy)]
+        options.ruleServers = ruleLocal.servers(for: options.rules)
+        options = options.following(mode)
+    }
+}
+// Without the servers of Xray-core: the check in CI runs plain sing-box on it.
+let allPlain = Subscription(id: 1, name: "all", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) } + ContentImporter.parse(xray).nodes)
+    .filter { XrayBacked.promoted($0).type != XrayBacked.type && !$0.members.contains { $0["type"]?.stringValue == XrayBacked.type } })
+for name in ServerDraft.fingerprints { try write("tls-fingerprint-" + name, allPlain) { $0.tlsFingerprint = name } }
 // 5.0 beta 8: a network without the VPN; the rules, the blocking and the panels stay.
 try write("tunnel-network-direct", try samples[0].1.map(ShareLink.parse)) { options in
     options.direct = true

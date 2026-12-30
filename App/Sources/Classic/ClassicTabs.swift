@@ -516,6 +516,12 @@ final class ClassicSettingsViewController: ClassicPage {
                 App.shared.networkSettingsChanged()
             },
             Classic.body(Prefs.tlsFragmentNote, 12, .regular, .secondaryLabel, lines: 0),
+            // 5.0 beta 8: one fingerprint for every server.
+            menu(L("Общий отпечаток TLS"), Prefs.tlsFingerprintOptions, Prefs.tlsFingerprint ?? "") {
+                Prefs.tlsFingerprint = $0.isEmpty ? nil : $0
+                App.shared.networkSettingsChanged()
+            },
+            Classic.body(Prefs.tlsFingerprintNote, 12, .regular, .secondaryLabel, lines: 0),
         ] as [UIView]), spacing: 14))
         content.addArrangedSubview(section(L("МАРШРУТИЗАЦИЯ"), [
             link(L("Блокировка рекламы")) { AdBlockViewController() },

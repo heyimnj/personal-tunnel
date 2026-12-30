@@ -13,7 +13,9 @@ public enum RuleServers {
 
     /// Which server such a tag stands for (or a member of the provider's balancer);
     /// nil for any other tag.
-    public static func key(ofTag tag: String) -> RuleGroup.ServerKey? {
+    public static func key(ofTag tag: String) -> RuleGroup.ServerKey? { key(ofTag: tag, mark: mark) }
+
+    static func key(ofTag tag: String, mark: String) -> RuleGroup.ServerKey? {
         guard tag.hasPrefix(mark) else { return nil }
         let rest = tag.dropFirst(mark.count)
         guard let colon = rest.firstIndex(of: ":"), let subscription = Int64(rest[..<colon]) else { return nil }
@@ -23,9 +25,10 @@ public enum RuleServers {
     /// The server with all it is made of under the rules' tags, references included. One
     /// to something its subscription does not have stays broken, and is dropped as in the
     /// server's own connection: it must not find a namesake of the other subscription.
-    static func renamed(_ node: ServerNode, subscription: Int64) -> ServerNode {
-        func name(_ tag: String) -> String {
-            tag.isEmpty || tag == "direct" ? tag : self.tag(RuleGroup.ServerKey(subscription: subscription, server: tag))
+    /// `by`: the tags are of another kind (`ServerChains`).
+    static func renamed(_ node: ServerNode, by tag: (RuleGroup.ServerKey) -> String = RuleServers.tag, subscription: Int64) -> ServerNode {
+        func name(_ name: String) -> String {
+            name.isEmpty || name == "direct" ? name : tag(RuleGroup.ServerKey(subscription: subscription, server: name))
         }
         func rename(_ object: JSONValue) -> JSONValue {
             var object = object
@@ -101,12 +104,8 @@ public extension RuleServers {
         }
 
         if var dns = config["dns"], let servers = dns["servers"]?.arrayValue {
-            var gone = Set(servers.filter { $0["detour"]?.stringValue.map(closed.contains) ?? false }.compactMap { $0["tag"]?.stringValue })
-            for group in servers where group["type"]?.stringValue == "group" {
-                guard let tag = group["tag"]?.stringValue, let members = group["servers"]?.stringList, !members.isEmpty, gone.isSuperset(of: members) else { continue }
-                gone.insert(tag)
-            }
-            dns["servers"] = .array(servers.filter { !($0["tag"]?.stringValue.map(gone.contains) ?? false) })
+            let (left, gone) = without(servers, through: closed.contains)
+            dns["servers"] = .array(left)
             if let rules = dns["rules"]?.arrayValue {
                 dns["rules"] = .array(rules.flatMap { rule -> [JSONValue] in
                     guard let server = rule["server"]?.stringValue, gone.contains(server), var match = rule.objectValue else { return [rule] }
@@ -117,6 +116,16 @@ public extension RuleServers {
             config["dns"] = dns
         }
         return pruned(config, xray: xray, ways: Array(kept))
+    }
+
+    /// The resolvers without those that are asked through such a tag, and without the groups of nothing else.
+    private static func without(_ servers: [JSONValue], through isClosed: (String) -> Bool) -> (left: [JSONValue], gone: Set<String>) {
+        var gone = Set(servers.filter { $0["detour"]?.stringValue.map(isClosed) ?? false }.compactMap { $0["tag"]?.stringValue })
+        for group in servers where group["type"]?.stringValue == "group" {
+            guard let tag = group["tag"]?.stringValue, let members = group["servers"]?.stringList, !members.isEmpty, gone.isSuperset(of: members) else { continue }
+            gone.insert(tag)
+        }
+        return (servers.filter { !($0["tag"]?.stringValue.map(gone.contains) ?? false) }, gone)
     }
 
     /// Everything `tags` lead to, themselves included, as the objects refer to one another.
@@ -136,12 +145,17 @@ public extension RuleServers {
         var config = config
         let objects = (config["outbounds"]?.arrayValue ?? []) + (config["endpoints"]?.arrayValue ?? [])
         let byTag = Dictionary(objects.compactMap { object in object["tag"]?.stringValue.map { ($0, object) } }, uniquingKeysWith: { first, _ in first })
-        let used = reached(from: byTag.keys.filter { key(ofTag: $0) == nil } + ways, in: byTag)
+        let used = reached(from: byTag.keys.filter { key(ofTag: $0) == nil && !ServerChains.isFirst($0) } + ways, in: byTag)
         for list in ["outbounds", "endpoints"] {
             guard let items = config[list]?.arrayValue else { continue }
             let left = items.filter { $0["tag"]?.stringValue.map(used.contains) ?? true }
             // (A `nil` in `? :` would be JSON's null.)
             if left.isEmpty { config[list] = nil } else { config[list] = .array(left) }
+        }
+        // 5.0 beta 8: names asked for through the first server of a chain that is used no more.
+        if var dns = config["dns"], let servers = dns["servers"]?.arrayValue {
+            dns["servers"] = .array(without(servers) { ServerChains.isFirst($0) && !used.contains($0) }.left)
+            config["dns"] = dns
         }
         let away = objects.filter { $0["type"]?.stringValue == XrayBacked.localType && !($0["tag"]?.stringValue.map(used.contains) ?? true) }
         return (config, xray.flatMap { XrayBacked.runtime($0, without: away) })

@@ -50,11 +50,13 @@ enum FormRow {
     indirect case dimmed(locked: Bool, FormRow)
     /// 5.0 beta 8: a setting with a small line under its name.
     indirect case noted(String, FormRow)
+    /// 5.0 beta 8: a row that does something as it is pressed, and leads nowhere.
+    indirect case pressed(FormRow, action: () -> Void)
 
     /// The row without its symbol.
     var bare: FormRow {
         switch self {
-        case let .symbol(_, row), let .dimmed(_, row), let .noted(_, row): return row.bare
+        case let .symbol(_, row), let .dimmed(_, row), let .noted(_, row), let .pressed(row, _): return row.bare
         default: return self
         }
     }
@@ -824,6 +826,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         if case let .symbol(name, inner) = row { return makeCell(inner, symbol: name) }
         if case let .dimmed(_, inner) = row { return makeCell(inner, symbol: symbol) }
         if case let .noted(_, inner) = row { return makeCell(inner, symbol: symbol) }
+        if case let .pressed(inner, _) = row {
+            let cell = makeCell(inner, symbol: symbol)
+            cell.selectionStyle = .default
+            return cell
+        }
         let cell = UITableViewCell(style: .value1, reuseIdentifier: nil)
         cell.backgroundColor = FormViewController.cellColor
         cell.selectionStyle = .none
@@ -832,7 +839,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         content.textProperties.color = Theme.text
         if let symbol { content.image = FormViewController.icon(symbol) }
         switch row {
-        case .symbol, .dimmed, .noted: break
+        case .symbol, .dimmed, .noted, .pressed: break
         case let .lined(title, note, _):
             let image = content.image
             content = .subtitleCell()
@@ -1181,6 +1188,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         if let info = infos[indexPath], look != .single, look != .summary, let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
             Haptics.tap()
             InfoBubble.show(info, under: cell, in: view.window ?? view)
+            return
+        }
+        if case let .pressed(_, action) = sections[indexPath.section].rows[indexPath.row] {
+            Haptics.tap()
+            action()
             return
         }
         // 3.5.13 (the owner): the settings' buttons answer to the touch.

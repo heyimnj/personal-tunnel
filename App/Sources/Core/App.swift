@@ -481,6 +481,7 @@ final class App {
         // 5.0 beta 8: where the tunnel had gone over to before that is over.
         AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
         latency.cancel()
+        if !pendingSwitch { held = current.flatMap { subscription in previousNode.map { .init(subscription: subscription.id, server: $0) } } }
         store.update { $0.select(node: node, in: subscription) }
         if byHand, wasAuto { auto.changed.fire() }
         remember(node, in: subscription)
@@ -523,6 +524,8 @@ final class App {
 
     private var pendingSwitch = false
     private var selectGeneration = 0
+    /// The server in use while another one is being chosen.
+    private var held: RuleGroup.ServerKey?
 
     private func applySelection(changed: Bool) {
         guard tunnel.state.value.isOn || tunnel.state.value == .connecting else {
@@ -533,9 +536,14 @@ final class App {
             try store.writeActiveConfig()
         } catch {
             notice.value = error.localizedDescription
+            // 5.0 beta 8: no configuration can be made of the one chosen (the first server of its chain is gone, say). The VPN
+            // goes on through the one it had, and the lists must not say otherwise.
+            if let held { store.update { $0.select(node: held.server, in: held.subscription) } }
+            held = nil
             auto.stay()
             return
         }
+        held = nil
         if changed { switchServer() }
         connectionOrderChanged()
     }
@@ -585,7 +593,11 @@ final class App {
         // 3.7 beta 7: the core reloads a second after the last change, not on every
         // tap — four reloads in thirteen seconds ended in a crash of the core (30.11).
         pendingReload?.cancel()
-        let reload = DispatchWorkItem { [weak self] in self?.reloadTunnel() }
+        let reload = DispatchWorkItem { [weak self] in
+            self?.reloadTunnel()
+            // 5.0 beta 8: by «Режим трафика» nothing may go through the server any more, or all of it again.
+            self?.connectionOrderChanged()
+        }
         pendingReload = reload
         DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: reload)
     }
@@ -724,6 +736,7 @@ final class App {
                 if running { self.activeSubscriptionUpdated(id, previous: previous) } else { self.storeForNextStart() }
                 if let summary = App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)) { say(summary, 3) }
                 self.noteLostRuleServer(before: subscription)
+                self.noteLostFirstServer(before: subscription)
             } catch let error as URLError where self.tunnel.state.value == .connecting {
                 // 3.3 beta 4: the VPN is coming up under the download: again once it is up.
                 self.retryThroughTunnel.insert(id)
@@ -797,10 +810,57 @@ final class App {
     }
 
     /// Whether the tunnel runs anything of a subscription: it is the connected one, or
-    /// (4.1) a rule of this connection goes through a server of it.
+    /// (4.1) a rule of this connection goes through a server of it, or (5.0 beta 8) one of
+    /// these servers goes through a server of it first.
     private func tunnelUses(_ id: Int64) -> Bool {
         guard let active = library.activeSubscription else { return false }
-        return active.id == id || store.tunnelOptions(on: active).rules.contains { $0.via?.subscription == id }
+        return active.id == id || runningKeys(on: active).contains { $0.subscription == id || Prefs.chains[$0]?.subscription == id }
+    }
+
+    /// The servers sites go through: the one in use, and those of the rules of this connection.
+    private func runningKeys(on active: Subscription) -> [ServerChains.Key] {
+        (library.selectedNodeID(in: active).map { [.init(subscription: active.id, server: $0)] } ?? []) + store.tunnelOptions(on: active).rules.compactMap(\.via)
+    }
+
+    // MARK: A server behind another one (5.0 beta 8, `ServerChains`)
+
+    /// The server goes through this one first, or by itself again. A tunnel that runs it goes over at once; `edited`: the
+    /// server itself is being changed too, and that will do it.
+    func chain(node: String, in id: Int64, after first: ServerChains.Key?, edited: Bool = false) {
+        let key = ServerChains.Key(subscription: id, server: node)
+        guard Prefs.chains[key] != first else { return }
+        Prefs.chains[key] = first
+        chainsChanged.fire()
+        if !edited, let active = library.activeSubscription {
+            if active.id == id, library.selectedNodeID(in: active) == node {
+                applySelection(changed: true)
+            } else if runningKeys(on: active).contains(key) {
+                reloadTunnel()
+            }
+        }
+        // «Автовыбор» rests on such a server, and passes it by.
+        auto.chainsChanged()
+        // Its last ping was of another way. The next one waits for the tunnel to be on this one.
+        latency.forget(id, node)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, let subscription = self.library.subscription(id), let server = subscription.node(node) else { return }
+            self.ping(node: server, in: subscription)
+        }
+    }
+
+    /// Some server has a first one now, another, or none any more: the lists and Home show it.
+    let chainsChanged = Signal()
+
+    /// The first server of a chain is gone: the server behind it stays shut, as going without the first one would show it
+    /// the iPhone's address. Said on screen when the VPN goes, or would go, by it.
+    private func noteLostFirstServer(before: Subscription) {
+        guard let active = library.activeSubscription, let node = library.activeNode else { return }
+        let now = library.subscription(before.id)
+        guard let first = Prefs.chains[.init(subscription: active.id, server: node.id)], first.subscription == before.id,
+              before.node(first.server) != nil, now?.node(first.server) == nil else { return }
+        let text = ServerChains.Problem.gone.error(store.label(of: node, in: active).text).message
+        core.note(Redactor.redact(text), level: 3)
+        notice.value = text
     }
 
     /// 5.0 beta 8: or knows a server of it to go over to by itself.
@@ -941,10 +1001,23 @@ final class App {
 
     func delete(subscription id: Int64) {
         let wasActive = library.activeSubscription?.id == id
-        let before = library.subscription(id)
+        let before = library.subscription(id), knew = tunnelKnows(id)
         store.update { $0.remove(subscription: id) }
-        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if tunnelKnows(id) { reloadTunnel() }
-        if let before { noteLostRuleServer(before: before) }
+        forgetChains { $0.subscription == id }
+        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if knew { reloadTunnel() }
+        if let before {
+            noteLostRuleServer(before: before)
+            noteLostFirstServer(before: before)
+        }
+    }
+
+    /// The chains of servers their owner has deleted go with them; one whose first server is gone does not.
+    private func forgetChains(_ gone: (ServerChains.Key) -> Bool) {
+        var chains = Prefs.chains
+        chains.forget(gone)
+        guard chains != Prefs.chains else { return }
+        Prefs.chains = chains
+        chainsChanged.fire()
     }
 
     func delete(node tag: String, in id: Int64) {
@@ -953,8 +1026,18 @@ final class App {
         subscription.nodes.removeAll { $0.id == tag }
         if subscription.nodes.isEmpty { delete(subscription: id); return }
         store.update { $0.replace(subscription) }
+        forgetChains { $0 == .init(subscription: id, server: tag) }
         if tunnelKnows(id) { reloadTunnel() }
         noteLostRuleServer(before: before)
+        noteLostFirstServer(before: before)
+    }
+
+    func rename(node tag: String, in id: Int64, to name: String) {
+        store.update { library in
+            guard var subscription = library.subscription(id), let index = subscription.nodes.firstIndex(where: { $0.id == tag }) else { return }
+            subscription.nodes[index].name = name
+            library.replace(subscription)
+        }
     }
 
     func rename(subscription id: Int64, to name: String) {

@@ -181,7 +181,8 @@ struct NetworkProbes: LatencyProbes {
     /// is another when the VPN may go over to others by itself (`AutoStandbys`). `tag` names it here.
     func url(tag: String, link: String, timeoutMs: Int) async -> ProbeResult {
         #if LAB
-        return await LabPing.probe(tag)
+        let key = tunnelSubscription.map { LatencyService.key($0, tag) } ?? tag
+        return await LabPing.probe(key, behind: LabPing.first(of: key))
         #else
         let report = report, samples = samples
         let key = tunnelSubscription.map { LatencyService.key($0, tag) }
@@ -275,22 +276,22 @@ final class LocalCoreProbes: LatencyProbes, @unchecked Sendable {
         self.xrayPrefixes = xrayPrefixes
     }
 
-    /// Starts a core for every subscription; those that do not start are
-    /// returned with the reason, and their servers fall back to TCP.
+    /// Starts a core for every subscription, with its own options (5.0 beta 8: the first servers of its chains are in them);
+    /// those that do not start are returned with the reason, and their servers fall back to TCP.
     /// `interface`: the physical interface the cores' connections are bound to (PT-06).
     /// `exit`: with the kill switch, the tunnel's loopback way out every server is dialled through (3.2.7).
-    static func start(_ subscriptions: [Subscription], options: TunnelOptions, interface: String?, exit: ProbeExit? = nil) -> (probes: LocalCoreProbes, failed: [Int64: String]) {
+    static func start(_ subscriptions: [(subscription: Subscription, options: TunnelOptions)], interface: String?, exit: ProbeExit? = nil) -> (probes: LocalCoreProbes, failed: [Int64: String]) {
         var probers: [Int64: PtbridgeProber] = [:]
         var xrays: [PtbridgeXrayInstance] = []
         var failed: [Int64: String] = [:]
         var xrayPrefixes: [String: String] = [:]
         let xrayLog = FileManager.default.temporaryDirectory.appendingPathComponent("xray-probe-\(UUID().uuidString).log")
-        for subscription in subscriptions {
+        for (subscription, options) in subscriptions {
             // 3.3 beta 2 (PT-02): the subscription's own Xray instance in the app's
             // process; its servers' `xray-local` outbounds name it (no local port).
             let instance = XrayBacked.appInstance(subscription.id)
             do {
-                if let runtime = ConfigBuilder.xrayRuntime(subscription: subscription, instance: instance) {
+                if let runtime = ConfigBuilder.xrayRuntime(subscription: subscription, options: options, instance: instance) {
                     // One log for every instance of the run: Xray keeps one log per process.
                     let config = XrayBacked.prepare(runtime, interface: interface, logPath: xrayLog.path, level: "info", exit: exit)
                     var error: NSError?
@@ -689,16 +690,20 @@ final class LatencyService {
         // answer and providers refused connections to their other servers (EOF,
         // Reality, certificate). 3.2.7: they leave by the tunnel's loopback way out,
         // straight to each server (`ProbeExit`).
-        let useLocalCore = !direct.isEmpty
-        let bindToPhysical = tunnelUp && !Prefs.killSwitch
-        let wantExit = tunnelUp && Prefs.killSwitch
-        let probeExit = Prefs.probeExit
-        let options = Prefs.tunnelOptions
-        let toStart = Array(directSubscriptions.values)
+        // 5.0 beta 8: a server behind another one is tested through that one, as it is used, and never straight. One whose
+        // first server is gone cannot be used at all: said at once.
+        let toStart = directSubscriptions.values.map { (subscription: $0, options: App.shared.store.probeOptions(for: $0)) }
+        let tags = Set(direct.map(\.tag))
+        let chained = toStart.flatMap { subscription, options in
+            options.chains.map { (key: LatencyService.key(subscription.id, $0.server), problem: $0.problem?.error(subscription.node($0.server)?.name ?? $0.server).message) }
+        }.filter { tags.contains($0.key) }
+        let behind = Set(chained.map(\.key))
+        let shut = Dictionary(chained.compactMap { chain in chain.problem.map { (chain.key, $0) } }, uniquingKeysWith: { first, _ in first })
+        let asked = direct.filter { shut[$0.tag] == nil }
         let names = directSubscriptions.mapValues(\.name)
         let liveID = tunnelSubscription
         let total = items.count
-        let directHow = useLocalCore ? L("ядром приложения") : L("напрямую")
+        let directHow = L("ядром приложения")
         let how = live.isEmpty ? directHow : (direct.isEmpty ? L("через туннель") : Lf("%@ через туннель, %@ %@", "\(live.count)", "\(direct.count)", directHow))
         log(4, Lf("Проверка задержки: %@ %@; режим «%@», VPN %@", "\(Format.plural(items.count, L("сервер"), L("сервера"), L("серверов")))", "\(how)", "\(LatencyService.modeTitle(Prefs.pingMode))", "\(tunnelUp ? L("включён") : L("выключен"))"))
         task = Task { [weak self] in
@@ -726,19 +731,21 @@ final class LatencyService {
                     self.changed.value = keys
                 }
             }
+            // Not tested, and why.
+            func refuse(_ reasons: [String: String]) async {
+                guard !reasons.isEmpty else { return }
+                for (key, why) in reasons { FailureNotes.shared.set(key, why) }
+                await deliver(reasons.mapValues { _ in .failed(.other) }, nil)
+            }
+            await refuse(shut)
             // The tunnel's own servers: the URL test through the extension, without the
             // TCP prefilter (a connect around the tunnel finds no route on iOS 27).
             var liveMode = mode
             liveMode.tcpFilter = false
             if !live.isEmpty { await runner.run(live, mode: liveMode, tunnel: true) { await deliver($0, liveID) } }
-            if useLocalCore, !Task.isCancelled {
-                let (started, exitOpen) = await Task.detached(priority: .utility) { () -> ((probes: LocalCoreProbes, failed: [Int64: String]), Bool) in
-                    // A tunnel started by an older build (or whose port was taken) has no way out.
-                    let open = wantExit && ProbeExitCheck.isOpen(port: probeExit.port)
-                    return (LocalCoreProbes.start(toStart, options: options, interface: bindToPhysical ? PhysicalInterface.current() : nil,
-                                                  exit: open ? probeExit : nil), open)
-                }.value
-                if wantExit {
+            if !asked.isEmpty, !Task.isCancelled {
+                let (started, exitOpen) = await Self.cores(for: toStart, tunnelUp: tunnelUp)
+                if let exitOpen {
                     log(exitOpen ? 4 : 3, exitOpen ? L("Kill switch: ядро приложения проверяет серверы через выход туннеля, напрямую до каждого.")
                         : L("Kill switch: выхода для проверок в туннеле нет — серверы проверяются через подключённый сервер, UDP-серверы могут не ответить. Переподключите VPN."))
                 }
@@ -746,19 +753,19 @@ final class LatencyService {
                 for (id, reason) in started.failed {
                     log(3, Lf("Ядро приложения не запустилось для «%@»: %@. Пинг этой подписки — по TCP.", "\(names[id] ?? "—")", "\(reason)"))
                 }
-                let fallback = direct.filter { target in started.failed.keys.contains { target.tag.hasPrefix("\($0):") } }
-                let measured = direct.filter { target in !started.failed.keys.contains { target.tag.hasPrefix("\($0):") } }
+                func failure(_ target: LatencyRunner.Target) -> String? { started.failed.first { target.tag.hasPrefix("\($0.key):") }?.value }
+                let fallback = asked.filter { failure($0) != nil && !behind.contains($0.tag) }
+                let measured = asked.filter { failure($0) == nil }
+                await refuse(Dictionary(asked.filter { behind.contains($0.tag) }.compactMap { target in failure(target).map { (target.tag, $0) } }, uniquingKeysWith: { first, _ in first }))
                 if !measured.isEmpty, !Task.isCancelled {
                     started.probes.report = { log(3, $0) }
                     let core = LatencyRunner(probes: started.probes)
-                    let coreMode = exitOpen ? LatencyMode.localCoreThroughExit(link: mode.link) : LatencyMode.localCore(link: mode.link)
+                    let coreMode = exitOpen == true ? LatencyMode.localCoreThroughExit(link: mode.link) : LatencyMode.localCore(link: mode.link)
                     await core.run(measured, mode: coreMode, tunnel: true) { await deliver($0, nil) }
                 }
                 if !fallback.isEmpty, !Task.isCancelled { await runner.run(fallback, mode: mode, tunnel: false) { await deliver($0, nil) } }
                 started.probes.close()
                 await MainActor.run { if self?.local === started.probes { self?.local = nil } }
-            } else if !direct.isEmpty, !Task.isCancelled {
-                await runner.run(direct, mode: mode, tunnel: false) { await deliver($0, nil) }
             }
             await MainActor.run {
                 guard let self, !Task.isCancelled else { return }
@@ -797,6 +804,68 @@ final class LatencyService {
         local?.close()
         local = nil
         if progress.value.running { finish() }
+    }
+
+    /// The app's own core for servers outside the tunnel, its connections kept out of it: by Wi-Fi or cellular itself, or
+    /// with the kill switch by the tunnel's own way out (`exitOpen`; nil: not needed).
+    private static func cores(for subscriptions: [(subscription: Subscription, options: TunnelOptions)], tunnelUp: Bool) async
+        -> (started: (probes: LocalCoreProbes, failed: [Int64: String]), exitOpen: Bool?) {
+        let bound = tunnelUp && !Prefs.killSwitch, exit = tunnelUp && Prefs.killSwitch ? Prefs.probeExit : nil
+        return await Task.detached(priority: .utility) {
+            // A tunnel started by an older build (or whose port was taken) has no way out.
+            let open = exit.map { ProbeExitCheck.isOpen(port: $0.port) }
+            return (LocalCoreProbes.start(subscriptions, interface: bound ? PhysicalInterface.current() : nil, exit: open == true ? exit : nil), open)
+        }.value
+    }
+
+    // MARK: Two servers in a row (5.0 beta 8)
+
+    enum Way: Equatable, Sendable { case delay(Int), silent(String) }
+
+    /// How long the whole way through `first` and then `node` takes, or which of them does not answer. Nothing of it is kept:
+    /// it is asked before the chain is saved.
+    static func measure(_ node: ServerNode, of subscription: Subscription, behind first: ServerChains.Key) async -> Way {
+        var own = subscription, chains = ServerChains()
+        if let index = own.nodes.firstIndex(where: { $0.id == node.id }) { own.nodes[index] = node }
+        chains[.init(subscription: own.id, server: node.id)] = first
+        let library = App.shared.library, options = library.chained(Prefs.tunnelOptions, on: own, selected: node.id, by: chains)
+        if let problem = options.chains.first?.problem { return .silent(problem.error(node.name).message) }
+        switch await ask(node.id, of: own, options) {
+        case let .success(.delay(delay)): return .delay(delay)
+        case let .success(.failed(reason)):
+            guard !Task.isCancelled, let subscription = library.subscription(first.subscription) else { return .silent(reason.title) }
+            if case .success(.delay) = await ask(first.server, of: subscription, Prefs.tunnelOptions) {
+                return .silent(Lf("Первый сервер отвечает, а этот через него — нет: %@", reason.title))
+            }
+            return .silent(L("Первый сервер не отвечает"))
+        case let .failure(error): return .silent(error.message)
+        }
+    }
+
+    /// One server, by a core of its own.
+    private static func ask(_ server: String, of subscription: Subscription, _ options: TunnelOptions) async -> Result<ProbeResult, ImportError> {
+        let alone = ConfigBuilder.tunnelSubscription(subscription, selected: server, options: TunnelOptions())
+        let (started, exitOpen) = await cores(for: [(alone, options)], tunnelUp: App.shared.tunnel.state.value != .disconnected)
+        defer { started.probes.close() }
+        if let why = started.failed[subscription.id] { return .failure(ImportError(why)) }
+        let link = LatencyMode.named(Prefs.pingMode).link, tag = key(subscription.id, server), told = Told()
+        await LatencyRunner(probes: started.probes).run([LatencyRunner.Target(tag: tag, host: nil, port: nil, udp: false)],
+                                                        mode: exitOpen == true ? .localCoreThroughExit(link: link) : .localCore(link: link), tunnel: true) { await told.take($0[tag]) }
+        return .success(await told.result ?? .failed(.timeout))
+    }
+
+    private actor Told {
+        private(set) var result: ProbeResult?
+        func take(_ next: ProbeResult?) { if let next { result = next } }
+    }
+
+    /// 5.0 beta 8: what the last ping of a server said is not true of it any more.
+    func forget(_ subscription: Int64, _ server: String) {
+        let key = LatencyService.key(subscription, server)
+        results[key] = nil
+        lastDelays[key] = nil
+        FailureNotes.shared.clear(key)
+        changed.value = [key]
     }
 
     /// «Удалить все данные» (3.2.1): every result, with the test stopped first.

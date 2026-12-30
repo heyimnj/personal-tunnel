@@ -23,6 +23,7 @@ enum Prefs {
         autoChoiceKept = nil
         networkPlanKept = nil
         networkTurnKept = nil
+        chainsKept = nil
         Theme.forget()
     }
 
@@ -500,6 +501,29 @@ enum Prefs {
     private static var networkPlanKept: NetworkPlan?
     private static var networkTurnKept: NetworkTurn?
 
+    /// 5.0 beta 8 (the owner): «Режим трафика» — by the rules, unless it is set otherwise (`NetworkServers.mode`).
+    static var trafficMode: TrafficMode {
+        get { defaults.string(forKey: "pt.trafficMode").flatMap(TrafficMode.init(rawValue:)) ?? .rules }
+        set { defaults.set(newValue.rawValue, forKey: "pt.trafficMode") }
+    }
+
+    /// 5.0 beta 8 (the owner): «Цепочка серверов» — the server before each one that has it. Kept decoded: the lists ask for
+    /// every row.
+    static var chains: ServerChains {
+        get {
+            if let chainsKept { return chainsKept }
+            let chains = defaults.data(forKey: "pt.chains").flatMap { try? JSONDecoder().decode(ServerChains.self, from: $0) } ?? ServerChains()
+            chainsKept = chains
+            return chains
+        }
+        set {
+            chainsKept = newValue
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.chains")
+        }
+    }
+
+    private static var chainsKept: ServerChains?
+
     /// The server it chose last (`LatencyService.key`): the next connection keeps to it while it answers.
     static var autoServer: String? {
         get { defaults.string(forKey: "pt.autoServer") }
@@ -528,8 +552,21 @@ enum Prefs {
         options.dnsServer = TunnelDNS.address(tunnelDNS, custom: tunnelDNSCustom)
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment
+        options.tlsFingerprint = tlsFingerprint
         return options
     }
+
+    /// 5.0 beta 8 (the owner): «Общий отпечаток TLS» for every server; nil: each its own.
+    static var tlsFingerprint: String? {
+        get { defaults.string(forKey: "pt.tlsFingerprint").flatMap { ServerDraft.fingerprints.contains($0) ? $0 : nil } }
+        set { defaults.set(newValue, forKey: "pt.tlsFingerprint") }
+    }
+
+    static var tlsFingerprintOptions: [(value: String, title: String)] {
+        [("", L("Выключен"))] + ServerDraft.fingerprints.map { ($0, ServerEditorViewController.fingerprintTitle($0)) }
+    }
+
+    static var tlsFingerprintNote: String { L("Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Выключен» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выключите.") }
 
     /// 3.7 beta 4: «Фрагментация TLS» for every server whose subscription says nothing of it.
     static var tlsFragment: TLSFragment {
@@ -620,12 +657,13 @@ enum Prefs {
     static func eraseServerData() {
         settle()
         for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", "pt.autoChoice", "pt.autoServer",
-                    "pt.net.plan", "pt.net.planTurn", Arrangement.defaultsKey] {
+                    "pt.net.plan", "pt.net.planTurn", "pt.chains", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }
         arrangementKept = nil
         autoChoiceKept = nil
         networkPlanKept = nil
         networkTurnKept = nil
+        chainsKept = nil
     }
 }

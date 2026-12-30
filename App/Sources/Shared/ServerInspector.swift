@@ -29,6 +29,12 @@ final class ServerInspectorViewController: FormViewController {
             self.rebuild()
         }
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.rebuild() }
+        App.shared.chainsChanged.observe(self) { [weak self] in self?.rebuild() }
+    }
+
+    /// 5.0 beta 8: the server that goes before this one; nil: none.
+    private var first: String? {
+        Prefs.chains[.init(subscription: subscriptionID, server: tag)].map { ServerMenu.title($0) ?? L("Сервера больше нет") }
     }
 
     override func build() -> [FormSection] {
@@ -42,6 +48,7 @@ final class ServerInspectorViewController: FormViewController {
         if look != .off { return composed(subscription, node, name: name, tiles: look == .summary) }
         var facts: [FormRow] = [sign("network", .value(title: L("Протокол"), detail: { node.facts.summary }))]
         for (title, value) in ServerInspection.details(node) { facts.append(sign("tag", .value(title: title, detail: { value }))) }
+        if let first { facts.append(sign("link", .value(title: L("Первый сервер"), detail: { first }))) }
         facts.append(sign("timer", .value(title: L("Задержка"), detail: { [subscriptionID, tag] in
             if App.shared.latency.isTesting(subscriptionID, tag) { return L("проверяется…") }
             switch App.shared.latency.entry(subscriptionID, tag)?.result {
@@ -146,6 +153,7 @@ final class ServerInspectorViewController: FormViewController {
             }
         }
         var facts: [FormRow] = ServerInspection.details(node).map { title, value in .value(title: title, detail: { value }) }
+        if let first { facts.append(.value(title: L("Первый сервер"), detail: { first })) }
         facts.append(.value(title: L("Сертификат"), detail: { ServerInspection.certificateCheck(node) }))
         sections.append(FormSection(name, facts))
         if failed != nil, let note = FailureNotes.shared.note(key) {

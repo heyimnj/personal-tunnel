@@ -63,6 +63,10 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// 5.0 beta 8 (the owner): «Без VPN» on this network (`NetworkPlan.Way.direct`): the tunnel stays, and what no rule takes
     /// leaves past the server, its names included.
     public var direct = false
+    /// 5.0 beta 8 (the owner): «Общий отпечаток TLS» for every server (`CommonFingerprint`); nil: each its own.
+    public var tlsFingerprint: String?
+    /// 5.0 beta 8 (the owner): the servers that are reached through another one (`Library.chained`).
+    public var chains: [ServerChains.Chain] = []
 
     public init() {}
 }
@@ -231,9 +235,11 @@ public enum ConfigBuilder {
     public static func build(subscription: Subscription, selected: String?, options: TunnelOptions,
                              xrayInstance: String = XrayBacked.tunnelInstance, probeExit: ProbeExit? = nil) throws -> JSONValue {
         // 4.1: the rules' own servers after the connection's; the selector does not offer them.
-        // 5.0 beta 8: then those that stand by.
-        let (own, others) = servers(subscription, options)
-        let nodes = own + others
+        // 5.0 beta 8: then those that stand by, and the first servers of the chains.
+        let chains = chains(subscription, options)
+        if let selected { try checkChain(of: selected, in: subscription, options) }
+        let (own, others, firsts) = servers(subscription, options)
+        let nodes = own + others + firsts
         // Xray-backed servers become `xray-local` outbounds into the Xray instance beside sing-box.
         let xrayInbounds = XrayBacked.inbounds(for: nodes)
         guard !subscription.nodes.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет серверов.", "\(subscription.name)")) }
@@ -246,7 +252,7 @@ public enum ConfigBuilder {
         var mtus: [Int] = []
 
         func add(_ object: JSONValue) throws {
-            let object = options.tlsFragment.apply(to: object)
+            let object = options.tlsFragment.apply(to: CommonFingerprint.apply(options.tlsFingerprint, to: object))
             guard let tag = object["tag"]?.stringValue, !tag.isEmpty, let type = object["type"]?.stringValue else {
                 throw ImportError(CoreText.t("У сервера нет тега или типа: конфигурация повреждена."))
             }
@@ -342,6 +348,31 @@ public enum ConfigBuilder {
             let before = (outbounds, endpoints, added, mtus)
             if (try? write(node)) != nil { ways.insert(node.id) } else { (outbounds, endpoints, added, mtus) = before }
         }
+        // 5.0 beta 8: a server with a chain, and all it is made of, dials through the first one only. Its own address, when it
+        // is a name, is asked for there too: a resolver outside would learn which server the iPhone goes to.
+        let ownMTUs = mtus
+        for node in firsts { _ = try write(node) }
+        mtus = ownMTUs
+        var resolvers: [String: String] = [:]
+        var through: [String: (first: String, resolver: String)] = [:]
+        for chain in chains where ways.contains(chain.server) {
+            guard let first = chain.first.first?.id, added[first] != nil else { throw ServerChains.Problem.broken.error(subscription.node(chain.server)?.name ?? chain.server) }
+            let resolver = resolvers[first] ?? firstResolver + "\(resolvers.count + 1)"
+            resolvers[first] = resolver
+            for tag in RuleServers.reached(from: [chain.server], in: added) where through[tag] == nil && dialsItself(added[tag]) { through[tag] = (first, resolver) }
+        }
+        func chained(_ object: JSONValue) -> JSONValue {
+            guard let way = object["tag"]?.stringValue.flatMap({ through[$0] }) else { return object }
+            var object = object
+            object["detour"] = .string(way.first)
+            var resolver = object["domain_resolver"]?.objectValue ?? ["strategy": .string(options.dnsStrategy)]
+            resolver["server"] = .string(way.resolver)
+            object["domain_resolver"] = .object(resolver)
+            object["listen_port"] = nil
+            return object
+        }
+        outbounds = outbounds.map(chained)
+        endpoints = endpoints.map(chained)
         let ruleWays = ruleTags.intersection(ways)
         guard !selectable.isEmpty else { throw ImportError(CoreText.f("В подписке «%@» нет рабочих серверов.", "\(subscription.name)")) }
 
@@ -525,7 +556,8 @@ public enum ConfigBuilder {
             // Everything apps ask is resolved through the VPN: nothing leaks to the local network.
             "servers": .array(remoteResolvers("dns-remote", through: selectorTag, options)
                 + ruleResolvers.flatMap { remoteResolvers($0.tag, through: $0.detour, options) }
-                + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])),
+                + directResolvers(options) + (options.bypassRussia ? DirectResolvers.russian : [])
+                + resolvers.sorted { $0.value < $1.value }.flatMap { remoteResolvers($0.value, through: $0.key, options) }),
             "final": .string(options.direct ? "dns-direct" : "dns-remote"),
             "strategy": .string(options.dnsStrategy),
         ]
@@ -579,14 +611,45 @@ public enum ConfigBuilder {
         ]
     }
 
-    /// The servers a configuration is made of, each once: the connection's own, then the rules' and those that stand by.
+    /// The servers a configuration is made of, each once: the connection's own, then the rules' and those that stand by, and
+    /// the first servers of the chains these have. One whose chain does not hold is left out: it must not be reached
+    /// without the first one.
     /// 3.1.14: servers saved before they were moved into Xray-core go there too.
-    private static func servers(_ subscription: Subscription, _ options: TunnelOptions) -> (own: [ServerNode], others: [ServerNode]) {
-        let own = options.standbys.isEmpty ? subscription.nodes : subscription.nodes.map { RuleServers.renamed($0, subscription: subscription.id) }
+    private static func servers(_ subscription: Subscription, _ options: TunnelOptions) -> (own: [ServerNode], others: [ServerNode], firsts: [ServerNode]) {
+        let chains = chains(subscription, options)
+        let shut = Set(chains.filter { $0.first.isEmpty }.map(\.server))
+        let own = (options.standbys.isEmpty ? subscription.nodes : subscription.nodes.map { RuleServers.renamed($0, subscription: subscription.id) }).filter { !shut.contains($0.id) }
         var seen = Set(own.map(\.id))
-        let others = (options.ruleServers + options.standbys).filter { seen.insert($0.id).inserted }
-        return (own.map(XrayBacked.promoted), others.map(XrayBacked.promoted))
+        let others = (options.ruleServers + options.standbys).filter { !shut.contains($0.id) && seen.insert($0.id).inserted }
+        let there = seen
+        let firsts = chains.filter { there.contains($0.server) }.flatMap(\.first).filter { seen.insert($0.id).inserted }
+        return (own.map(XrayBacked.promoted), others.map(XrayBacked.promoted), firsts.map(XrayBacked.promoted))
     }
+
+    /// The chains, by the tags the servers have in this configuration: the connection's own have others when some stand by.
+    private static func chains(_ subscription: Subscription, _ options: TunnelOptions) -> [ServerChains.Chain] {
+        guard !options.standbys.isEmpty else { return options.chains }
+        return options.chains.map { chain in
+            guard subscription.node(chain.server) != nil else { return chain }
+            var chain = chain
+            chain.server = RuleServers.tag(.init(subscription: subscription.id, server: chain.server))
+            return chain
+        }
+    }
+
+    /// The chosen server cannot be used when its chain does not hold: said, and not another one taken for it.
+    private static func checkChain(of server: String, in subscription: Subscription, _ options: TunnelOptions) throws {
+        if let problem = options.chains.first(where: { $0.server == server })?.problem { throw problem.error(subscription.node(server)?.name ?? server) }
+    }
+
+    /// Whether an outbound or endpoint dials by itself, and not through another one of the configuration.
+    private static func dialsItself(_ object: JSONValue?) -> Bool {
+        guard let object, let type = object["type"]?.stringValue?.lowercased() else { return false }
+        return !notDialing.contains(type) && [nil, "direct"].contains(object["detour"]?.stringValue)
+    }
+
+    /// The resolvers that are asked through the first server of a chain, by number.
+    private static let firstResolver = "dns-first-"
 
     /// What the tunnel runs (3.1.6): the chosen server alone (with any servers it
     /// is made of), unless automatic selection is on. A server is changed by
@@ -624,8 +687,11 @@ public enum ConfigBuilder {
         let chosen = selected.flatMap { id in running.nodes.contains { $0.id == id } ? id : nil } ?? running.nodes.first?.id ?? ""
         var parts: [JSONValue] = [.string(options.autoSelect ? "auto" : "single"), .string(chosen)]
         // 4.1: the servers of the rules run beside it.
-        for node in running.nodes.sorted(by: { $0.id < $1.id }) + options.ruleServers.sorted(by: { $0.id < $1.id }) {
-            parts.append(.array([.string(node.id), node.outbound] + node.members))
+        let nodes = running.nodes.sorted(by: { $0.id < $1.id }) + options.ruleServers.sorted(by: { $0.id < $1.id })
+        for node in nodes { parts.append(.array([.string(node.id), node.outbound] + node.members)) }
+        // 5.0 beta 8: and what stands before them.
+        for chain in options.chains.sorted(by: { $0.server < $1.server }) where nodes.contains(where: { $0.id == chain.server }) {
+            parts.append(.array([.string(chain.server), .string(chain.problem?.rawValue ?? "")] + chain.first.flatMap { [.string($0.id), $0.outbound] + $0.members }))
         }
         // FNV-1a, 64 bits: the fingerprint is kept in memory only, never written.
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
@@ -743,7 +809,8 @@ public enum ConfigBuilder {
         config["inbounds"] = nil
         config["log"] = ["level": "error"]
         config["dns"] = [
-            "servers": .array(directResolvers(options)),
+            // 5.0 beta 8: the names of servers behind another one are asked for through that one.
+            "servers": .array(directResolvers(options) + (config.at("dns", "servers")?.arrayValue ?? []).filter { $0["tag"]?.stringValue?.hasPrefix(firstResolver) == true }),
             "final": "dns-direct",
             "strategy": .string(options.dnsStrategy),
         ]
@@ -925,11 +992,6 @@ public enum ConfigBuilder {
             return .object(fields)
         }
 
-        /// uTLS fingerprints that carry the hybrid key share `X25519MLKEM768` in
-        /// the pinned core. Beta (sing-box-lx 1.14.4-lx.35, utls-lx, SPEC 086):
-        /// Chrome's and Firefox 148; the others still go out as Chrome.
-        static let hybridFingerprints: Set<String> = ["chrome", "firefox"]
-
         /// 3.1.10: a REALITY server takes Chrome's fingerprint. Xray-core v26.9.8 and
         /// later (XTLS/REALITY@8cdf7bf) silently hand a ClientHello without the
         /// hybrid key share to the cover site; in the pinned core `firefox` is
@@ -941,7 +1003,7 @@ public enum ConfigBuilder {
         static func realityFingerprint(_ tls: JSONValue) -> JSONValue {
             guard tls["reality"]?["enabled"]?.boolValue == true else { return tls }
             let current = tls["utls"]?["fingerprint"]?.stringValue?.lowercased() ?? ""
-            guard !hybridFingerprints.contains(current) else { return tls }
+            guard !CommonFingerprint.hybrid.contains(current) else { return tls }
             var tls = tls
             var utls = tls["utls"]?.objectValue ?? [:]
             utls["enabled"] = true
@@ -1011,8 +1073,8 @@ public enum ConfigBuilder {
     /// only Xray-core can run: the tunnel's, or the app's own for measuring.
     /// `options`: the same as the configuration beside it has.
     public static func xrayRuntime(subscription: Subscription, options: TunnelOptions = TunnelOptions(), instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
-        let (own, others) = servers(subscription, options)
-        return XrayBacked.runtime(own + others, instance: instance)
+        let (own, others, firsts) = servers(subscription, options)
+        return XrayBacked.runtime(own + others + firsts, instance: instance, fingerprint: options.tlsFingerprint)
     }
 
     /// sing-box's configuration and the Xray one beside it.

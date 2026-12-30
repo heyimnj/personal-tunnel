@@ -36,6 +36,7 @@ func start(auto: Bool = true, pinged: Bool = true) {
     at(2) { if auto { app.auto.turn(true) }; app.connect() }
 }
 
+var left = false
 switch scene {
 case "falls":
     start(); at(8) { net.die(["a1"]) }
@@ -136,6 +137,15 @@ case "inside-choice":
     at(34) { reloads.append(app.reloads); say("turned on"); app.auto.turn(true) }
     at(40) { reloads.append(app.reloads); say("also when there is a faster one"); app.auto.choice.switching = .faster }
     end(46) { [("loaded only when it had to be: \(reloads + [app.reloads])", reloads + [app.reloads] == [0, 0, 1, 2, 3, 4]), ("no change", app.changes.isEmpty)] }
+case "chained":
+    // The server in use goes through another one: it is not left even when it is silent, until it goes by itself again.
+    start(); at(6) { app.chain("a1", after: "b6") }; at(10) { net.die(["a1"]) }
+    at(45) { say(app.changes.isEmpty ? "still there" : "LEFT IT"); left = !app.changes.isEmpty; app.chain("a1", after: nil) }
+    end(80) { [("not left while it goes through another", !left), ("left once it does not", app.changes.count == 1 && using == "a2")] }
+case "chained-next":
+    // The fastest of the others goes through another one: the one after it is taken.
+    app.withStandbys(); app.chain("a2", after: "b6"); start(); at(8) { net.die(["a1"]) }
+    end(45) { [("the next one that goes by itself", using == "a3"), ("nobody in the tunnel goes through another", !(app.runningStandbys?.servers ?? []).contains { RuleServers.key(ofTag: $0)?.server == "a2" })] }
 case "shaky":
     // A weak network for three minutes: it comes and goes every few seconds.
     start()

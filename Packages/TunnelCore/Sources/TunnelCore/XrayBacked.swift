@@ -90,7 +90,8 @@ public enum XrayBacked {
     /// 3.3 beta 2: no inbounds — sing-box's `xray-local` outbounds dial into the
     /// instance; a rule per server sends its inbound tag to its outbounds. Nil when
     /// there are none.
-    public static func runtime(_ nodes: [ServerNode], instance: String) -> JSONValue? {
+    /// `fingerprint`: the common one, in place of each server's own (`CommonFingerprint`).
+    public static func runtime(_ nodes: [ServerNode], instance: String, fingerprint: String? = nil) -> JSONValue? {
         let tags = inbounds(for: nodes)
         let backed = nodes.filter { $0.type == type && tags[$0.id] != nil }
         guard !backed.isEmpty else { return nil }
@@ -106,7 +107,7 @@ public enum XrayBacked {
             }
             var mainTag: String?
             for (offset, item) in own.enumerated() {
-                var item = withoutAllowInsecure(item)
+                var item = CommonFingerprint.apply(fingerprint, toXray: withoutAllowInsecure(item))
                 let tag = renamed[item["tag"]?.stringValue ?? "#\(offset)"] ?? prefix + "out\(offset)"
                 item["tag"] = .string(tag)
                 if let dialer = item.at("streamSettings", "sockopt", "dialerProxy")?.stringValue, let next = renamed[dialer] {

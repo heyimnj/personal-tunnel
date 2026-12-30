@@ -107,7 +107,14 @@ final class AutoSelectCard: UIView {
         let count = auto.count
         if count.taking == 0 { return (L("Ни один сервер не участвует"), true) }
         // 5.0 beta 8: its turn comes on the next network.
-        if auto.rests { return (App.shared.networks.way == .direct ? L("В этой сети без VPN") : L("В этой сети свой сервер"), false) }
+        if auto.rests {
+            let networks = App.shared.networks
+            switch networks.way {
+            case .direct?: return (networks.place == nil ? L("Трафик идёт напрямую") : L("В этой сети без VPN"), false)
+            case .server?: return (L("В этой сети свой сервер"), false)
+            case nil: return (L("У сервера своя цепочка"), false)
+            }
+        }
         if auto.isOn, state == .reasserting { return (L("Смена сервера…"), false) }
         if auto.isOn, state == .connected, let subscription = App.shared.library.activeSubscription, let node = App.shared.library.activeNode {
             let label = App.shared.store.label(of: node, in: subscription)

@@ -66,9 +66,10 @@ final class AutoSelect {
     }
 
     var isOn: Bool { Prefs.autoSelect }
-    /// 5.0 beta 8: it rests on a network that has a server of its own, or none (`NetworkServers`).
-    var rests: Bool { isOn && app.networks.way != nil }
-    private var acts: Bool { isOn && app.networks.way == nil }
+    /// 5.0 beta 8: it rests on a network that has a server of its own, or none (`NetworkServers`), and while the server in use
+    /// goes through another one (`ServerChains`).
+    var rests: Bool { isOn && (app.networks.way != nil || app.store.isChained) }
+    private var acts: Bool { isOn && !rests }
 
     // MARK: Who takes part
 
@@ -80,6 +81,12 @@ final class AutoSelect {
             changed.fire()
             lookAgain()
         }
+    }
+
+    /// A server goes through another one now, or does not any more: it may rest from now on, or have one less to go over to.
+    func chainsChanged() {
+        changed.fire()
+        if isOn { lookAgain() }
     }
 
     /// Once they are done choosing: the server in use may be out, or one the tunnel may go over to.
@@ -104,7 +111,7 @@ final class AutoSelect {
         guard app.tunnel.state.value == .connected else { return }
         let subscriptions = subscriptions, choice = choice
         if AutoStandbys.Given.isOver(app.runningStandbys, next: app.store.standbys, takesPart: { [unowned self] tag in
-            self.key(ofRoute: tag).map { $0 == self.current || choice.holds($0, in: subscriptions) } ?? false
+            self.key(ofRoute: tag).map { $0 == self.current || choice.holds($0, in: subscriptions) && Prefs.chains[$0] == nil } ?? false
         }) { app.reloadTunnel() }
     }
 
@@ -148,10 +155,10 @@ final class AutoSelect {
         guard choice.count(in: subscriptions) > 0 else { return false }
         // The one it chose last answers, as far as is known: no change without need. One chosen by hand is not kept.
         if let current, Prefs.autoServer == Self.text(current) {
-            if let next = choice.next(from: current, of: subscriptions, but: resting, result: known) { take(next) }
+            if let next = choice.next(from: current, of: subscriptions, but: left, result: known) { take(next) }
             return true
         }
-        let best = choice.best(of: subscriptions, but: resting, current: current, result: known)
+        let best = choice.best(of: subscriptions, but: left, current: current, result: known)
         if let best { take(best) }
         // With no ping to go by it is no choice yet: it is made as the VPN connects next.
         if best.flatMap(known)?.milliseconds == nil { Prefs.autoServer = nil }
@@ -184,7 +191,7 @@ final class AutoSelect {
             return new
         }
         // Compared by the ping that has just ended, not by what a server showed hours ago. It answers, so it rests no more.
-        guard let next = choice.next(from: current, of: subscriptions, but: resting.subtracting([current]), result: result), result(next) != nil else { return }
+        guard let next = choice.next(from: current, of: subscriptions, but: left.subtracting([current]), result: result), result(next) != nil else { return }
         go(to: next, .faster)
     }
 
@@ -225,6 +232,8 @@ final class AutoSelect {
     private var fallen: [Key: Date] = [:]
     private static let rest: TimeInterval = 10 * 60
     private var resting: Set<Key> { Set(fallen.filter { $0.value.timeIntervalSinceNow > -Self.rest }.keys) }
+    /// 5.0 beta 8: whom it does not go over to: those, and the servers that go through another one — by hand only.
+    private var left: Set<Key> { resting.union(Prefs.chains.servers) }
     /// No more changes than this within that time: when one server after another falls silent, it is not the servers.
     private static let most = 3
 
@@ -240,7 +249,7 @@ final class AutoSelect {
             searchLater(falls[falls.count - Self.most].timeIntervalSinceNow + Self.rest + 1)
             return
         }
-        let subscriptions = subscriptions, choice = choice, left = resting.union([current])
+        let subscriptions = subscriptions, choice = choice, left = left.union([current])
         // The tunnel has asked its own by itself by now, and none of them answered: the others come first.
         let own = why == .silent ? Set((app.runningStandbys?.servers ?? []).compactMap(key(ofRoute:))) : []
         var asked = choice.candidates(of: subscriptions, but: left.union(inVain).union(own), limit: Self.asks, result: known)
@@ -309,7 +318,7 @@ final class AutoSelect {
     /// The fastest of the others that have answered since then.
     private func answering(since: Date, but server: Key) -> Key? {
         let age = Date().timeIntervalSince(since)
-        return choice.best(of: subscriptions, but: resting.union([server])) { recent($0, age) ?? .failed(.timeout) }
+        return choice.best(of: subscriptions, but: left.union([server])) { recent($0, age) ?? .failed(.timeout) }
     }
 
     private func stopSearch() {

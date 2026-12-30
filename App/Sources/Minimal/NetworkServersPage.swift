@@ -79,7 +79,14 @@ final class NetworkServersViewController: FormViewController {
         // Which network that is, where the line is for several.
         var note = L("Сейчас")
         if place == .wifi, let wifi { note = Lf("Сейчас: %@", wifi) }
-        if networks.plan[place] != nil, networks.way == nil, let way = networks.plan[place], !Self.isGone(way) { note += " · " + L("сервер выбран вручную") }
+        if let way = networks.plan[place], !Self.isGone(way) {
+            // What puts the line aside: the traffic's mode, or the owner's own hand.
+            if networks.mode == .direct || networks.mode == .vpn && way == .direct {
+                note += " · " + Lf("режим «%@»", networks.mode.title)
+            } else if networks.way == nil {
+                note += " · " + L("сервер выбран вручную")
+            }
+        }
         return .noted(note, row)
     }
 

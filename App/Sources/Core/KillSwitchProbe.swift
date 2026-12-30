@@ -4,7 +4,8 @@ import TunnelCore
 
 /// 5.0 beta 5 (the owner): the kill switch put to the test, a line of «Диагностика». The app tries to leave past the tunnel, as an app that means to would:
 /// a plain socket bound to Wi-Fi or cellular, and Apple's own way with the tunnel ruled out. To two public addresses and to
-/// the VPN server itself, which this network is known to reach. The moment of a break is not covered: only a running tunnel.
+/// the VPN server itself, which this network is known to reach: the first one of a chain, as the other must not see the
+/// iPhone's address. The moment of a break is not covered: only a running tunnel.
 enum KillSwitchProbe {
     private static let timeout: TimeInterval = 4
 
@@ -16,7 +17,7 @@ enum KillSwitchProbe {
         return .holds
         #else
         var targets = KillSwitchCheck.targets
-        if let node = App.shared.library.activeNode, !node.isUDPBased, let address = node.address { targets.append((address.host, address.port)) }
+        if let node = App.shared.store.reached, !node.isUDPBased, let address = node.address { targets.append((address.host, address.port)) }
         async let vpn = answersThroughVPN()
         let interface = await Task.detached(priority: .userInitiated) { PhysicalInterface.current() }.value
         let outcomes = await withTaskGroup(of: KillSwitchCheck.Outcome.self) { group -> [KillSwitchCheck.Outcome] in

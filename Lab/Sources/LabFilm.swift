@@ -68,6 +68,7 @@ enum LabFilm {
             case "autolog": await autolog(window)
             case "automenu": await automenu(window)
             case "networks": await networks(window)
+            case "chains": await chains(window)
             default: await run(window)
             }
         }
@@ -1537,6 +1538,250 @@ enum LabFilm {
         exit(0)
     }
 
+    /// 5.0 beta 8 (PTLab 3.45): «Режим трафика», «Цепочка» and «Общий отпечаток TLS». In Russian on light, in English on
+    /// dark; the pages both styles share are shown once in Classic, too.
+    @MainActor
+    private static func chains(_ window: UIWindow) async {
+        await pause(2.5)
+        let app = App.shared, caption = LabFilmCaption(in: window)
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        // One that no form describes.
+        if subscription(1) == nil, let found = try? ContentImporter.parse("anytls://lab-password@any.example.com:443?sni=any.example.com#Estonia%20AnyTLS") {
+            app.store.update { library in
+                let id = library.allocateID()
+                library.subscriptions.append(Subscription(id: id, name: "Лаборатория · AnyTLS", nodes: NodeAssembler.assemble(found.nodes), updatedAt: Date()))
+            }
+        }
+        guard let root = window.rootViewController, let remote = subscription(9), let odd = subscription(1), let world = subscription(5) else { exit(1) }
+        Prefs.expandedSubscriptions = []
+        Prefs.serversLayout = "bottom"
+        TunnelController.connectTime = 1.2
+        TunnelController.stopTime = 0.3
+        let behind = remote.nodes[2], lost = remote.nodes[4]
+        func key(_ node: ServerNode) -> ServerChains.Key { ServerChains.Key(subscription: remote.id, server: node.id) }
+        /// Those that answer the pretended pings, and one that does not.
+        let every = (remote.nodes.map { (remote, $0) } + world.nodes.map { (world, $0) }).filter { $0.1.id != behind.id }
+        let answers = every.first { LabPing.steady(LatencyService.key($0.0.id, $0.1.id)).milliseconds != nil }
+        let silent = every.first { LabPing.steady(LatencyService.key($0.0.id, $0.1.id)).milliseconds == nil }
+        print("FILM: answers «\(answers?.1.name ?? "-")», silent «\(silent?.1.name ?? "-")», the one behind \(LabPing.steady(LatencyService.key(remote.id, behind.id)))")
+        for (theme, language) in [("light", "ru"), ("dark", "en")] {
+            func say(_ text: String) { caption.show("\(theme) \(language): \(text)", from: CACurrentMediaTime()) }
+            speak(language)
+            Prefs.theme = theme
+            app.tunnel.stop()
+            app.auto.turn(false)
+            app.networks.plan = NetworkPlan()
+            app.networks.mode = .rules
+            Prefs.chains = ServerChains()
+            Prefs.tlsFingerprint = nil
+            app.chainsChanged.fire()
+            app.select(node: behind.id, in: remote.id)
+            await pause(2)
+            guard let tabs = page("TrialRootViewController", in: root) as? TrialRootViewController else { exit(1) }
+
+            // The mode, on the rules' page.
+            Prefs.ruleGroups = [
+                RuleGroup(name: "Яндекс", entries: ["yandex.ru", "ya.ru"], target: .direct),
+                RuleGroup(name: "TikTok", entries: ["tiktok.com", "tiktokv.com"], target: .block),
+            ]
+            let list = RulesViewController()
+            var pages = UINavigationController(rootViewController: list)
+            root.present(pages, animated: false)
+            say("rules: as usual")
+            await pause(2.2)
+            gaps(list)
+            await menu(IndexPath(row: 0, section: 0), of: list)
+            func ask(_ sites: [String]) async {
+                end(list)
+                await pause(0.3)
+                end(list)
+                for site in sites {
+                    guard let field = FormAdder.first(in: list.tableView) else { return print("FILM: no field") }
+                    field.text = site
+                    _ = field.delegate?.textFieldShouldReturn?(field)
+                    await pause(1.5)
+                    let section = list.sections.count - 1
+                    if list.sections[section].rows.count > 1, case let .entry(title, note, value, _, _) = list.sections[section].rows[1] {
+                        print("FILM: \(Prefs.trafficMode): \(site): «\(title)» «\(note)» → «\(value)»")
+                    } else { print("FILM: \(Prefs.trafficMode): \(site): no answer") }
+                }
+            }
+            for mode in [TrafficMode.vpn, .direct] {
+                pick(mode.rawValue, at: IndexPath(row: 0, section: 0), of: list)
+                top(list)
+                say("rules: \(mode)")
+                await pause(2.2)
+                await ask(["yandex.ru", "www.tiktok.com", "claude.ai"])
+                await pause(0.8)
+            }
+            root.dismiss(animated: false)
+            tabs.labShow(1)
+            say("settings: all past the VPN")
+            await pause(2)
+            tabs.labShow(0)
+            app.connect()
+            say("home: all past the VPN")
+            await pause(4)
+            app.networks.mode = .rules
+            app.networkSettingsChanged()
+            say("home: by rules again")
+            await pause(3)
+
+            // «Общий отпечаток TLS».
+            let connection = NetworkSettingsViewController()
+            pages = UINavigationController(rootViewController: connection)
+            root.present(pages, animated: false)
+            await pause(0.6)
+            end(connection)
+            say("connection: the fingerprint")
+            await pause(1.4)
+            gaps(connection)
+            if let path = row(L("Общий отпечаток TLS"), of: connection) {
+                await menu(path, of: connection)
+                pick("safari", at: path, of: connection)
+                end(connection)
+                say("connection: Safari's")
+                await pause(1.6)
+                pick("", at: path, of: connection)
+            } else { print("FILM: no fingerprint") }
+            root.dismiss(animated: false)
+
+            // «Цепочка».
+            await ready()
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { exit(1) }
+            root.present(panel, animated: true)
+            await pause(1.6)
+            panel.labList.onToggle?(remote.id)
+            await pause(1.2)
+            panel.labEdit(behind.id, in: remote.id)
+            say("edit: no chain")
+            await pause(2)
+            if let pages = panel.presentedViewController as? UINavigationController, let editor = pages.topViewController as? FormViewController {
+                gaps(editor)
+                if let path = row(L("Первый сервер"), of: editor) {
+                    await menu(path, of: editor)
+                    func first(_ server: (Subscription, ServerNode)?) {
+                        guard let server, case let .menu(_, _, make) = editor.sections[path.section].rows[path.row].bare else { return print("FILM: no menu of servers") }
+                        let name = app.store.label(of: server.1, in: server.0).text
+                        guard choose([server.0.name, name], in: make { editor.rebuild() }) else { return print("FILM: no «\(name)» in the menu") }
+                    }
+                    first(answers)
+                    say("edit: a first server")
+                    await pause(3.4)
+                    said(editor)
+                    first(silent)
+                    say("edit: a silent one")
+                    await pause(4.6)
+                    said(editor)
+                    first(answers)
+                    await pause(3)
+                } else { print("FILM: no «Первый сервер»") }
+                await press(done: editor)
+                await pause(1)
+            } else { print("FILM: no form") }
+            say("the panel: its mark")
+            await pause(2.4)
+            app.auto.turn(true)
+            say("the panel: auto select rests")
+            await pause(2)
+            app.auto.turn(false)
+            panel.labInspect(behind.id, in: remote.id)
+            say("information")
+            await pause(2.2)
+            panel.dismiss(animated: false)
+            await pause(0.4)
+            panel.labEdit(odd.nodes[0].id, in: odd.id)
+            say("edit: no form of its own")
+            await pause(2)
+            panel.dismiss(animated: false)
+            await pause(0.4)
+            // The first server is gone.
+            Prefs.chains[key(lost)] = ServerChains.Key(subscription: world.id, server: "gone")
+            app.chainsChanged.fire()
+            panel.labEdit(lost.id, in: remote.id)
+            say("edit: the first one is gone")
+            await pause(2.2)
+            if let pages = panel.presentedViewController as? UINavigationController, let editor = pages.topViewController as? FormViewController { said(editor) }
+            root.dismiss(animated: false)
+            say("home: the chain")
+            await pause(2.6)
+            app.select(node: lost.id, in: remote.id)
+            say("home: its first server is gone")
+            await pause(2.6)
+            print("FILM: in use «\(app.library.activeNode?.name ?? "-")», said «\(app.notice.value ?? "-")»")
+            root.dismiss(animated: false)
+            await pause(0.6)
+        }
+        // The same pages in Classic.
+        speak("ru")
+        Prefs.theme = "light"
+        set("classic", for: "personal.appearance")
+        let list = RulesViewController()
+        let pages = UINavigationController(rootViewController: list)
+        root.present(pages, animated: false)
+        caption.show("classic: rules", from: CACurrentMediaTime())
+        await pause(2)
+        if let draft = ServerDraft(outbound: behind.outbound, name: behind.name) {
+            pages.present(ServerEditorViewController.wrapped(draft, original: behind.outbound, title: L("Редактировать"), key: key(behind)) { _, _ in }, animated: false)
+            caption.show("classic: edit", from: CACurrentMediaTime())
+            await pause(3)
+        }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// Chosen in a row's menu.
+    private static func pick(_ value: String, at path: IndexPath, of page: FormViewController) {
+        guard case let .picker(_, _, _, set) = page.sections[path.section].rows[path.row].bare else { return print("FILM: no choice at \(path)") }
+        set(value)
+        page.rebuild()
+    }
+
+    private static func row(_ title: String, of page: FormViewController) -> IndexPath? {
+        for (section, group) in page.sections.enumerated() {
+            for (index, row) in group.rows.enumerated() {
+                switch row.bare {
+                case let .picker(name, _, _, _) where name == title: return IndexPath(row: index, section: section)
+                case let .menu(name, _, _) where name == title: return IndexPath(row: index, section: section)
+                default: continue
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The names one inside the other, down to the one that is tapped.
+    private static func choose(_ names: [String], in menu: UIMenu) -> Bool {
+        for item in menu.children {
+            if let inner = item as? UIMenu, let name = names.first, inner.title == name, choose(Array(names.dropFirst()), in: inner) { return true }
+            if let action = item as? UIAction, names.count == 1, action.title == names[0] {
+                action.performWithSender(nil, target: nil)
+                return true
+            }
+        }
+        return false
+    }
+
+    /// What a server's form says of its chain.
+    private static func said(_ editor: FormViewController) {
+        guard let section = editor.sections.first(where: { $0.header == ServerChainForm.title }) else { return print("FILM: no chain on the page") }
+        for row in section.rows {
+            switch row.bare {
+            case let .menu(title, value, _): print("FILM: chain: «\(title)» «\(value())»")
+            case let .entry(title, note, value, warns, _): print("FILM: chain: «\(title)» «\(note)» «\(value)»\(warns ? ", orange" : "")")
+            default: print("FILM: chain: another row")
+            }
+        }
+        if let footer = section.footer { print("FILM: chain: \(footer.prefix(60))…") }
+    }
+
+    @MainActor
+    private static func press(done page: UIViewController) async {
+        guard let action = page.navigationItem.rightBarButtonItem?.primaryAction else { return print("FILM: no tick on \(type(of: page))") }
+        action.performWithSender(nil, target: nil)
+        await pause(1)
+    }
+
     private static func press(_ title: String, in root: UIView) {
         var queue = [root]
         while !queue.isEmpty {
@@ -1549,12 +1794,16 @@ enum LabFilm {
 
     /// The language the film was started with stands before the stored one.
     private static func speak(_ language: String) {
+        set(language, for: "personal.language")
+        Prefs.language = language
+    }
+
+    private static func set(_ value: String, for key: String) {
         let defaults = UserDefaults.standard
         var given = defaults.volatileDomain(forName: UserDefaults.argumentDomain)
-        given["personal.language"] = language
+        given[key] = value
         defaults.removeVolatileDomain(forName: UserDefaults.argumentDomain)
         defaults.setVolatileDomain(given, forName: UserDefaults.argumentDomain)
-        Prefs.language = language
     }
 
     private static func top(_ page: UITableViewController) {

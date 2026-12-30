@@ -9,8 +9,10 @@ enum RuleCheck {
         let check: SiteCheck
         /// The owner's rule that takes it.
         let rule: RuleGroup?
-        /// A rule that has the site and does not act now: not set up, or for other connections.
+        /// A rule that has the site and does not act now: not set up, for other connections, or put aside by the mode.
         let idle: RuleGroup?
+        /// 5.0 beta 8: the traffic's mode that decided it, whatever the rules say.
+        let mode: TrafficMode?
         /// The site's address was asked for, and there is none.
         let unknown: Bool
     }
@@ -20,6 +22,7 @@ enum RuleCheck {
         let store = App.shared.store
         guard let subscription = store.library.value.activeSubscription, let made = try? store.makeActiveConfig() else { return done(nil) }
         let groups = Prefs.ruleGroups, selected = store.library.value.selectedNodeID(in: subscription), servers = subscription.nodes.map(\.id)
+        let mode = Prefs.trafficMode
         func answer(_ addresses: [String]?) {
             DispatchQueue.global(qos: .userInitiated).async {
                 let known = (addresses ?? []).filter { $0 != "0.0.0.0" && $0 != "::" }
@@ -30,9 +33,17 @@ enum RuleCheck {
                 func acts(_ group: RuleGroup) -> [RoutingRule] {
                     RuleGroup.flatten([group], subscription: subscription.id, selected: selected, servers: servers)
                 }
-                var rule: RuleGroup?
-                if case let .rule(entry) = check.reason { rule = holding.first { acts($0).contains(entry) } }
-                let result = Answer(site: site, check: check, rule: rule, idle: rule == nil ? holding.first { acts($0).isEmpty } : nil,
+                // In the other modes only what blocks is a rule of the owner's still.
+                func isAside(_ group: RuleGroup) -> Bool { acts(group).isEmpty || mode != .rules && group.target != .block }
+                var rule: RuleGroup?, decided: TrafficMode?
+                switch check.reason {
+                case let .rule(entry):
+                    rule = holding.first { !isAside($0) && acts($0).contains(entry) }
+                    if rule == nil, mode != .rules { decided = mode }
+                case .none: if mode != .rules { decided = mode }
+                default: break
+                }
+                let result = Answer(site: site, check: check, rule: rule, idle: rule == nil ? holding.first(where: isAside) : nil, mode: decided,
                                     unknown: addresses?.isEmpty ?? false)
                 DispatchQueue.main.async { done(result) }
             }

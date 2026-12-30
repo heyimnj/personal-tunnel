@@ -11,6 +11,8 @@ final class BadgeRow: UIView {
 
     private static let font = Theme.font(11, .semibold)
     private var widths: [CGFloat] = []
+    /// 5.0 beta 8: the first of them on a server that goes through another one.
+    static var chain: String { L("Цепочка") }
     /// PTLab 2.44: a held server's card shows every badge — the row wraps to more lines.
     var wraps = false
     var badges: [String] { shown }
@@ -39,11 +41,13 @@ final class BadgeRow: UIView {
             paint(label)
         }
         widths = badges.map(Self.width)
+        // The protocol's own keep their colours behind it.
+        let first = badges.first == Self.chain ? 1 : 0
         for (index, label) in labels.enumerated() {
             label.text = index < badges.count ? badges[index] : nil
             guard index < badges.count else { continue }
             // The core tag (3.1.13) keeps its own colour wherever it falls in the row.
-            let color = BadgeRow.color(badges[index], at: index)
+            let color = index < first ? .secondaryLabel : BadgeRow.color(badges[index], at: index - first)
             if label.textColor != color {
                 label.textColor = color
                 paint(label)
@@ -368,6 +372,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// For `LabFilm`, which has no fingers: «Порядок серверов», and out of it; and what of the panel's own is not as it was made.
     func labOrder() { if ordering { endOrdering() } else { beginOrdering() } }
     func labEndSelection() { endSelection() }
+    func labEdit(_ tag: String, in id: Int64) { edit(node: tag, in: id) }
+    func labInspect(_ tag: String, in id: Int64) { inspect(tag, in: id) }
     var labList: ServerListView { list }
     var labState: String {
         let typing = search.isFirstResponder ? " (being typed in)" : ""
@@ -1170,6 +1176,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         placeAuto()
         App.shared.auto.changed.observe(self) { [weak self] in self?.changed { self?.showAuto() } }
         App.shared.networks.changed.observe(self) { [weak self] in self?.changed { self?.showLive(); self?.showAuto() } }
+        App.shared.chainsChanged.observe(self) { [weak self] in self?.changed { self?.list.reconfigureRows(); self?.showAuto() } }
     }
 
     /// Between the search and the first subscription; what is searched for has nothing to do with it.
@@ -1204,7 +1211,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     private func markNow() -> AutoMark {
         let networks = App.shared.networks
         if case .server? = networks.way, let place = networks.place { return .network(NetworkServers.sign(place)) }
-        guard App.shared.auto.isOn else { return .off }
+        // It rests while the server in use goes through another one: that one is chosen, the VPN being off too.
+        guard App.shared.auto.isOn, !App.shared.store.isChained else { return .off }
         return networks.isDirect || App.shared.tunnel.state.value == .disconnected && !App.shared.reconnecting ? .none : .inUse
     }
 
@@ -1664,7 +1672,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         if row.name.text != label.text { row.name.text = label.text }
         if row.name.font != Self.nameFont { row.name.font = Self.nameFont }
         row.show(flag: Theme.flag(label.countryCode))
-        row.badges.set(store.badges(for: subscription)[node.id] ?? [])
+        // 5.0 beta 8 (the owner): it goes through another server first.
+        let chained = Prefs.chains[.init(subscription: subscription.id, server: node.id)] != nil
+        row.badges.set((chained ? [BadgeRow.chain] : []) + (store.badges(for: subscription)[node.id] ?? []))
         row.setMark(selecting ? selectedNodes.contains(LatencyService.key(subscription.id, node.id)) : nil)
         let library = App.shared.library
         if case let .network(sign) = autoMark { row.chosenBy = sign } else { row.chosenBy = autoMark == .inUse ? "shuffle" : nil }
@@ -1980,17 +1990,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         Clipboard.copySecret(text)
     }
 
-    private func prompt(_ title: String, value: String, apply: @escaping (String) -> Void) {
-        let alert = UIAlertController(title: title, message: nil, preferredStyle: .alert)
-        alert.addTextField { $0.text = value; $0.clearButtonMode = .whileEditing }
-        alert.addAction(UIAlertAction(title: L("Отмена"), style: .cancel))
-        alert.addAction(UIAlertAction(title: L("Сохранить"), style: .default) { _ in
-            let text = alert.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !text.isEmpty { apply(text) }
-        })
-        present(alert, animated: true)
-    }
-
     /// «Редактировать» on a subscription: its name and the order of its servers.
     private func editSubscription(_ id: Int64) {
         guard let subscription = App.shared.library.subscription(id) else { return }
@@ -1998,42 +1997,32 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     }
 
     /// «Редактировать»: the full form. 3.1.6: a server Xray-core runs gets it too
-    /// (written back into its Xray outbounds), a group its own editor; only what
-    /// no form describes is renamed.
+    /// (written back into its Xray outbounds), a group its own editor; of what no form
+    /// describes the name alone. 5.0 beta 8: in each, the server that goes before this one.
     private func edit(node tag: String, in id: Int64) {
         guard let node = App.shared.library.subscription(id)?.node(tag) else { return }
+        let key = ServerChains.Key(subscription: id, server: tag)
         if node.isGroup {
-            present(GroupEditorViewController.wrapped(node: node) { outbound, members, name in
+            present(GroupEditorViewController.wrapped(node: node, key: key) { outbound, members, name in
                 App.shared.update(node: tag, in: id, outbound: outbound, members: members, name: name)
             }, animated: true)
             return
         }
         if node.type == XrayBacked.type, let draft = XrayBacked.draft(node.outbound, name: node.name) {
             let original = node.outbound
-            present(ServerEditorViewController.wrapped(draft, original: original, title: L("Редактировать"),
+            present(ServerEditorViewController.wrapped(draft, original: original, title: L("Редактировать"), key: key,
                                                       write: { try XrayBacked.apply($0, to: original) }) { outbound, name in
                 App.shared.update(node: tag, in: id, outbound: outbound, members: [], name: name)
             }, animated: true)
             return
         }
         guard let draft = ServerDraft(outbound: node.outbound, name: node.name) else {
-            rename(node: tag, in: id)
+            present(ServerNameViewController.wrapped(node: node, key: key), animated: true)
             return
         }
-        present(ServerEditorViewController.wrapped(draft, original: node.outbound, title: L("Редактировать")) { outbound, name in
+        present(ServerEditorViewController.wrapped(draft, original: node.outbound, title: L("Редактировать"), key: key) { outbound, name in
             App.shared.replace(node: tag, in: id, outbound: outbound, name: name)
         }, animated: true)
-    }
-
-    private func rename(node tag: String, in id: Int64) {
-        guard let node = App.shared.library.subscription(id)?.node(tag) else { return }
-        prompt(L("Название сервера"), value: node.name) { name in
-            App.shared.store.update { library in
-                guard var subscription = library.subscription(id), let index = subscription.nodes.firstIndex(where: { $0.id == tag }) else { return }
-                subscription.nodes[index].name = name
-                library.replace(subscription)
-            }
-        }
     }
 
     private func confirm(_ message: String, action: @escaping () -> Void) {

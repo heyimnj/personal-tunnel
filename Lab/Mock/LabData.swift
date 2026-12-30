@@ -211,14 +211,23 @@ enum LabPing {
         App.shared.auto.serverFell()
     }
 
-    static func probe(_ key: String) async -> ProbeResult {
-        guard let base = steady(key).milliseconds else {
+    /// 5.0 beta 8: a server behind another one answers after both.
+    static func probe(_ key: String, behind first: String? = nil) async -> ProbeResult {
+        guard let own = steady(key).milliseconds, let before = first.map({ steady($0).milliseconds }) ?? 0 else {
             try? await Task.sleep(nanoseconds: 1_400_000_000)
             return .failed(.timeout)
         }
+        let base = own + before
         let delay = max(1, base + Int.random(in: -base / 8 ... base / 8))
         try? await Task.sleep(nanoseconds: UInt64((Double(delay) / 1000 + 0.15) * 1_000_000_000))
         return .delay(delay)
+    }
+
+    /// The server that goes before this one, by what is saved.
+    @MainActor static func first(of key: String) -> String? {
+        let parts = key.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, let subscription = Int64(parts[0]) else { return nil }
+        return Prefs.chains[.init(subscription: subscription, server: String(parts[1]))].map { LatencyService.key($0.subscription, $0.server) }
     }
 
     /// PTLab 3.43: the same without the jitter, at once: «Автовыбор» goes by it for a server nobody has tested, so that
@@ -238,9 +247,20 @@ enum LabPing {
 /// The app's own core's server tests, pretended (the app has no core in the Lab).
 final class LocalCoreProbes: LatencyProbes, @unchecked Sendable {
     var report: ((String) -> Void)?
+    /// 5.0 beta 8: which server goes before which, by the options it was started with.
+    private let firsts: [String: String]
 
-    static func start(_: [Subscription], options _: TunnelOptions, interface _: String?, exit _: ProbeExit? = nil) -> (probes: LocalCoreProbes, failed: [Int64: String]) {
-        (LocalCoreProbes(), [:])
+    private init(_ firsts: [String: String]) { self.firsts = firsts }
+
+    static func start(_ subscriptions: [(subscription: Subscription, options: TunnelOptions)], interface _: String?, exit _: ProbeExit? = nil) -> (probes: LocalCoreProbes, failed: [Int64: String]) {
+        var firsts: [String: String] = [:]
+        for (subscription, options) in subscriptions {
+            for chain in options.chains {
+                guard let first = chain.first.first.flatMap({ ServerChains.key(ofTag: $0.id) }) else { continue }
+                firsts[LatencyService.key(subscription.id, chain.server)] = LatencyService.key(first.subscription, first.server)
+            }
+        }
+        return (LocalCoreProbes(firsts), [:])
     }
 
     func close() {}
@@ -250,6 +270,6 @@ final class LocalCoreProbes: LatencyProbes, @unchecked Sendable {
     }
 
     func url(tag: String, link _: String, timeoutMs _: Int) async -> ProbeResult {
-        await LabPing.probe(tag)
+        await LabPing.probe(tag, behind: firsts[tag])
     }
 }

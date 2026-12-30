@@ -1,6 +1,6 @@
 #!/bin/bash
 # Автовыбор без iPhone: настоящие AutoSelect.swift и ConnectionHealth.swift приложения против придуманной сети
-# (Fakes.swift) в 22 случаях сразу (main.swift): сервер замолчал, нет интернета, сеть то есть, то нет, и так далее.
+# (Fakes.swift) в 24 случаях сразу (main.swift): сервер замолчал, нет интернета, сеть то есть, то нет, и так далее.
 # Около 3,5 минуты; нужен Swift для Linux в PATH.
 #   scripts/auto-select-sim/run.sh [случай…]
 # TC_BUILD — папка готовой сборки TunnelCore (`swift build --scratch-path`), чтобы не собирать заново.

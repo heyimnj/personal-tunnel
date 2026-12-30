@@ -724,7 +724,7 @@ enum TrialSettings {
                 item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController() },
                 ads,
                 item("network", "DNS", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
-                item("arrow.triangle.branch", L("Правила"), L("Правила"), "\(Prefs.ruleGroups.count)", .systemOrange) { RulesViewController() },
+                item("arrow.triangle.branch", L("Правила"), L("Правила"), Prefs.trafficMode == .rules ? "\(Prefs.ruleGroups.count)" : Prefs.trafficMode.title, .systemOrange) { RulesViewController() },
             ]),
             // PTLab 3.23 (the owner, 14.12: a page for two buttons is too little): the backups
             // are a group of their own under «Соединение», its two rows the actions themselves.

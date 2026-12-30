@@ -750,10 +750,12 @@ final class MinimalConnectionView: UIView {
     /// servers come up from below.
     private let delay = UILabel(font: Theme.digits(15, .regular), color: .secondaryLabel)
     private let opener = UIImageView(image: UIImage(systemName: "chevron.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
-    private lazy var capsuleRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [flag, mark, name, autoSign, Self.filler(), delay, opener])
+    private lazy var capsuleRow = UIStackView(.horizontal, spacing: 8, alignment: .center, [flag, mark, name, autoSign, chainSign, Self.filler(), delay, opener])
     /// PTLab 3.43 (the owner, 29.12): the server was chosen by «Автовыбор»: its sign after the name.
     private let autoSign = UIImageView(image: shuffle)
     private static let shuffle = sign("shuffle", 13)
+    /// 5.0 beta 8 (the owner): the server goes through another one first (`ServerChains`).
+    private let chainSign = UIImageView(image: sign("link", 13))
 
     private static func sign(_ name: String, _ size: CGFloat) -> UIImage? {
         UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .semibold))
@@ -809,10 +811,12 @@ final class MinimalConnectionView: UIView {
         opener.contentMode = .center
         opener.setContentHuggingPriority(.required, for: .horizontal)
         capsuleRow.setCustomSpacing(10, after: delay)
-        autoSign.tintColor = .secondaryLabel
-        autoSign.setContentHuggingPriority(.required, for: .horizontal)
-        autoSign.setContentCompressionResistancePriority(.required, for: .horizontal)
-        autoSign.isHidden = true
+        for sign in [autoSign, chainSign] {
+            sign.tintColor = .secondaryLabel
+            sign.setContentHuggingPriority(.required, for: .horizontal)
+            sign.setContentCompressionResistancePriority(.required, for: .horizontal)
+            sign.isHidden = true
+        }
         capsuleRow.isUserInteractionEnabled = false
         capsule.addSubview(capsuleRow)
         capsule.onTap = { [weak self] in Haptics.tap(); self?.onChooseServer?() }
@@ -831,6 +835,7 @@ final class MinimalConnectionView: UIView {
             self?.showRing(animated: true)
         }
         App.shared.networks.told.observe(self, fireNow: false) { [weak self] _ in self?.showRing(animated: true) }
+        App.shared.chainsChanged.observe(self) { [weak self] in self?.showServer() }
         // 3.5 beta 4 (the owner): the chevron points down while the servers are open.
         MinimalServersViewController.shown.observe(self) { [weak self] open in self?.pointOpener(down: open) }
         Prefs.appearanceChanged.observe(self) { [weak self] in
@@ -996,19 +1001,22 @@ final class MinimalConnectionView: UIView {
         guard let subscription = library.activeSubscription, let node = library.activeNode else {
             show(name: L("Выбрать сервер"), flag: nil)
             autoSign.hide(true)
+            chainSign.hide(true)
             mark.image = UIImage(systemName: "plus.circle.fill")
             mark.tintColor = Theme.accentInk
             showDelay()
             return
         }
         let label = App.shared.store.label(of: node, in: subscription)
-        let auto = App.shared.auto.isOn, networks = App.shared.networks, place = networks.place
-        // 5.0 beta 8: past the VPN on this network, whose sign it is.
-        if networks.isDirect, let place {
+        // One that goes through another is no choice of «Автовыбор»: it rests while that one is in use.
+        let chained = App.shared.store.isChained, auto = App.shared.auto.isOn && !chained, networks = App.shared.networks, place = networks.place
+        // 5.0 beta 8: past the VPN on this network, whose sign it is, or by the traffic's mode.
+        if networks.isDirect {
             autoSign.hide(true)
-            capsule.accessibilityValue = L("Сервер для каждой сети")
+            chainSign.hide(true)
+            capsule.accessibilityValue = place == nil ? L("Режим трафика") : L("Сервер для каждой сети")
             show(name: L("Без VPN"), flag: nil)
-            mark.image = Self.sign(NetworkServers.sign(place), 18)
+            mark.image = Self.sign(place.map(NetworkServers.sign) ?? TrafficMode.sign, 18)
             mark.tintColor = .secondaryLabel
             showDelay()
             return
@@ -1017,7 +1025,9 @@ final class MinimalConnectionView: UIView {
         let own = place != nil && networks.way != .direct
         if own, let place { autoSign.image = Self.sign(NetworkServers.sign(place), 13) } else if autoSign.image != Self.shuffle { autoSign.image = Self.shuffle }
         autoSign.hide(waits || !(own || auto))
-        capsule.accessibilityValue = own ? L("Сервер для каждой сети") : auto && !waits ? L("Автовыбор") : nil
+        // 5.0 beta 8: it goes through another server first.
+        chainSign.hide(waits || !chained)
+        capsule.accessibilityValue = own ? L("Сервер для каждой сети") : auto && !waits ? L("Автовыбор") : chained ? L("Цепочка серверов") : nil
         guard !waits else {
             show(name: L("Автовыбор"), flag: nil)
             mark.image = Self.sign("shuffle", 18)

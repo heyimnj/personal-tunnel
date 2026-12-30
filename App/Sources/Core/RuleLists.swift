@@ -1,6 +1,6 @@
 #if !LAB
+import AppCore
 import Foundation
-import Libbox
 import TunnelCore
 
 /// The built-in lists (ads, Russian sites, encrypted DNS) are files of the core, in the tunnel's extension: only the core can

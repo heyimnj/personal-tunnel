@@ -137,10 +137,12 @@ public extension Library {
     /// `rules`: the owner's, all of them; `known`: a server's last ping, nil: never tested.
     ///
     /// Left out: those another set of rules holds for (the tunnel cannot change its rules by itself), WireGuard (it keeps
-    /// timers of its own), and those that need Xray-core, when it does not run beside sing-box anyway.
-    func standbys(of choice: AutoChoice, for options: TunnelOptions, rules: [RuleGroup], known: (AutoChoice.Key) -> ProbeResult?) -> [ServerNode] {
+    /// timers of its own), those that need Xray-core, when it does not run beside sing-box anyway, and those of a chain
+    /// (`chains`). Nobody stands by a server with a chain: another one would see the address this one was not to see.
+    func standbys(of choice: AutoChoice, for options: TunnelOptions, rules: [RuleGroup], chains: ServerChains = ServerChains(), known: (AutoChoice.Key) -> ProbeResult?) -> [ServerNode] {
         guard let subscription = activeSubscription, let selected = selectedNodeID(in: subscription), let held = subscription.node(selected) else { return [] }
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
+        guard !running.nodes.contains(where: { chains[.init(subscription: subscription.id, server: $0.id)] != nil }) else { return [] }
         let hasXray = (running.nodes + options.ruleServers).contains { XrayBacked.promoted($0).type == XrayBacked.type }
         var taken: [ServerNode] = []
         var seen = Set<JSONValue>()
@@ -179,7 +181,8 @@ public extension Library {
             taken.append(node)
             kinds[node.isUDPBased, default: 0] += 1
         }
-        let keys = choice.candidates(of: subscriptions, but: [.init(subscription: subscription.id, server: selected)], limit: .max, result: known)
+        let left = chains.servers.union([.init(subscription: subscription.id, server: selected)])
+        let keys = choice.candidates(of: subscriptions, but: left, limit: .max, result: known)
         let others = keys.compactMap { key in self.subscription(key.subscription).flatMap { subscription in subscription.node(key.server).map { (key, subscription, $0) } } }
         var over: [(node: ServerNode, key: AutoChoice.Key, subscription: Subscription)] = []
         var silent = over, further = over
