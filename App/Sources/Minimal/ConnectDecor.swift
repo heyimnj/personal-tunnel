@@ -123,8 +123,20 @@ final class ConnectDecor: UIView {
             laidSize = bounds.size
             wave.path = Self.wavePath(width: bounds.width, height: bounds.height)
             wave.bounds = CGRect(x: 0, y: 0, width: bounds.width * 2, height: bounds.height * 1.3)
-            wave.position = CGPoint(x: 0, y: surface(for: target))
+            settle()
         }
+        CATransaction.commit()
+    }
+
+    /// Where the water stands once nothing moves, and whether there is any. 5.0 beta 8 (the owner: the app opened with the VPN
+    /// on already, and the button had not turned green): told that it is up before the first layout, the button kept the
+    /// level, but the water stayed hidden, as it was put there while the VPN seemed to be off.
+    private func settle() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        wave.position = CGPoint(x: 0, y: surface(for: target))
+        // On its way out it is still seen.
+        wave.isHidden = target <= 0.001 && wave.animation(forKey: "rise") == nil
         CATransaction.commit()
     }
 
@@ -197,18 +209,13 @@ final class ConnectDecor: UIView {
     /// from wherever it shows now; the surface sways while it moves.
     private func moveWater(to level: CGFloat, slow: Bool, still: Bool) {
         target = level
+        // Not laid out yet: it will stand where it should once it is.
         guard bounds.height > 0 else { return }
         let to = surface(for: level)
         let from = wave.presentation()?.position.y ?? wave.position.y
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        wave.position = CGPoint(x: 0, y: to)
-        CATransaction.commit()
-        wave.isHidden = level <= 0.001 && still
-        guard !still else {
-            wave.removeAllAnimations()
-            return
-        }
+        if still { wave.removeAllAnimations() }
+        settle()
+        guard !still else { return }
         wave.isHidden = false
         let omega: CGFloat = slow ? 2.6 : 4.2
         let rise = CASpringAnimation(keyPath: "position.y")
@@ -298,13 +305,7 @@ final class ConnectDecor: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         // Back on screen (another tab, the background): the water stands where it should.
-        if window != nil, wave.animation(forKey: "rise") == nil {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            wave.position = CGPoint(x: 0, y: surface(for: target))
-            wave.isHidden = target <= 0.001
-            CATransaction.commit()
-        }
+        if window != nil { settle() }
     }
 }
 
