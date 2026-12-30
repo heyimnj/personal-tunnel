@@ -381,8 +381,11 @@ final class ModernDiagnosticsViewController: UIViewController {
     /// 5.0 beta 4 (the owner: Claude's voice mode stays silent, and this page said that calls get through): UDP comes back,
     /// but the last call by this very server had no answer from its own. Nil: there was no such call.
     private func lastCall(_ answer: UDPProbe.Answer) async -> (probe: Probe, server: String)? {
-        guard App.shared.tunnel.state.value == .connected, let node = App.shared.library.activeNode,
-              let call = App.shared.core.silentCall, call.chain.contains(node.id) else { return nil }
+        let library = App.shared.library
+        guard App.shared.tunnel.state.value == .connected, let subscription = library.activeSubscription, let node = library.activeNode,
+              let call = App.shared.core.silentCall,
+              // Under its own tag or (5.0 beta 8, with «Автовыбор») one that names its subscription.
+              call.chain.contains(where: { library.server(ofRoute: $0).map { $0.subscription.id == subscription.id && $0.node.id == node.id } ?? false }) else { return nil }
         let server = await CallServerCheck.answer(call.host).map { "TCP \($0) ms" } ?? "TCP —"
         let caption = Lf("UDP проходит, но звонок в %@ остался без ответа: его сервер молчит. Попробуйте другой VPN-сервер.", Language.dates("HH:mm").string(from: call.started))
         return (.warning(figure: "\(answer.milliseconds) ms", caption: caption), server)

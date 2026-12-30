@@ -131,6 +131,14 @@ public enum SharedKey {
     public static let trafficCarry = "pt.tunnel.trafficCarry"
     /// 5.0 beta 5: the rules' servers the core refused at this start (their tags, a line each); absent when it took them all.
     public static let refusedServers = "pt.tunnel.refusedServers"
+    /// 5.0 beta 8: the servers «Автовыбор» has gone over to in the tunnel (`AutoMoves`), until the app has taken note of it.
+    public static let autoMoves = "pt.tunnel.autoMoves"
+}
+
+/// What the extension tells the app at once, if it runs (Darwin notifications: a name and nothing else).
+public enum TunnelNotice {
+    /// `SharedKey.autoMoves` has another move.
+    public static var autoMoved: String { AppGroup.identifier + ".autoMoved" }
 }
 
 /// Start options and messages the app sends to the packet tunnel.

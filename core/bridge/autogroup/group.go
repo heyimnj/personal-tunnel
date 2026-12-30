@@ -58,10 +58,24 @@ func Register(registry *outbound.Registry) {
 // Mover is told of every change of server.
 type Mover func(from string, to string, silent bool)
 
-var mover atomic.Pointer[Mover]
+var (
+	mover atomic.Pointer[Mover]
+	// running is the group of the tunnel that runs.
+	running atomic.Pointer[Group]
+)
 
-// OnMove sets who is told. The last one set counts.
+// OnMove sets who is told; nil: nobody. The last one set counts.
 func OnMove(next Mover) { mover.Store(&next) }
+
+// Held is the server in use now, by its tag; empty when no group runs.
+func Held() string {
+	if group := running.Load(); group != nil {
+		if _, server := group.now(); server != nil {
+			return server.Tag()
+		}
+	}
+	return ""
+}
 
 // timing is what the checks wait for; the tests run with a shorter one.
 type timing struct {
@@ -145,9 +159,13 @@ type Group struct {
 	// measured: when the others were last compared with it.
 	measured time.Time
 	changed  time.Time
-	// quiet: no check on a suspicion before that.
+	// quiet: no check on a suspicion before that…
 	quiet time.Time
 	gap   time.Duration
+	// …unless nobody answered at the last one (lost) and the server in use has given more than this since: the network is
+	// back, and it is another silence.
+	lost  bool
+	heard int64
 	// fallen: those left for their silence, and when.
 	fallen  map[int]time.Time
 	watched map[*watched]struct{}
@@ -217,12 +235,14 @@ func (g *Group) Start(stage adapter.StartStage, scope *adapter.Scope) error {
 		// The app has just chosen the server: nothing is compared with it yet.
 		g.measured = time.Now()
 		g.access.Unlock()
+		running.Store(g)
 		scope.Add(g.close)
 	}
 	return nil
 }
 
 func (g *Group) close() error {
+	running.CompareAndSwap(g, nil)
 	g.access.Lock()
 	g.started = false
 	g.access.Unlock()
@@ -422,7 +442,7 @@ func (g *Group) InterfaceUpdated(context.Context) {
 	defer g.access.Unlock()
 	g.changed = time.Now()
 	g.tested, g.quiet, g.seenAt = time.Time{}, time.Time{}, time.Time{}
-	g.usually, g.gap = 0, 0
+	g.usually, g.gap, g.lost = 0, 0, false
 	if g.running != nil {
 		g.running.cancel()
 	}
@@ -475,9 +495,11 @@ func (g *Group) check(why reason) <-chan struct{} {
 		return g.running.done
 	}
 	now := time.Now()
-	if !g.started || why == suspicion && now.Before(g.quiet) || g.pauses != nil && g.pauses.IsPaused() {
+	isBack := g.lost && g.received() > g.heard
+	if !g.started || why == suspicion && now.Before(g.quiet) && !isBack || g.pauses != nil && g.pauses.IsPaused() {
 		return nil
 	}
+	g.lost = false
 	ctx, cancel := context.WithCancel(g.ctx)
 	running := &check{cancel: cancel, done: make(chan struct{})}
 	g.running = running
@@ -607,6 +629,9 @@ func (g *Group) run(ctx context.Context, why reason) {
 			}
 		}
 		if failed && best.server < 0 && waiting == 0 && asked == len(others) && len(left) == 0 {
+			g.access.Lock()
+			g.lost, g.heard = true, g.received()
+			g.access.Unlock()
 			g.stays(held, "does not answer, nor do the others")
 			return
 		}
@@ -793,7 +818,7 @@ func (g *Group) move(from int, to answer, silent bool) {
 	g.tested = time.Now()
 	g.measured = g.tested
 	g.quiet, g.seenAt = time.Time{}, time.Time{}
-	g.gap = 0
+	g.gap, g.lost = 0, false
 	left := g.left
 	if silent {
 		g.left = make(chan struct{})

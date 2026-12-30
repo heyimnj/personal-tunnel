@@ -40,6 +40,8 @@ final class App {
     let serverUpdateOffered = Observable(false)
     /// What the running tunnel was given (`ConfigBuilder.runningFingerprint`).
     private var runningServers: String?
+    /// 5.0 beta 8: and whom it may go over to by itself (`AutoStandbys`).
+    private(set) var runningStandbys: AutoStandbys.Given?
     /// The update on offer, and the one the owner put off: not offered again.
     private var offeredServers: String?
     private var declinedServers: String?
@@ -69,8 +71,9 @@ final class App {
             guard let id = library.activeSubscription?.id, carrier?.subscription != id else { return }
             // It came up out of the app's sight: since the system's own time. On already as the app
             // started — after it was unloaded, say: nothing new.
-            let earlier = tunnel.loaded.value ? tunnel.connectedSince.value : nil
-            carrier = (id, carrier != nil || sawStart ? Date() : earlier ?? .distantPast)
+            // Nor is the server the tunnel went over to by itself in the meantime (5.0 beta 8).
+            let earlier = tunnel.loaded.value && carrier == nil ? tunnel.connectedSince.value : nil
+            carrier = (id, !tunnel.catchingUp && (carrier != nil || sawStart) ? Date() : earlier ?? .distantPast)
         case .disconnecting, .disconnected:
             // Stopped only to start again on another server: it goes on.
             guard !reconnecting else { return }
@@ -146,7 +149,10 @@ final class App {
             if state == .connected {
                 // A tunnel the app did not start itself (On Demand, a launch with
                 // the VPN on) runs the stored configuration.
-                if self.runningServers == nil { self.runningServers = self.activeFingerprint() }
+                if self.runningServers == nil {
+                    self.runningServers = self.activeFingerprint()
+                    self.runningStandbys = self.store.storedStandbys()
+                }
                 self.core.start()
                 self.retryAfterConnecting()
                 self.tellRefusedServers()
@@ -155,6 +161,7 @@ final class App {
                 self.latency.cancel()
                 if !self.reconnecting {
                     self.runningServers = nil
+                    self.runningStandbys = nil
                     self.withdrawServerUpdate()
                 }
                 if self.reconnecting {
@@ -201,6 +208,9 @@ final class App {
         }
         // It follows the network from the start, whatever is on the screen.
         if Trial.networks { _ = networks }
+        // 5.0 beta 8: a namesake may be told apart by its subscription, or need not be any more (`routeServer`).
+        auto.changed.observe(self) { [weak self] in self?.routeServers = [:] }
+        TunnelNotices.listen()
     }
 
     var library: Library { store.library.value }
@@ -310,6 +320,8 @@ final class App {
         let hour = Prefs.subscriptionUpdateHour
         let due = library.subscriptions.filter { $0.isRemote && SubscriptionSchedule.isDue(updatedAt: $0.updatedAt, hour: hour) }
         guard !due.isEmpty else { done(true); return }
+        // What is written for the tunnel's next start begins with the server it has gone over to since.
+        auto.catchUp()
         core.note(Lf("Обновление подписок по расписанию в фоне: %@", "\(due.count)"), level: 4)
         autoRefreshedAt = Date()
         for subscription in due { refresh(subscription.id, automatic: true) }
@@ -407,12 +419,13 @@ final class App {
         }
         latency.cancel()
         let session = tunnel.connectedSince.value
-        let target = activeFingerprint()
+        let target = activeFingerprint(), standbys = store.standbys
         withdrawServerUpdate()
         tunnel.reload { [weak self] error in
             guard let self else { return }
             guard let error else {
                 self.runningServers = target
+                self.runningStandbys = standbys
                 self.core.note(L("Сервер сменён без перезапуска VPN."))
                 self.auto.arrived()
                 return
@@ -437,6 +450,7 @@ final class App {
         do {
             let config = try store.writeActiveConfig()
             runningServers = activeFingerprint()
+            runningStandbys = store.standbys
             withdrawServerUpdate()
             tunnel.start(config: config)
         } catch {
@@ -461,7 +475,11 @@ final class App {
         if byHand {
             Prefs.autoSelect = false
             if networks.chosenByHand() { changed = true }
+            // 5.0 beta 8: the very server in use, for good: the tunnel must not go over to another any more.
+            if wasAuto, runningStandbys != nil { changed = true }
         }
+        // 5.0 beta 8: where the tunnel had gone over to before that is over.
+        AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
         latency.cancel()
         store.update { $0.select(node: node, in: subscription) }
         if byHand, wasAuto { auto.changed.fire() }
@@ -479,6 +497,17 @@ final class App {
             self.pendingSwitch = false
             self.applySelection(changed: changed)
         }
+    }
+
+    /// 5.0 beta 8: the tunnel has gone over to this server by itself (`AutoSelect.catchUp`): it is the choice now. It runs
+    /// already, so nothing is loaded; the stored configuration begins with it from now on.
+    func wentOver(to node: String, in subscription: Int64) {
+        store.update { $0.select(node: node, in: subscription) }
+        remember(node, in: subscription)
+        _ = try? store.writeActiveConfig()
+        withdrawServerUpdate()
+        if runningServers != nil { runningServers = activeFingerprint() }
+        connectionOrderChanged()
     }
 
     /// 5.0 beta 8: the network lets everything past the VPN, or through it again (`NetworkServers`): the same server, another
@@ -533,7 +562,7 @@ final class App {
         // 4.1: stored with the VPN off as well: iOS may start it by itself (On Demand).
         _ = try? store.writeActiveConfig()
         guard tunnel.state.value.isOn else { return }
-        let target = activeFingerprint()
+        let target = activeFingerprint(), standbys = store.standbys
         // 3.3 beta 3: a reload that did not take effect leaves the old configuration
         // running; the tunnel is restarted then, as when the server changes.
         tunnel.reload { [weak self] error in
@@ -541,6 +570,7 @@ final class App {
             guard let error else {
                 // The latest stored configuration runs now, an update on offer included.
                 self.runningServers = target
+                self.runningStandbys = standbys
                 self.withdrawServerUpdate()
                 return
             }
@@ -691,7 +721,7 @@ final class App {
                     current.warnings = fetched.summary.map { [$0] } ?? []
                     library.replace(current)
                 }
-                if running { self.activeSubscriptionUpdated(id, previous: previous) }
+                if running { self.activeSubscriptionUpdated(id, previous: previous) } else { self.storeForNextStart() }
                 if let summary = App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)) { say(summary, 3) }
                 self.noteLostRuleServer(before: subscription)
             } catch let error as URLError where self.tunnel.state.value == .connecting {
@@ -740,15 +770,18 @@ final class App {
         var server = RouteServer(tag: tag, name: key?.server ?? tag, title: key?.server ?? tag)
         if let (subscription, node) = library.server(ofRoute: tag) {
             let title = store.label(of: node, in: subscription).text
-            if key == nil {
-                server = RouteServer(tag: node.id, name: node.id, title: title)
-            } else {
-                // Told apart by its subscription from a namesake: of the connection's own, or of another rule.
-                let rivals = RuleGroup.servers(Prefs.ruleGroups).filter { $0.server == node.id }.map(\.subscription)
-                    + (library.activeSubscription.map { $0.node(node.id) == nil ? [] : [$0.id] } ?? [])
-                let origin = rivals.contains { $0 != subscription.id } ? " · " + subscription.name : ""
-                server = RouteServer(tag: RuleServers.tag(.init(subscription: subscription.id, server: node.id)), name: node.id + origin, title: title + origin)
+            // Told apart by its subscription from a namesake: of the connection's own, of a rule, or (5.0 beta 8) of those
+            // «Автовыбор» may go over to.
+            var rivals = Set(RuleGroup.servers(Prefs.ruleGroups).filter { $0.server == node.id }.map(\.subscription))
+            if let active = library.activeSubscription, active.node(node.id) != nil { rivals.insert(active.id) }
+            if auto.isOn {
+                let all = auto.subscriptions, choice = auto.choice
+                rivals.formUnion(all.filter { $0.node(node.id) != nil && choice.holds(.init(subscription: $0.id, server: node.id), in: all) }.map(\.id))
             }
+            let origin = rivals.contains { $0 != subscription.id } ? " · " + subscription.name : ""
+            // One and the same server, whether it ran under its own tag or a rule's: with «Автовыбор» turned on or off
+            // meanwhile it has run under both.
+            server = RouteServer(tag: RuleServers.tag(.init(subscription: subscription.id, server: node.id)), name: node.id + origin, title: title + origin)
         }
         routeServers[tag] = server
         return server
@@ -768,6 +801,11 @@ final class App {
     private func tunnelUses(_ id: Int64) -> Bool {
         guard let active = library.activeSubscription else { return false }
         return active.id == id || store.tunnelOptions(on: active).rules.contains { $0.via?.subscription == id }
+    }
+
+    /// 5.0 beta 8: or knows a server of it to go over to by itself.
+    private func tunnelKnows(_ id: Int64) -> Bool {
+        tunnelUses(id) || runningStandbys?.servers.contains { RuleServers.key(ofTag: $0)?.subscription == id } == true
     }
 
     /// 4.1: a server a rule goes through is gone (an update took it away, or the owner
@@ -794,6 +832,7 @@ final class App {
         guard let now = activeFingerprint() else { return }
         if now == (runningServers ?? previous) {
             if offeredServers != nil { withdrawServerUpdate() }
+            storeForNextStart()
             return
         }
         // Written for a start by the system (On Demand) or the next connection;
@@ -804,6 +843,12 @@ final class App {
             : L("Подписка обновлена: параметры сервера из правил изменились. Новые применятся после переподключения."), level: 4)
         offeredServers = now
         serverUpdateOffered.set(true)
+    }
+
+    /// 5.0 beta 8: servers of any subscription may stand by in the tunnel (`AutoStandbys`): it takes the updated ones as it
+    /// starts next, and is not disturbed for them now.
+    private func storeForNextStart() {
+        if auto.isOn { _ = try? store.writeActiveConfig() }
     }
 
     /// «Переподключиться»: the tunnel loads the updated server.
@@ -877,7 +922,7 @@ final class App {
             let group = AppGroup.defaults
             // 3.13.1 beta 3 (the owner): the traffic over time and the last session's total go too.
             let keys = [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil,
-                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry]
+                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry, SharedKey.refusedServers, SharedKey.autoMoves]
             for key in keys { group.removeObject(forKey: key) }
             // 3.3: a link the app copied may still be on the clipboard (two minutes at most).
             Clipboard.clearOwn()
@@ -898,7 +943,7 @@ final class App {
         let wasActive = library.activeSubscription?.id == id
         let before = library.subscription(id)
         store.update { $0.remove(subscription: id) }
-        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if tunnelUses(id) { reloadTunnel() }
+        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if tunnelKnows(id) { reloadTunnel() }
         if let before { noteLostRuleServer(before: before) }
     }
 
@@ -908,7 +953,7 @@ final class App {
         subscription.nodes.removeAll { $0.id == tag }
         if subscription.nodes.isEmpty { delete(subscription: id); return }
         store.update { $0.replace(subscription) }
-        if tunnelUses(id) { reloadTunnel() }
+        if tunnelKnows(id) { reloadTunnel() }
         noteLostRuleServer(before: before)
     }
 

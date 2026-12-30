@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"personaltunnel/bridge/autogroup"
 )
 
 func TestXrayLinked(t *testing.T) {
@@ -74,31 +76,36 @@ func TestProberStartsOnProbeFixtures(t *testing.T) {
 	}
 }
 
-// 3.3 beta 2: configurations with `xray-local` outbounds (the tunnel's and the
-// app's, from tunnelcore-fixtures) are checked here: the plain sing-box binary
-// CI checks the others with does not know the type.
-func TestXrayLocalFixturesAreAccepted(t *testing.T) {
+// 3.3 beta 2: configurations with outbounds of the bridge's own types (`xray-local`, 5.0 beta 8: `pt-auto`; from
+// tunnelcore-fixtures) are checked here: the plain sing-box binary CI checks the others with does not know them.
+func TestFixturesOfOwnTypesAreAccepted(t *testing.T) {
 	folder := os.Getenv("PT_PROBE_FIXTURES")
 	if folder == "" {
 		t.Skip("PT_PROBE_FIXTURES not set")
 	}
 	files, _ := filepath.Glob(filepath.Join(folder, "*.json"))
-	checked := 0
+	checked := map[string]int{}
 	for _, file := range files {
 		content, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(content), `"xray-local"`) {
+		own := false
+		for _, kind := range []string{XrayLocalType, autogroup.Type} {
+			if strings.Contains(string(content), `"`+kind+`"`) {
+				own = true
+				checked[kind]++
+			}
+		}
+		if !own {
 			continue
 		}
-		checked++
 		if err := CheckConfig(string(content)); err != nil {
 			t.Errorf("%s: %v", filepath.Base(file), err)
 		}
 	}
-	if checked < 2 {
-		t.Fatalf("only %d configurations with xray-local in %s", checked, folder)
+	if checked[XrayLocalType] < 2 || checked[autogroup.Type] < 2 {
+		t.Fatalf("too few configurations in %s: %v", folder, checked)
 	}
 }
 

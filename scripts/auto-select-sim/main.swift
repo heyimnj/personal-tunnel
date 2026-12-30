@@ -109,6 +109,33 @@ case "stops":
         if p.running, Date().timeIntervalSince(began) > 9 { at(0.5) { if app.tunnel.state.value == .connected { say("the VPN is turned off"); app.tunnel.state.set(.disconnected) } } }
     }
     end(45) { [("no change", app.changes.isEmpty)] }
+case "inside":
+    // The tunnel goes over by itself, the app being open: it only takes that server over.
+    app.withStandbys(); start(); at(8) { net.die(["a1"]) }
+    end(40) { [("the app changed nothing", app.changes.isEmpty && app.reloads == 0), ("the tunnel once", app.standby?.moves == ["a2"]), ("the app knows", using == "a2"), ("the ring is well", app.health.state.value == .ok)] }
+case "inside-closed":
+    // The same with the app closed: it knows as soon as it is opened, and says nothing of what is long past.
+    app.withStandbys(); start(); var said = false
+    app.auto.told.observe(app, fireNow: false) { if $0 != nil { said = true } }
+    at(8) { say("closed"); app.closed = true; NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil) }
+    at(9) { net.die(["a1"]) }; at(20) { net.die(["a2"]) }
+    at(50) { say("opened"); app.closed = false; NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil); say("on \(using)") }
+    end(75) { [("the app changed nothing", app.changes.isEmpty && app.reloads == 0), ("the tunnel twice", app.standby?.moves == ["a2", "a3"]), ("the app knows", using == "a3"), ("nothing said", !said), ("the ring is well", app.health.state.value == .ok)] }
+case "inside-beyond":
+    // All that the tunnel was given are silent as well: the app finds another among the rest.
+    app.withStandbys(); start()
+    at(8) { net.die([using] + (app.runningStandbys?.servers ?? []).compactMap { RuleServers.key(ofTag: $0)?.server }) }
+    end(60) { [("the app once", app.changes.count == 1), ("the tunnel never", app.standby?.moves == []), ("one that answers", net.ping(using) != nil), ("the ring is well", app.health.state.value == .ok)] }
+case "inside-choice":
+    // Who takes part changes with the VPN on. The tunnel is loaded anew only when it has to.
+    app.withStandbys(); start(); var reloads: [Int] = []
+    at(8) { say("the order of pings changes"); net.delays["b6"] = 61; app.pingAll() }
+    at(16) { reloads.append(app.reloads); say("c3 is out: nobody the tunnel knows"); app.auto.choice.pick(false, ["c3"], in: 3) }
+    at(22) { reloads.append(app.reloads); say("S2 is out"); app.auto.choice.set(false, for: 2) }
+    at(28) { reloads.append(app.reloads); say("turned off"); app.auto.turn(false) }
+    at(34) { reloads.append(app.reloads); say("turned on"); app.auto.turn(true) }
+    at(40) { reloads.append(app.reloads); say("also when there is a faster one"); app.auto.choice.switching = .faster }
+    end(46) { [("loaded only when it had to be: \(reloads + [app.reloads])", reloads + [app.reloads] == [0, 0, 1, 2, 3, 4]), ("no change", app.changes.isEmpty)] }
 case "shaky":
     // A weak network for three minutes: it comes and goes every few seconds.
     start()

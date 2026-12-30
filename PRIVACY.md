@@ -36,9 +36,9 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 | Куда | Когда | Что видит адресат |
 |------|-------|-------------------|
 | Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при включённом «Автообновлении подписок» ещё при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
-| Ваши VPN-серверы | когда VPN включён | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
+| Ваши VPN-серверы | когда VPN включён; при «Автовыборе», и при закрытом приложении тоже, — ещё до 10 других участвующих серверов, когда выбранный перестал отвечать (а с «Ещё и когда есть быстрее» — и когда он стал медленнее или сменилась сеть) | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
 | Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде; при «Автовыборе» — и без неё, пока приложение открыто: до 10 серверов за раз, когда выбранный перестал отвечать. TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
-| `www.gstatic.com/generate_204` через сервер | при проверке задержки; раз в 45 секунд, пока VPN включён и приложение на экране, — отвечает ли сервер (кольцо кнопки подключения); при «Автовыборе» — ещё один раз после подключения и при поиске другого сервера, когда выбранный перестал отвечать | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
+| `www.gstatic.com/generate_204` через сервер | при проверке задержки; раз в 45 секунд, пока VPN включён и приложение на экране, — отвечает ли сервер (кольцо кнопки подключения); при «Автовыборе» — ещё после подключения, не чаще раза в 10 минут, пока VPN пользуются (и при закрытом приложении), и при поиске другого сервера, когда выбранный перестал отвечать | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
 | DNS-резолверы | пока VPN включён и при пинге | см. ниже |
 
 ### Только по вашему нажатию в «Диагностике»
@@ -61,8 +61,9 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 **Пинг при включённом VPN.** Ядро приложения, которое проверяет задержку серверов, подключается к ним по физической сети
 (Wi-Fi, сотовая): так оно измеряет сам сервер, а в туннеле для этого нет никаких обходов. С kill switch iOS ничего не
 выпускает мимо туннеля, и тогда пинг идёт через него. Сам по себе пинг не запускается: только по вашей команде.
-Исключение — «Автовыбор», если вы его включили: один раз после подключения проверяется выбранный сервер, а когда он
-перестал отвечать — до 10 других за раз, пока один из них не ответит. Всё это только пока приложение открыто.
+Исключение — «Автовыбор», если вы его включили: выбранный сервер проверяется после подключения и не чаще раза в
+10 минут, пока VPN пользуются, а когда он перестал отвечать — до 10 других за раз, пока один из них не ответит. Внутри
+туннеля так и при закрытом приложении.
 
 **DNS.** Имена сайтов, когда VPN включён, разрешаются **через VPN-сервер** резолвером из настройки «DNS» (по
 умолчанию Cloudflare 1.1.1.1; можно выбрать Google, Quad9, AdGuard или свой адрес): сначала обычным DNS по TCP, а если
@@ -138,6 +139,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 | Последние результаты пинга (задержка и время проверки по названию сервера), чтобы плитка задержки не пустела после запуска | настройки приложения (UserDefaults), в резервную копию приложения не входят | — | да |
 | Сколько приложение было на экране, по часам за двое суток: минуты, число открытий, время процессора и энергия. Нужно, чтобы понять, на что уходит батарея; попадает только в журнал, который вы скопируете | настройки приложения (UserDefaults), в резервную копию приложения не входит | — | да |
 | Трафик по времени (общие суммы раз в 2 минуты, до полутора суток), итог последнего сеанса (начало, конец, объём), суммы трафика при перезагрузке ядра; без адресов и сайтов | общие настройки приложения и расширения (App Group) | — | да |
+| Серверы, на которые VPN с «Автовыбором» перешёл сам, пока приложение было закрыто: их названия и время, до 12 последних, — чтобы приложение показало сервер, который в работе | общие настройки приложения и расширения (App Group) | — | да |
 | Статистика по сайтам и маршрутам (сколько трафика ушло на каждый сайт и через какой сервер), список соединений, журнал ядра на экране | только в памяти приложения и VPN-расширения, на диск не пишутся; пропадают при выключении VPN | — | — |
 
 Ключи хранятся в JSON без дополнительного шифрования, под защитой файлов iOS. Ядро больше не делает своих копий
@@ -264,9 +266,9 @@ app actually does with data. It is taken from the source code of this repository
 | Where | When | What it sees |
 |-------|------|--------------|
 | A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); with “Update subscriptions automatically” on, also on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
-| Your VPN servers | while the VPN is on | your IP address and the device's traffic, over the server's protocol (details in section 7) |
+| Your VPN servers | while the VPN is on; with “Auto select”, with the app closed too, also up to 10 other included servers when the chosen one has stopped answering (and with “Also when there is a faster one”, when it has become slower or the network has changed) | your IP address and the device's traffic, over the server's protocol (details in section 7) |
 | Your servers' addresses directly | during a latency check (ping), on your command; with “Auto select” also without it, while the app is open: up to 10 servers at a time, when the chosen one has stopped answering. A TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
-| `www.gstatic.com/generate_204` through a server | during a latency check; every 45 seconds while the VPN is on and the app is on screen, to see whether the server answers (the connect button's ring); with “Auto select”, also once after the VPN connects and while it looks for another server because the chosen one has stopped answering | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
+| `www.gstatic.com/generate_204` through a server | during a latency check; every 45 seconds while the VPN is on and the app is on screen, to see whether the server answers (the connect button's ring); with “Auto select”, also after the VPN connects, at most once in 10 minutes while the VPN is in use (with the app closed too), and while it looks for another server because the chosen one has stopped answering | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
 | DNS resolvers | while the VPN is on, and during ping | see below |
 
 ### Only when you tap it in “Diagnostics”
@@ -289,8 +291,9 @@ The “Full privacy policy” link opens this page on `github.com` in the browse
 **Ping with the VPN on.** The app's own core that measures servers reaches them over the physical network (Wi-Fi,
 cellular): it measures the server itself, and the tunnel keeps no way around itself for that. With the kill switch iOS
 lets nothing around the tunnel, and then ping goes through it. Ping never starts by itself, only on your command. The
-exception is “Auto select”, if you turned it on: the chosen server is tested once after the VPN connects and, when it
-has stopped answering, up to 10 others at a time until one of them answers. All of that only while the app is open.
+exception is “Auto select”, if you turned it on: the chosen server is tested after the VPN connects and at most once in
+10 minutes while the VPN is in use, and when it has stopped answering, up to 10 others at a time until one of them
+answers. Inside the tunnel that goes on with the app closed too.
 
 **DNS.** With the VPN on, site names are resolved **through the VPN server** by the resolver of the “DNS” setting
 (Cloudflare 1.1.1.1 by default; Google, Quad9, AdGuard or an address of your own can be chosen): over plain DNS on TCP
@@ -367,6 +370,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 | The latest ping results (delay and time of the check, by server name), so the delay tile is not empty after a launch | app settings (UserDefaults); not in the app's own backup file | — | yes |
 | How long the app was on screen, by the hour for two days: minutes, visits, processor time and energy. It shows where the battery goes and appears only in a log you copy | app settings (UserDefaults); not in the app's own backup file | — | yes |
 | Traffic over time (running totals every 2 minutes, up to a day and a half), the last session's summary (start, end, amount), traffic totals across core reloads; no addresses or sites | settings shared by the app and the extension (App Group) | — | yes |
+| Servers the VPN with “Auto select” switched to by itself while the app was closed: their names and the time, up to the last 12, so that the app shows the server in use | settings shared by the app and the extension (App Group) | — | yes |
 | Per-site and per-route statistics (how much traffic went to each site and through which server), the connection list, the on-screen core log | only in the memory of the app and the VPN extension, never written to disk; gone when the VPN is turned off | — | — |
 
 Keys are stored as JSON with no encryption beyond iOS file protection. The core no longer makes copies of the

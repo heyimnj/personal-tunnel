@@ -65,6 +65,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// 3.13.1 (battery): the last ten minutes of samples (every two minutes), for `idleBurn`.
     private var recentUsage: [(date: Date, cpu: Double, collecting: Double, bytes: Int64)] = []
     private var burnRestartedAt: Date?
+    /// 5.0 beta 8: the server in use, as the configuration names it, when the tunnel chooses among several («Автовыбор»).
+    private var held: String?
+    #if TUNNEL_XRAY
+    private lazy var autoListener = AutoListener(self)
+    #endif
 
     // MARK: Lifecycle
 
@@ -238,6 +243,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let configuration = try withXray(text, paths: paths)
         loadedKey = loadKey(text, paths: paths)
         try setUpCore(paths)
+        #if TUNNEL_XRAY
+        PtbridgeSetAutoListener(autoListener)
+        #endif
         try startCommandServer()
         try run(configuration, paths: paths)
     }
@@ -245,11 +253,18 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// Starts both cores. 5.0 beta 5 (the owner: a rule's server that does not work closes that rule's sites, nothing else):
     /// when they do not start and rules go through servers of their own, they are started without those — each alone, then
     /// all; the app is told which (`SharedKey.refusedServers`). None of it helped: the first error stands.
+    /// 5.0 beta 8: nor does the VPN stay off for one that only stands by in «Автовыбор» (`AutoStandbys.start`).
     private func run(_ configuration: (config: JSONValue, xray: JSONValue?), paths: SharedPaths) throws {
         AppGroup.defaults.removeObject(forKey: SharedKey.refusedServers)
+        held = AutoStandbys.servers(in: configuration.config).first
         do {
-            try startCores(configuration, paths: paths)
+            let left = try AutoStandbys.start(configuration.config, xray: configuration.xray) { config, xray in
+                guard !stopping else { throw TunnelError("Туннель не запущен.") }
+                try startCores((config, xray), paths: paths)
+            }
+            if !left.isEmpty { event("запасные серверы автовыбора не приняты ядром: \(left.count)") }
         } catch {
+            let configuration = AutoStandbys.without(nil, config: configuration.config, xray: configuration.xray)
             for closed in RuleServers.retries(for: configuration.config) {
                 guard !stopping, (try? startCores(RuleServers.closing(closed, config: configuration.config, xray: configuration.xray), paths: paths)) != nil else { continue }
                 AppGroup.defaults.set(closed.joined(separator: "\n"), forKey: SharedKey.refusedServers)
@@ -276,10 +291,42 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// has servers only Xray-core runs). 3.3 beta 2: sing-box hands those servers'
     /// connections to Xray in this process (`xray-local`): no port, nothing secret.
     private func withXray(_ text: String, paths: SharedPaths) throws -> (config: JSONValue, xray: JSONValue?) {
-        let config = try JSONValue.parse(text)
+        let config = withMoves(try JSONValue.parse(text))
         guard let data = try? Data(contentsOf: paths.activeXrayConfig), !data.isEmpty,
               let runtime = try? JSONValue.parse(String(decoding: data, as: UTF8.self)) else { return (config, nil) }
         return (config, runtime)
+    }
+
+    /// 5.0 beta 8: the configuration begins with the server the tunnel had gone over to by itself since it was stored
+    /// (`AutoMoves`): the one it was stored with was silent. Moves of another configuration are over.
+    private func withMoves(_ config: JSONValue) -> JSONValue {
+        guard let moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves)) else { return config }
+        guard let moved = moves.applied(to: config) else {
+            AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
+            return config
+        }
+        return moved
+    }
+
+    /// The core has gone over to another server by itself. The next start begins with it, and the app takes it for its
+    /// choice, now or once it is opened.
+    fileprivate func wentOver(silent: Bool) {
+        #if TUNNEL_XRAY
+        queue.async {
+            let now = PtbridgeAutoHeld()
+            guard !self.stopping, let held = self.held, !now.isEmpty, now != held else { return }
+            self.held = now
+            var moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves)) ?? AutoMoves([])
+            moves.add(.init(from: held, to: now, silent: silent))
+            AppGroup.defaults.set(moves.encoded(), forKey: SharedKey.autoMoves)
+            // What was loaded is not what runs: the app may ask for the same configuration to go back to the first server.
+            self.loadedKey = nil
+            let name = RuleServers.key(ofTag: now)?.server ?? now
+            self.event(silent ? "автовыбор: сервер не отвечает, VPN перешёл на «\(name)»" : "автовыбор: VPN перешёл на более быстрый «\(name)»")
+            let center = CFNotificationCenterGetDarwinNotifyCenter()
+            CFNotificationCenterPostNotification(center, CFNotificationName(TunnelNotice.autoMoved as CFString), nil, nil, true)
+        }
+        #endif
     }
 
     private func setUpCore(_ paths: SharedPaths) throws {
@@ -763,6 +810,17 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return text
     }
 }
+
+#if TUNNEL_XRAY
+/// Told by the core, on a thread of its own, that the tunnel has gone over to another server.
+private final class AutoListener: NSObject, PtbridgeAutoListenerProtocol {
+    private weak var provider: PacketTunnelProvider?
+
+    init(_ provider: PacketTunnelProvider) { self.provider = provider }
+
+    func moved(_ silent: Bool) { provider?.wentOver(silent: silent) }
+}
+#endif
 
 struct TunnelError: LocalizedError {
     let message: String

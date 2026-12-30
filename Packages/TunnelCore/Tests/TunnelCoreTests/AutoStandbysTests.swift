@@ -236,6 +236,107 @@ final class AutoStandbysTests: XCTestCase {
         XCTAssertEqual(AutoStandbys.without(nil, config: none, xray: nil).config, none)
     }
 
+    /// The VPN starts whatever is wrong with those that stand by.
+    func testStartsWithoutThoseTurnedDown() throws {
+        let config = try build(library([subscription(1, try ["a", "b", "c", "d", "e", "f"].map { try tcp($0) })]))
+        struct Refusal: LocalizedError {
+            let errorDescription: String?
+        }
+        /// A core that takes no server of these; the group itself, too, when it does not know its kind.
+        func start(but bad: Set<String>, knowsGroup: Bool = true, words: ((Int) -> String)? = nil) throws -> (left: [String], runs: [String], tries: Int) {
+            var runs: [String] = [], tries = 0
+            let left = try AutoStandbys.start(config, xray: nil) { config, _ in
+                tries += 1
+                let all = self.tags(config)
+                if !knowsGroup, config["outbounds"]?.arrayValue?.first?["type"]?.stringValue == "pt-auto" {
+                    throw Refusal(errorDescription: "decode config: outbounds[0]: unknown outbound type: pt-auto")
+                }
+                if let place = all.firstIndex(where: bad.contains) {
+                    throw Refusal(errorDescription: words?(place) ?? "create service: initialize outbound[\(place)]: invalid public_key")
+                }
+                runs = AutoStandbys.servers(in: config)
+            }
+            return (left, runs, tries)
+        }
+        XCTAssertTrue(try start(but: []) == ([], ["rule:1:a", "rule:1:b", "rule:1:c", "rule:1:d", "rule:1:e", "rule:1:f"], 1))
+        XCTAssertTrue(try start(but: ["rule:1:c", "rule:1:e"]) == (["rule:1:c", "rule:1:e"], ["rule:1:a", "rule:1:b", "rule:1:d", "rule:1:f"], 3))
+        let others = ["rule:1:b", "rule:1:c", "rule:1:d", "rule:1:e", "rule:1:f"]
+        XCTAssertTrue(try start(but: Set(others)) == (others, [], 5))
+        // It does not say which: without any at once.
+        XCTAssertTrue(try start(but: ["rule:1:c"]) { _ in "start service: no buffer space" } == (others, [], 2))
+        XCTAssertTrue(try start(but: [], knowsGroup: false) == (others, [], 2))
+        // The one in use itself.
+        XCTAssertThrowsError(try start(but: ["rule:1:a"])) { XCTAssertEqual($0.localizedDescription, "create service: initialize outbound[1]: invalid public_key") }
+    }
+
+    // MARK: Gone over by itself
+
+    func testTheNextStartBeginsWithTheLast() throws {
+        let one = subscription(1, try ["a", "b", "c"].map { try tcp($0) })
+        let config = try build(library([one]))
+        var moves = AutoMoves([.init(from: "rule:1:a", to: "rule:1:b", silent: true)])
+        XCTAssertEqual(moves.applied(to: config).map(AutoStandbys.servers), ["rule:1:b", "rule:1:c", "rule:1:a"])
+        moves.add(.init(from: "rule:1:b", to: "rule:1:c", silent: true))
+        XCTAssertEqual(moves.applied(to: config).map(AutoStandbys.servers), ["rule:1:c", "rule:1:b", "rule:1:a"])
+        // The app has taken note of the first one meanwhile, and stored a configuration on it.
+        let noted = try build(library([one], on: Key(subscription: 1, server: "b")))
+        XCTAssertEqual(moves.applied(to: noted).map { AutoStandbys.servers(in: $0).first }, "rule:1:c")
+        // Another server was chosen, or the last is there no more, or nobody stands by.
+        let two = subscription(2, [try tcp("d")])
+        XCTAssertNil(moves.applied(to: try build(library([one, two], on: Key(subscription: 2, server: "d")))))
+        XCTAssertNil(moves.applied(to: try build(library([subscription(1, try ["a", "b"].map { try tcp($0) })]))))
+        XCTAssertNil(moves.applied(to: AutoStandbys.without(nil, config: config, xray: nil).config))
+        // There and back again.
+        moves.add(.init(from: "rule:1:c", to: "rule:1:a", silent: false))
+        XCTAssertEqual(moves.applied(to: config), config)
+    }
+
+    /// The tunnel is not disturbed without need.
+    func testWhenTheTunnelLoadsOthers() throws {
+        typealias Given = AutoStandbys.Given
+        let one = subscription(1, try ["a", "b", "c", "d"].map { try tcp($0) })
+        var choice = AutoChoice()
+        let all = try XCTUnwrap(AutoStandbys.given(in: try build(library([one]), choice)))
+        XCTAssertEqual(all, Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c", "rule:1:d"], faster: false))
+        choice.switching = .faster
+        let faster = try XCTUnwrap(AutoStandbys.given(in: try build(library([one]), choice)))
+        XCTAssertEqual(faster, Given(servers: all.servers, faster: true))
+        XCTAssertNil(AutoStandbys.given(in: AutoStandbys.without(nil, config: try build(library([one])), xray: nil).config))
+
+        let any: (String) -> Bool = { _ in true }
+        XCTAssertFalse(Given.isOver(nil, next: nil, takesPart: any))
+        XCTAssertFalse(Given.isOver(all, next: all, takesPart: any))
+        XCTAssertTrue(Given.isOver(nil, next: all, takesPart: any))
+        XCTAssertTrue(Given.isOver(all, next: nil, takesPart: any))
+        XCTAssertTrue(Given.isOver(all, next: faster, takesPart: any))
+        // Others are likelier now, or fewer: as long as those it has take part, it stays.
+        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:2:x", "rule:2:y", "rule:2:z"], faster: false), takesPart: any))
+        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b"], faster: false), takesPart: any))
+        XCTAssertTrue(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c"], faster: false)) { $0 != "rule:1:d" })
+        // The one in use may be out itself: that is another matter.
+        XCTAssertFalse(Given.isOver(all, next: all) { $0 != "rule:1:a" })
+        // There were too few.
+        XCTAssertTrue(Given.isOver(Given(servers: ["rule:1:a", "rule:1:b"], faster: false), next: all, takesPart: any))
+    }
+
+    func testMovesAreKept() throws {
+        var moves = AutoMoves([.init(from: "a", to: "b", date: Date(timeIntervalSince1970: 1), silent: true)])
+        moves.add(.init(from: "b", to: "c", date: Date(timeIntervalSince1970: 2), silent: false))
+        XCTAssertEqual(AutoMoves.decode(moves.encoded()), moves)
+        // Those of another tunnel do not go on from here.
+        moves.add(.init(from: "x", to: "y", silent: true))
+        XCTAssertEqual(moves.moves.map(\.from), ["x"])
+        for _ in 0 ..< 50 {
+            moves.add(.init(from: "y", to: "x", silent: true))
+            moves.add(.init(from: "x", to: "y", silent: true))
+        }
+        XCTAssertLessThanOrEqual(moves.moves.count, 12)
+        XCTAssertEqual(moves.moves.last?.to, "y")
+        XCTAssertNil(AutoMoves.decode(nil))
+        XCTAssertNil(AutoMoves.decode(Data("{}".utf8)))
+        XCTAssertNil(AutoMoves.decode(AutoMoves([]).encoded()))
+    }
+
     func testAServerOfTheRulesMayStandByToo() throws {
         let one = subscription(1, try ["a", "b"].map { try tcp($0) })
         let rule = RuleGroup(id: "r", name: "r", entries: ["site.example"], target: .proxy, via: Key(subscription: 1, server: "b"))

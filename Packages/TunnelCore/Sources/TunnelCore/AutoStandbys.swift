@@ -27,8 +27,27 @@ public enum AutoStandbys {
     }
 
     /// The servers of the group, the one it begins with first; none when no others stand by.
-    public static func servers(in config: JSONValue) -> [String] {
-        place(in: config).flatMap { config["outbounds"]?.arrayValue?[$0]["outbounds"]?.stringList } ?? []
+    public static func servers(in config: JSONValue) -> [String] { given(in: config)?.servers ?? [] }
+
+    /// What a tunnel was given to choose from.
+    public struct Given: Equatable, Sendable {
+        /// Tags, the one it begins with first.
+        public let servers: [String]
+        /// It also goes over to a faster one.
+        public let faster: Bool
+
+        /// Whether a tunnel with these has to load `next` in their place: who takes part has changed. One it may still go
+        /// over to must take part (`takesPart`, by its tag); that the likeliest are others by now is no reason.
+        public static func isOver(_ running: Given?, next: Given?, takesPart: (String) -> Bool) -> Bool {
+            guard let running, let next else { return (running == nil) != (next == nil) }
+            return running.faster != next.faster || running.servers.count < next.servers.count || !running.servers.dropFirst().allSatisfy(takesPart)
+        }
+    }
+
+    /// Nil: nobody stands by.
+    public static func given(in config: JSONValue) -> Given? {
+        guard let place = place(in: config), let group = config["outbounds"]?.arrayValue?[place] else { return nil }
+        return Given(servers: group["outbounds"]?.stringList ?? [], faster: group["faster"]?.boolValue ?? false)
     }
 
     private static func place(in config: JSONValue) -> Int? {
@@ -74,6 +93,33 @@ public enum AutoStandbys {
         }
         return RuleServers.pruned(left, xray: xray, ways: RuleServers.ways(in: left))
     }
+
+    /// Starts both cores, if need be without some of those that stand by: without the one the core names as it refuses to
+    /// start, a few times over, then without any. The error is of the last try, that is, not of a server that stands by.
+    /// Returns those left out.
+    public static func start(_ config: JSONValue, xray: JSONValue?, with start: (_ config: JSONValue, _ xray: JSONValue?) throws -> Void) throws -> [String] {
+        let all = servers(in: config).dropFirst()
+        guard !all.isEmpty else {
+            try start(config, xray)
+            return []
+        }
+        var left: [String] = []
+        for _ in 0 ... tries {
+            let now = without(left, config: config, xray: xray)
+            do {
+                try left.isEmpty ? start(config, xray) : start(now.config, now.xray)
+                return left
+            } catch {
+                guard let refused = refused(by: error.localizedDescription, in: left.isEmpty ? config : now.config) else { break }
+                left.append(refused)
+            }
+        }
+        let plain = without(nil, config: config, xray: xray)
+        try start(plain.config, plain.xray)
+        return Array(all)
+    }
+
+    private static let tries = 3
 
     /// Which of those that stand by the core has turned down, by its own words: it names an outbound by its number
     /// («initialize outbound[7]: …», «outbounds[7].tls: …»).

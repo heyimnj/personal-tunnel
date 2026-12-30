@@ -484,6 +484,33 @@ func TestInternetBack(t *testing.T) {
 	}
 }
 
+// The network has come back and the server falls right after: that is not put off as another check without the network is.
+func TestBackAndGone(t *testing.T) {
+	on(t, 6, false, func(t *testing.T, s *stand) {
+		for _, one := range s.servers {
+			one.silent.Store(true)
+		}
+		s.used(5*time.Second, 20*time.Minute)
+		s.moved()
+		for _, one := range s.servers {
+			one.silent.Store(false)
+		}
+		if err := s.dial(); err != nil {
+			t.Fatal(err)
+		}
+		s.AttachConnection(newTracked(500, 3000))()
+		s.servers[0].fails(syscall.ECONNREFUSED)
+		began := time.Now()
+		if err := s.dial(); err != nil {
+			t.Fatal(err)
+		}
+		if took := time.Since(began); took > 5*time.Second {
+			t.Fatal("took ", took)
+		}
+		s.moved("ab")
+	})
+}
+
 // Without any network nothing is tested.
 func TestPaused(t *testing.T) {
 	on(t, 3, false, func(t *testing.T, s *stand) {

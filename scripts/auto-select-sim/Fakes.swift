@@ -109,6 +109,67 @@ final class LibraryStore {
     init(_ l: Library) { library = Observable(l) }
     func update(_ f: (inout Library) -> Void) { var l = library.value; f(&l); library.value = l }
     func label(of node: ServerNode, in _: Subscription) -> (text: String, flag: String) { (node.name, "") }
+
+    var lastPing: (AutoChoice.Key) -> ProbeResult? = { _ in nil }
+    private(set) var standbys: AutoStandbys.Given?
+    /// Whether the tunnel is given servers to go over to by itself: without, the app's own part is seen alone.
+    var givesStandbys = false
+    /// The real choice of who stands by, and the configuration it makes.
+    func writeActiveConfig() throws {
+        standbys = nil
+        let current = library.value
+        guard givesStandbys, Prefs.autoSelect, let subscription = current.activeSubscription, let selected = current.selectedNodeID(in: subscription) else { return }
+        var options = TunnelOptions()
+        options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: [], known: lastPing)
+        options.standbysFaster = Prefs.autoChoice.switching == .faster
+        let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
+        standbys = AutoStandbys.given(in: try ConfigBuilder.build(subscription: running, selected: selected, options: options))
+    }
+}
+
+/// The tunnel with others to go over to, `pt-auto` in the core (`core/bridge/autogroup`), as the app meets it: when the one
+/// in use is silent another is in its place some seconds later, whether the app runs or not.
+final class Standby {
+    private unowned let app: App
+    private(set) var given: AutoStandbys.Given?
+    private(set) var held: String?
+    private var silentSince: Date?
+    private(set) var moves: [String] = []
+
+    init(_ app: App) {
+        self.app = app
+        AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
+        let timer = Timer(fire: Date().addingTimeInterval(0.5), interval: 0.5, repeats: true) { [weak self] _ in self?.look() }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func load(_ given: AutoStandbys.Given?) {
+        self.given = given
+        held = given?.servers.first
+        silentSince = nil
+        say("the tunnel may go over to \(max(0, (given?.servers.count ?? 0) - 1)) others")
+    }
+
+    /// `rule:1:a1` is the server a1.
+    private func name(_ tag: String) -> String { RuleServers.key(ofTag: tag)?.server ?? tag }
+
+    private func look() {
+        guard app.tunnel.state.value == .connected, let given, let held, Net.shared.inTunnel(name(held), short: false) == nil else { silentSince = nil; return }
+        let since = silentSince ?? Date()
+        silentSince = since
+        // Some seconds pass before it is suspected, and it is asked once more; then the others are.
+        guard Date().timeIntervalSince(since) > 6 else { return }
+        let others = given.servers.filter { $0 != held }.compactMap { tag in Net.shared.inTunnel(name(tag), short: false).map { (tag, $0) } }
+        guard let next = others.min(by: { $0.1 < $1.1 })?.0, moves.count < 3 else { return }
+        silentSince = nil
+        var record = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves)) ?? AutoMoves([])
+        record.add(.init(from: held, to: next, silent: true))
+        AppGroup.defaults.set(record.encoded(), forKey: SharedKey.autoMoves)
+        self.held = next
+        moves.append(name(next))
+        say("the tunnel goes over to \(name(next)) by itself")
+        app.told()
+    }
 }
 
 /// «Сервер для каждой сети»: nothing is set for any.
@@ -132,10 +193,35 @@ final class App {
     var library: Library { store.library.value }
     func remember(_: String, in _: Int64) {}
     func wayChanged() {}
+    /// With others to go over to inside the tunnel (`Standby`).
+    private(set) var standby: Standby?
+    var runningStandbys: AutoStandbys.Given?
+    var reloads = 0
+    func withStandbys() { store.givesStandbys = true; standby = Standby(self) }
+    func reloadTunnel() {
+        reloads += 1
+        say("the tunnel is loaded anew")
+        load()
+    }
+    private func load() {
+        try? store.writeActiveConfig()
+        runningStandbys = store.standbys
+        standby?.load(store.standbys)
+    }
+    func wentOver(to node: String, in subscription: Int64) {
+        store.update { $0.select(node: node, in: subscription) }
+        say("taken over: \(node)")
+        try? store.writeActiveConfig()
+    }
+    /// The extension's word, heard once the app runs again.
+    var closed = false { didSet { if !closed, untold { untold = false; auto.catchUp() } } }
+    private var untold = false
+    func told() { if closed { untold = true } else { DispatchQueue.main.async { self.auto.catchUp() } } }
     func ping(more nodes: [(Subscription, ServerNode)]) { say("pings \(nodes.count): \(nodes.prefix(10).map { $0.1.id }.joined(separator: " "))"); latency.add(nodes) }
     func ping(node: ServerNode, in s: Subscription) { ping(more: [(s, node)]) }
     func pingAll() { ping(more: library.subscriptions.flatMap { s in s.nodes.map { (s, $0) } }) }
     func goOver(to node: String, in subscription: Int64) {
+        AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
         latency.cancel()
         store.update { $0.select(node: node, in: subscription) }
         changes.append((Date().timeIntervalSince(began), node))
@@ -144,12 +230,14 @@ final class App {
             if seesChange { tunnel.state.set(.reasserting) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [self] in
                 if seesChange { tunnel.state.set(.connected) }
+                if standby != nil { load() }
                 auto.arrived()
             }
         }
     }
     func connect() {
         guard auto.prepare() else { say("none takes part"); return }
+        if standby != nil { load() }
         tunnel.state.set(.connecting)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [self] in tunnel.state.set(.connected); say("connected: \(library.activeNode?.id ?? "-")") }
     }

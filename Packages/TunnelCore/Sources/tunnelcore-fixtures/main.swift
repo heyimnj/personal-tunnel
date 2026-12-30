@@ -235,6 +235,18 @@ for (name, held, id) in [("auto-standbys-group", balancer, ruleLibrary.subscript
     library.select(node: held.id, in: id)
     try standing(name, library)
 }
+// Real traffic: `scripts/e2e-auto.py` stops these servers one after another.
+let autoLocal = Library(subscriptions: [
+    Subscription(id: 1, name: "one", nodes: NodeAssembler.assemble(try [1, 2].map { try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:3000\($0)?security=none#Local \($0)") })),
+    Subscription(id: 2, name: "two", nodes: NodeAssembler.assemble([try ShareLink.parse("hysteria2://secret@127.0.0.1:30003?insecure=1&sni=local.example#Local 3"),
+                                                                    try ShareLink.parse("vless://11111111-2222-3333-4444-555555555555@127.0.0.1:30004?security=none#Local 4")])),
+])
+try standing("e2e-local-auto", autoLocal, rules: [RuleGroup(id: "own", name: "own", entries: ["rule.example"], target: .proxy, via: .init(subscription: 1, server: "Local 1"))])
+// The server in use is a provider's group of the first and the third.
+let autoGroup = ServerNode(id: "Local", name: "Local", outbound: ["type": "urltest", "tag": "Local", "outbounds": ["Local 1", "Local 3"], "interval": "10m"],
+                           members: [autoLocal.subscriptions[0].nodes[0].outbound, autoLocal.subscriptions[1].nodes[0].outbound])
+try standing("e2e-local-auto-group", Library(subscriptions: [Subscription(id: 1, name: "one", nodes: [autoGroup, autoLocal.subscriptions[0].nodes[1]]),
+                                                             Subscription(id: 2, name: "two", nodes: [autoLocal.subscriptions[1].nodes[1]])]))
 // 5.0 beta 8: a network without the VPN; the rules, the blocking and the panels stay.
 try write("tunnel-network-direct", try samples[0].1.map(ShareLink.parse)) { options in
     options.direct = true

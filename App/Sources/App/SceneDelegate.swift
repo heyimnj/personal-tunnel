@@ -9,12 +9,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         Tactile.warmUp()
+        // The server the tunnel has gone over to meanwhile is known before anything is drawn.
+        App.shared.auto.catchUp()
         window.rootViewController = RootViewController()
         window.overrideUserInterfaceStyle = Theme.userInterfaceStyle
         window.makeKeyAndVisible()
         self.window = window
-        // At work whatever the screen shows of it: the classic style has no card for it.
-        _ = App.shared.auto
         #if LAB
         LabOverlay.install(in: window)
         #endif

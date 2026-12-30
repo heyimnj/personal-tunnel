@@ -96,6 +96,12 @@ class Site(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:
+            pass  # сервер остановлен посреди ответа (e2e-auto.py)
+
 
 def serve_quic(which):
     """Вместо сервера QUIC: на любой пакет отвечает своим именем."""
@@ -309,4 +315,5 @@ def main():
     sys.exit(bool(failed))
 
 
-main()
+if __name__ == "__main__":
+    main()

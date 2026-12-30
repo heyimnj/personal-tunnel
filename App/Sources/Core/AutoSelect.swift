@@ -7,7 +7,10 @@ import UIKit
 /// one chosen by hand is: the lists, Home, the rules and the tunnel all go by it. `Prefs.autoSelect` says who chose it.
 ///
 /// It never tests all the servers by itself: it goes by the last pings the owner asked for. Only when the server in use
-/// has fallen are a few of the others asked (`search`). While the app is closed nothing of this works.
+/// has fallen are a few of the others asked (`search`).
+///
+/// 5.0 beta 8: the tunnel does the same by itself, the app being closed too, among the few servers it was given for that
+/// (`AutoStandbys`). The app takes over what it has chosen (`catchUp`), and looks further when none of those answered.
 final class AutoSelect {
     typealias Key = AutoChoice.Key
 
@@ -41,16 +44,23 @@ final class AutoSelect {
             DispatchQueue.main.async {
                 self?.decide()
                 self?.look()
+                self?.storeBetter()
             }
         }
         app.tunnel.state.observe(self, fireNow: false) { [weak self] in self?.follow($0) }
         app.store.library.observe(self, fireNow: false) { [weak self] _ in self?.tidy() }
+        app.store.lastPing = { [weak self] key in
+            guard let self else { return nil }
+            // One left lately for its silence comes last.
+            return self.resting.contains(key) ? .failed(.timeout) : self.known(key)
+        }
         // Off the screen the app stands still: what it was told before is old news once it is back.
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.stopSearch() }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             // The end of a change may have passed unseen.
             self?.arrived()
+            self?.catchUp()
             self?.searchLater(10)
         }
     }
@@ -68,12 +78,34 @@ final class AutoSelect {
             guard newValue != Prefs.autoChoice else { return }
             Prefs.autoChoice = newValue
             changed.fire()
-            // Once they are done choosing: the server in use may be out.
-            check?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.look() }
-            check = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+            lookAgain()
         }
+    }
+
+    /// Once they are done choosing: the server in use may be out, or one the tunnel may go over to.
+    private func lookAgain(_ wait: TimeInterval = 2) {
+        check?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.look()
+            self?.tellTunnel()
+        }
+        check = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// The tunnel is given others to go over to when those it has are no longer the right ones.
+    private func tellTunnel() {
+        // On its way to another server it is given them anyway; a search may end with none.
+        guard search == nil, going == nil else {
+            lookAgain(5)
+            return
+        }
+        _ = try? app.store.writeActiveConfig()
+        guard app.tunnel.state.value == .connected else { return }
+        let subscriptions = subscriptions, choice = choice
+        if AutoStandbys.Given.isOver(app.runningStandbys, next: app.store.standbys, takesPart: { [unowned self] tag in
+            self.key(ofRoute: tag).map { $0 == self.current || choice.holds($0, in: subscriptions) } ?? false
+        }) { app.reloadTunnel() }
     }
 
     /// What was picked in a subscription that is gone goes with it.
@@ -105,11 +137,13 @@ final class AutoSelect {
         // With the VPN on the server stays while it answers. The fastest one is chosen as the VPN connects next.
         if on { look() } else { stopSearch() }
         changed.fire()
+        lookAgain()
     }
 
     /// Before the VPN connects: its server. False: none takes part.
     func prepare() -> Bool {
         guard acts else { return true }
+        catchUp()
         let subscriptions = subscriptions, choice = choice
         guard choice.count(in: subscriptions) > 0 else { return false }
         // The one it chose last answers, as far as is known: no change without need. One chosen by hand is not kept.
@@ -207,8 +241,10 @@ final class AutoSelect {
             return
         }
         let subscriptions = subscriptions, choice = choice, left = resting.union([current])
-        var asked = choice.candidates(of: subscriptions, but: left.union(inVain), limit: Self.asks, result: known)
-        if asked.isEmpty, !inVain.isEmpty {
+        // The tunnel has asked its own by itself by now, and none of them answered: the others come first.
+        let own = why == .silent ? Set((app.runningStandbys?.servers ?? []).compactMap(key(ofRoute:))) : []
+        var asked = choice.candidates(of: subscriptions, but: left.union(inVain).union(own), limit: Self.asks, result: known)
+        if asked.isEmpty, !inVain.union(own).isEmpty {
             // Every one has been asked by now: from the beginning.
             inVain = []
             asked = choice.candidates(of: subscriptions, but: left, limit: Self.asks, result: known)
@@ -312,6 +348,41 @@ final class AutoSelect {
 
     // MARK: The tunnel
 
+    /// 5.0 beta 8: the tunnel may have gone over to another server by itself, now or while the app was closed. That one is the
+    /// choice then: the VPN goes through it already.
+    func catchUp() {
+        guard acts, going == nil, let current,
+              let moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves))?.moves, let last = moves.last,
+              // They begin at the server the app knows of: another one was chosen since otherwise.
+              let first = moves.firstIndex(where: { key(ofRoute: $0.from) == current }), let next = key(ofRoute: last.to) else { return }
+        for move in moves[first...] where move.silent {
+            if let left = key(ofRoute: move.from), left != key(ofRoute: move.to) { fallen[left] = move.date }
+        }
+        fallen[next] = nil
+        // There and back, or from one part of a provider's group to another.
+        guard next != current, let subscription = app.library.subscription(next.subscription), let node = subscription.node(next.server) else { return }
+        stopSearch()
+        let name = app.store.label(of: node, in: subscription).text
+        app.core.note(last.silent ? Lf("Автовыбор: сервер не отвечал, VPN перешёл на «%@».", name) : Lf("Автовыбор: VPN перешёл на «%@».", name))
+        app.wentOver(to: next.server, in: next.subscription)
+        hold()
+        guard app.tunnel.state.value == .connected else { return }
+        if last.date.timeIntervalSinceNow > -Self.toldFor { tell(last.silent ? .silent : .faster) }
+        app.health.startOver()
+        testInUse(.connected)
+    }
+
+    /// The pings have shown likelier ones to go over to: the tunnel takes them as it starts next, by itself too.
+    private func storeBetter() {
+        guard acts, search == nil, going == nil else { return }
+        _ = try? app.store.writeActiveConfig()
+    }
+
+    /// The server the tunnel runs under this tag: a part of a provider's group is that group.
+    private func key(ofRoute tag: String) -> Key? {
+        app.library.server(ofRoute: tag).map { Key(subscription: $0.subscription.id, server: $0.node.id) }
+    }
+
     /// The server that was gone over to runs, as the core says. Its state alone may say nothing: with a configuration that
     /// runs already nothing is loaded again.
     func arrived() {
@@ -328,11 +399,7 @@ final class AutoSelect {
         case .connected:
             if let going {
                 self.going = nil
-                told.set(going)
-                silence?.cancel()
-                let work = DispatchWorkItem { [weak self] in self?.told.set(nil) }
-                silence = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.toldFor, execute: work)
+                tell(going)
             }
         case .disconnected:
             told.set(nil)
@@ -345,6 +412,14 @@ final class AutoSelect {
             break
         }
         testInUse(state)
+    }
+
+    private func tell(_ reason: Reason) {
+        told.set(reason)
+        silence?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.told.set(nil) }
+        silence = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.toldFor, execute: work)
     }
 
     /// Its delay is shown beside it, on Home and in the panel.

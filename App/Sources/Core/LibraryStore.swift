@@ -275,13 +275,35 @@ final class LibraryStore {
         options.subscriptionHosts = Array(Set(current.subscriptions.filter(\.isRemote).compactMap { subscription in
             subscription.url.flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() }
         })).sorted()
-        // 3.7 beta 6: the rules for this connection (all, this subscription, this server).
-        options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
-                                          selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id))
-        options.ruleServers = current.servers(for: options.rules)
         // 5.0 beta 8: this network goes past the VPN (`NetworkServers`).
-        options.direct = Prefs.networkTurn.way(Prefs.networkPlan) { _ in true } == .direct
+        options.direct = way == .direct
+        // 3.7 beta 6: the rules for this connection (all, this subscription, this server). 5.0 beta 8: a rule through the
+        // server in use keeps to it when the VPN may go over to another by itself.
+        options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
+                                          selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id),
+                                          keepsOwn: choosesItself)
+        options.ruleServers = current.servers(for: options.rules)
         return options
+    }
+
+    /// What this network asks for by the owner's plan (`NetworkServers`); nil: as usual.
+    private var way: NetworkPlan.Way? {
+        let current = library.value
+        return Prefs.networkTurn.way(Prefs.networkPlan) { current.subscription($0.subscription)?.node($0.server) != nil }
+    }
+
+    /// 5.0 beta 8: «Автовыбор» is at work: the VPN may go over to another server by itself, inside the tunnel too.
+    private var choosesItself: Bool { Prefs.autoSelect && way == nil }
+
+    /// 5.0 beta 8: a server's last ping, as «Автовыбор» knows it (`AutoSelect`). Who stands by in the tunnel goes by that.
+    var lastPing: (AutoChoice.Key) -> ProbeResult? = { _ in nil }
+    /// Who does, in the configuration stored last.
+    private(set) var standbys: AutoStandbys.Given?
+
+    /// The same of the one a tunnel runs that the app has not started itself.
+    func storedStandbys() -> AutoStandbys.Given? {
+        guard Prefs.autoSelect, let paths, let text = try? String(contentsOf: paths.activeConfig, encoding: .utf8), let config = try? JSONValue.parse(text) else { return nil }
+        return AutoStandbys.given(in: config)
     }
 
     /// The configuration the tunnel should run, and the rules in it.
@@ -290,8 +312,12 @@ final class LibraryStore {
         guard let subscription = current.activeSubscription else {
             throw ImportError(L("Сначала добавьте сервер или подписку."))
         }
-        let options = tunnelOptions(on: subscription)
+        var options = tunnelOptions(on: subscription)
         let selected = current.selectedNodeID(in: subscription)
+        if choosesItself {
+            options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: Prefs.ruleGroups, known: lastPing)
+            options.standbysFaster = Prefs.autoChoice.switching == .faster
+        }
         // 3.1.6: only what the tunnel runs, the chosen server.
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         // 3.2.7: the app's tests leave by a loopback way out of their own while the
@@ -305,6 +331,7 @@ final class LibraryStore {
     func writeActiveConfig() throws -> String {
         if unread, !readAgain() { throw ImportError(L("Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова.")) }
         let made = try makeActiveConfig()
+        standbys = AutoStandbys.given(in: made.config)
         let text = made.config.serialized()
         if let paths {
             try Data(text.utf8).write(to: paths.activeConfig, options: .atomic)
