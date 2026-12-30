@@ -1068,6 +1068,12 @@
 "запасные серверы автовыбора не приняты ядром: %@" = "auto select's standby servers the core did not take: %@";
 "автовыбор: сервер не отвечает, VPN перешёл на «%@»" = "auto select: the server does not answer, the VPN has gone over to “%@”";
 "автовыбор: VPN перешёл на более быстрый «%@»" = "auto select: the VPN has gone over to the faster “%@”";
+"сеть сменилась: VPN перешёл на сервер этой сети «%@»" = "network changed: the VPN has gone over to this network's server “%@”";
+"сеть сменилась: здесь трафик идёт мимо VPN" = "network changed: here traffic goes around the VPN";
+"сеть сменилась: VPN вернулся к обычному серверу" = "network changed: the VPN is back on the usual server";
+"конфигурация этой сети не загрузилась: %@" = "this network's configuration did not load: %@";
+"названия сетей Wi-Fi расширению видны" = "the extension can read the names of Wi-Fi networks";
+"название сети Wi-Fi расширению не видно: для него это «Другие Wi-Fi»" = "the extension cannot read the name of the Wi-Fi network: to it, this is “Other Wi-Fi”";
 "Сервер из правил не запустился: %@. Сайты его правил закрыты, остальное работает." = "A server from the rules did not start: %@. The sites of its rules are closed, everything else works.";
 "Сервер «%@» не запустился" = "“%@” did not start";
 "Ядро не приняло настройки этого сервера. VPN работает, но сайты этих правил не открываются и через основной сервер не идут. Обновите подписку или выберите другой сервер." = "The core did not accept this server’s settings. The VPN works, but the sites of these rules do not open, and they do not go through the main server. Update the subscription or choose another server.";
@@ -1199,11 +1205,11 @@
 "Режим «%@»" = "“%@” mode";
 "режим «%@»" = "“%@” mode";
 "Общий отпечаток TLS" = "Common TLS fingerprint";
-"Выключен" = "Off";
-"Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Выключен» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выключите." = "The start of a connection to any server looks like the chosen browser's. “Off” — each server has its own fingerprint, as its subscription says. REALITY servers accept only Chrome and Firefox: with any other choice they stay on Chrome. It does nothing for Hysteria 2, TUIC and WireGuard. If a server stops connecting, turn it off.";
+"Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет»." = "The start of a connection to any server looks like the chosen browser's. “None” — each server has its own fingerprint, as its subscription says. REALITY servers accept only Chrome and Firefox: with any other choice they stay on Chrome. It does nothing for Hysteria 2, TUIC and WireGuard. If a server stops connecting, choose “None”.";
 "Цепочка" = "Chain";
 "Цепочка серверов" = "Server chain";
 "Первый сервер" = "First server";
+"Удалён" = "Removed";
 "iPhone → первый сервер → этот сервер → сайт. Этот сервер не видит ваш IP-адрес, а первый — какие сайты вы открываете. Задержка больше, а трафик считается у обоих." = "iPhone → first server → this server → site. This server does not see your IP address, and the first one does not see which sites you open. The ping is higher, and both servers count the traffic.";
 "Этот сервер работает через Xray-core, и поставить перед ним другой нельзя." = "This server runs on Xray-core, and no other server can go before it.";
 "Этот сервер работает через Xray-core, и поставить перед ним другой нельзя. Выберите «Нет»." = "This server runs on Xray-core, and no other server can go before it. Choose “None”.";

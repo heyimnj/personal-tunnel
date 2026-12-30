@@ -563,10 +563,10 @@ enum Prefs {
     }
 
     static var tlsFingerprintOptions: [(value: String, title: String)] {
-        [("", L("Выключен"))] + ServerDraft.fingerprints.map { ($0, ServerEditorViewController.fingerprintTitle($0)) }
+        [("", L("Нет"))] + ServerDraft.fingerprints.map { ($0, ServerEditorViewController.fingerprintTitle($0)) }
     }
 
-    static var tlsFingerprintNote: String { L("Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Выключен» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выключите.") }
+    static var tlsFingerprintNote: String { L("Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет».") }
 
     /// 3.7 beta 4: «Фрагментация TLS» for every server whose subscription says nothing of it.
     static var tlsFragment: TLSFragment {

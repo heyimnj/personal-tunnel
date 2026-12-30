@@ -1062,6 +1062,30 @@ public enum ConfigBuilder {
         return config
     }
 
+    /// 5.0 beta 8: a network goes past the VPN (`NetworkPlan.Way.direct`): that one, and no other. What leaves directly, names
+    /// asked for as well, is held to the interface the iPhone is on. Once it is on another network nothing goes there with
+    /// the real address in the second or so until the tunnel has loaded what that network asks for.
+    public static func direct(in config: JSONValue, only interface: String) -> JSONValue {
+        func held(_ items: JSONValue?, _ isDirect: (JSONValue) -> Bool) -> JSONValue? {
+            items?.arrayValue.map { items in
+                .array(items.map { item in
+                    guard isDirect(item) else { return item }
+                    var item = item
+                    item["bind_interface"] = .string(interface)
+                    return item
+                })
+            }
+        }
+        var config = config
+        config["outbounds"] = held(config["outbounds"]) { $0["tag"]?.stringValue == "direct" }
+        // A group of resolvers asks through those in it.
+        if var dns = config["dns"], let servers = held(dns["servers"], { $0["detour"] == nil && $0["type"]?.stringValue != "group" }) {
+            dns["servers"] = servers
+            config["dns"] = dns
+        }
+        return config
+    }
+
     /// 3.2.3: the TUN's stack and MTU as the core gets them, for the line the
     /// extension writes at every start («туннель: стек …»).
     public static func tunSummary(of config: JSONValue) -> (stack: String, mtu: Int)? {

@@ -67,6 +67,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var burnRestartedAt: Date?
     /// 5.0 beta 8: the server in use, as the configuration names it, when the tunnel chooses among several («Автовыбор»).
     private var held: String?
+    /// 5.0 beta 8: what the owner's plan asks for on the network the iPhone is on («Сервер для каждой сети»).
+    private var networks: TunnelNetworks?
     #if TUNNEL_XRAY
     private lazy var autoListener = AutoListener(self)
     #endif
@@ -228,6 +230,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     override func wake() {
         commandServer?.wake()
+        queue.async { if !self.stopping { self.networks?.woke() } }
     }
 
     // MARK: Core
@@ -239,22 +242,35 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let paths = SharedPaths(container: container)
         try paths.prepare()
         self.paths = paths
-        let text = try loadConfiguration(options, paths: paths)
-        let configuration = try withXray(text, paths: paths)
-        loadedKey = loadKey(text, paths: paths)
+        let given = (options?[TunnelIPC.configOption] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let networks = TunnelNetworks(paths: paths, queue: queue, load: { [unowned self] in try self.loadForNetwork() },
+                                      say: { [unowned self] in self.event($0) }, fail: { [unowned self] in self.networkFailed($0) })
+        self.networks = networks
+        networks.begin(byApp: given != nil)
+        let stored = stored(paths)
+        var configuration = try configuration(given.map { stored.with(text: $0, from: paths) } ?? stored.read())
         try setUpCore(paths)
         #if TUNNEL_XRAY
         PtbridgeSetAutoListener(autoListener)
         #endif
         try startCommandServer()
-        try run(configuration, paths: paths)
+        do {
+            try run(configuration, paths: paths)
+        } catch {
+            // Started by iOS on a network whose own server does not work: as usual there, or the VPN would stay off.
+            guard given == nil, networks.giveUp() else { throw error }
+            event("конфигурация этой сети не загрузилась: \(error.localizedDescription)")
+            configuration = try self.configuration(self.stored(paths).read())
+            try run(configuration, paths: paths)
+        }
+        loaded(configuration)
     }
 
     /// Starts both cores. 5.0 beta 5 (the owner: a rule's server that does not work closes that rule's sites, nothing else):
     /// when they do not start and rules go through servers of their own, they are started without those — each alone, then
     /// all; the app is told which (`SharedKey.refusedServers`). None of it helped: the first error stands.
     /// 5.0 beta 8: nor does the VPN stay off for one that only stands by in «Автовыбор» (`AutoStandbys.start`).
-    private func run(_ configuration: (config: JSONValue, xray: JSONValue?), paths: SharedPaths) throws {
+    private func run(_ configuration: Configuration, paths: SharedPaths) throws {
         AppGroup.defaults.removeObject(forKey: SharedKey.refusedServers)
         held = AutoStandbys.servers(in: configuration.config).first
         do {
@@ -287,20 +303,98 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         try startService(configuration.config)
     }
 
+    // MARK: What to run
+
+    /// Where a configuration is stored: the tunnel's own, or the one of the network the iPhone is on (`NetworkWays`).
+    private struct Stored {
+        let config: URL
+        let xray: URL
+        let ground: TunnelNetworks.Ground?
+
+        struct Read {
+            let text: String
+            let xray: Data?
+            let ground: TunnelNetworks.Ground?
+        }
+
+        func read() throws -> Read {
+            guard let data = try? Data(contentsOf: config), let text = String(data: data, encoding: .utf8), !text.isEmpty else {
+                throw TunnelError("Нет сохранённой конфигурации. Откройте Personal Tunnel и выберите сервер.")
+            }
+            return Read(text: text, xray: try? Data(contentsOf: xray), ground: ground)
+        }
+
+        /// The app has given the text itself; Xray's part it has stored as the tunnel's own.
+        func with(text: String, from paths: SharedPaths) -> Read {
+            Read(text: text, xray: try? Data(contentsOf: paths.activeXrayConfig), ground: ground)
+        }
+    }
+
+    private struct Configuration {
+        let config: JSONValue
+        let xray: JSONValue?
+        let ground: TunnelNetworks.Ground?
+        /// Of what it was read from (`loadedKey`).
+        let key: Int
+    }
+
+    private func stored(_ paths: SharedPaths) -> Stored {
+        let run = networks?.run
+        return Stored(config: run.map { paths.networkConfig($0.name) } ?? paths.activeConfig, xray: run.map { paths.networkXray($0.name) } ?? paths.activeXrayConfig,
+                      ground: networks?.ground(of: run))
+    }
+
     /// sing-box's configuration and the Xray one beside it (when the subscription
     /// has servers only Xray-core runs). 3.3 beta 2: sing-box hands those servers'
     /// connections to Xray in this process (`xray-local`): no port, nothing secret.
-    private func withXray(_ text: String, paths: SharedPaths) throws -> (config: JSONValue, xray: JSONValue?) {
-        let config = withMoves(try JSONValue.parse(text))
-        guard let data = try? Data(contentsOf: paths.activeXrayConfig), !data.isEmpty,
-              let runtime = try? JSONValue.parse(String(decoding: data, as: UTF8.self)) else { return (config, nil) }
-        return (config, runtime)
+    private func configuration(_ read: Stored.Read) throws -> Configuration {
+        var config = withMoves(try JSONValue.parse(read.text))
+        if let interface = read.ground?.interface { config = ConfigBuilder.direct(in: config, only: interface) }
+        let xray = read.xray.flatMap { $0.isEmpty ? nil : try? JSONValue.parse(String(decoding: $0, as: UTF8.self)) }
+        return Configuration(config: config, xray: xray, ground: read.ground, key: key(of: read))
+    }
+
+    /// What the running core was loaded from: the configuration, Xray's part, the
+    /// diagnostic log's state and the kill switch (4.0.3).
+    private var loadedKey: Int?
+
+    private func key(of read: Stored.Read) -> Int {
+        var hasher = Hasher()
+        hasher.combine(read.text)
+        hasher.combine(read.xray ?? Data())
+        hasher.combine(read.ground?.interface)
+        hasher.combine(AppGroup.defaults.double(forKey: SharedKey.diagnosticLogUntil) > Date().timeIntervalSince1970)
+        hasher.combine(platform.includeAllNetworks())
+        return hasher.finalize()
+    }
+
+    private func loaded(_ configuration: Configuration) {
+        loadedKey = configuration.key
+        networks?.loaded = configuration.ground
+    }
+
+    /// 5.0 beta 8: the iPhone is on another network, and the owner's plan has something else for it. False: it runs already.
+    private func loadForNetwork() throws -> Bool {
+        guard !stopping, try reload(force: false) else { return false }
+        sampleMemory()
+        return true
+    }
+
+    /// Neither what the network asks for nor what is usual has loaded: no core runs, and nobody but iOS can start one (On
+    /// Demand does).
+    private func networkFailed(_ error: Error) {
+        guard !stopping else { return }
+        let message = Redactor.redact(error.localizedDescription)
+        AppGroup.defaults.set(message, forKey: SharedKey.lastTunnelError)
+        event("перезагрузка не удалась: \(message)")
+        cancelTunnelWithError(TunnelError(message).bridged)
     }
 
     /// 5.0 beta 8: the configuration begins with the server the tunnel had gone over to by itself since it was stored
     /// (`AutoMoves`): the one it was stored with was silent. Moves of another configuration are over.
     private func withMoves(_ config: JSONValue) -> JSONValue {
-        guard let moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves)) else { return config }
+        // A network's own server has none to go over to; the moves wait for the usual one.
+        guard !AutoStandbys.servers(in: config).isEmpty, let moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves)) else { return config }
         guard let moved = moves.applied(to: config) else {
             AppGroup.defaults.removeObject(forKey: SharedKey.autoMoves)
             return config
@@ -484,32 +578,21 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         return path.availableInterfaces.first { $0.type != .other && $0.type != .loopback }?.name
     }
 
-    /// What the running core was loaded from: the configuration, Xray's part, the
-    /// diagnostic log's state and the kill switch (4.0.3).
-    private var loadedKey: Int?
-
-    private func loadKey(_ text: String, paths: SharedPaths) -> Int {
-        var hasher = Hasher()
-        hasher.combine(text)
-        hasher.combine((try? Data(contentsOf: paths.activeXrayConfig)) ?? Data())
-        hasher.combine(AppGroup.defaults.double(forKey: SharedKey.diagnosticLogUntil) > Date().timeIntervalSince1970)
-        hasher.combine(platform.includeAllNetworks())
-        return hasher.finalize()
-    }
-
     /// Reads the stored configuration again; called by the app and by the core.
     /// Without `force`, nothing is done (false) when it is what already runs.
     @discardableResult
     func reload(force: Bool = true) throws -> Bool {
         guard let paths else { throw TunnelError("Туннель не запущен.") }
-        let text = try readStoredConfiguration(paths)
-        let key = loadKey(text, paths: paths)
-        if !force, key == loadedKey { return false }
+        let read = try stored(paths).read()
+        if !force, key(of: read) == loadedKey {
+            networks?.loaded = read.ground
+            return false
+        }
         reasserting = true
         defer { reasserting = false }
-        let configuration = try withXray(text, paths: paths)
+        let configuration = try configuration(read)
         try run(configuration, paths: paths)
-        loadedKey = key
+        loaded(configuration)
         // What the previous instance held goes back to the system now, not at the
         // next collection: every reload added about 2 MiB on the device.
         #if TUNNEL_XRAY
@@ -529,6 +612,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     private func shutDown() {
+        networks?.stop()
         memoryTimer?.cancel()
         memoryTimer = nil
         earlyTrafficTimer?.cancel()
@@ -655,12 +739,15 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     /// 5.0 beta 6: the network the phone is on now, told by the core's path monitor on its own queue.
-    func noteNetwork(_ kind: NetworkUse.Kind) {
+    func notePath(_ path: Network.NWPath) {
+        let now = TunnelNetworks.Path(path)
         queue.async {
-            guard kind != self.networkKind else { return }
-            self.networkKind = kind
+            guard !self.stopping else { return }
+            self.networks?.changed(now)
+            guard now.kind != self.networkKind else { return }
+            self.networkKind = now.kind
             let totals = self.sessionTotals
-            self.networkUse?.change(to: kind, now: Date(), down: totals.down, up: totals.up)
+            self.networkUse?.change(to: now.kind, now: Date(), down: totals.down, up: totals.up)
         }
     }
 
@@ -794,20 +881,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     func log(_ message: String, level: LogLevel = .info) {
         commandServer?.writeMessage(level.rawValue, message: "(tunnel) " + Redactor.redact(message))
-    }
-
-    // MARK: Configuration
-
-    private func loadConfiguration(_ options: [String: NSObject]?, paths: SharedPaths) throws -> String {
-        if let text = options?[TunnelIPC.configOption] as? String, !text.isEmpty { return text }
-        return try readStoredConfiguration(paths)
-    }
-
-    private func readStoredConfiguration(_ paths: SharedPaths) throws -> String {
-        guard let data = try? Data(contentsOf: paths.activeConfig), let text = String(data: data, encoding: .utf8), !text.isEmpty else {
-            throw TunnelError("Нет сохранённой конфигурации. Откройте Personal Tunnel и выберите сервер.")
-        }
-        return text
     }
 }
 

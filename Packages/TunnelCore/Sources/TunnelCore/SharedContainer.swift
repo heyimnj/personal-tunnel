@@ -133,12 +133,18 @@ public enum SharedKey {
     public static let refusedServers = "pt.tunnel.refusedServers"
     /// 5.0 beta 8: the servers «Автовыбор» has gone over to in the tunnel (`AutoMoves`), until the app has taken note of it.
     public static let autoMoves = "pt.tunnel.autoMoves"
+    /// 5.0 beta 8: which line of «Сервер для каждой сети» is in force (`NetworkWord`).
+    public static let networkTurn = "pt.tunnel.networkTurn"
+    /// 5.0 beta 8: whether the extension can read the names of Wi-Fi networks; absent: it has not tried yet.
+    public static let networkNames = "pt.tunnel.networkNames"
 }
 
 /// What the extension tells the app at once, if it runs (Darwin notifications: a name and nothing else).
 public enum TunnelNotice {
     /// `SharedKey.autoMoves` has another move.
     public static var autoMoved: String { AppGroup.identifier + ".autoMoved" }
+    /// `SharedKey.networkTurn` has another network.
+    public static var networkMoved: String { AppGroup.identifier + ".networkMoved" }
 }
 
 /// Start options and messages the app sends to the packet tunnel.

@@ -58,7 +58,7 @@ final class ServerChainForm {
         return FormSection(Self.title, footer: footer, rows)
     }
 
-    private var name: String { first.map { ServerMenu.title($0) ?? L("Сервера больше нет") } ?? L("Нет") }
+    private var name: String { first.map { ServerMenu.title($0) ?? L("Удалён") } ?? L("Нет") }
 
     private var row: FormRow {
         let title = L("Через оба сервера")

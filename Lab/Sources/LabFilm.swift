@@ -1671,7 +1671,8 @@ enum LabFilm {
                     said(editor)
                     first(silent)
                     say("edit: a silent one")
-                    await pause(4.6)
+                    // Two tries, 2.5 s and 4.
+                    await pause(8)
                     said(editor)
                     first(answers)
                     await pause(3)

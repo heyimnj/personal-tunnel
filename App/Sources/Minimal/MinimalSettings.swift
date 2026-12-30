@@ -61,6 +61,8 @@ final class MinimalSettingsViewController: FormViewController {
         super.viewDidLoad()
         // Turned on in the panel, over this page: it says so here.
         App.shared.auto.changed.observe(self) { [weak self] in self?.rebuild() }
+        // A server chosen there ends «Всё напрямую».
+        App.shared.networks.changed.observe(self) { [weak self] in self?.rebuild() }
     }
 
     override func viewDidLayoutSubviews() {
