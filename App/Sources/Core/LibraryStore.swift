@@ -262,8 +262,10 @@ final class LibraryStore {
 
     /// The tunnel's options on the connected subscription: the settings, the rules for
     /// this connection and (4.1) the servers those send their sites through.
-    func tunnelOptions(on subscription: Subscription) -> TunnelOptions {
-        let current = library.value
+    func tunnelOptions(on subscription: Subscription) -> TunnelOptions { tunnelOptions(on: subscription, in: library.value, way: way) }
+
+    /// 5.0 beta 8: the same with any server in use, and on any network (`storeWays`).
+    private func tunnelOptions(on subscription: Subscription, in current: Library, way: NetworkPlan.Way?) -> TunnelOptions {
         var options = Prefs.tunnelOptions
         // 3.3 (PT-06): no server's address leaves the tunnel any more (3.1.2 sent
         // every app's traffic to them around it); the app's core is bound to the
@@ -281,25 +283,38 @@ final class LibraryStore {
         // server in use keeps to it when the VPN may go over to another by itself.
         options.rules = RuleGroup.flatten(Prefs.ruleGroups, subscription: subscription.id,
                                           selected: current.selectedNodeID(in: subscription), servers: subscription.nodes.map(\.id),
-                                          keepsOwn: choosesItself)
+                                          keepsOwn: choosesItself(in: current, way: way))
         options.ruleServers = current.servers(for: options.rules)
         // 5.0 beta 8 (the owner): «Режим трафика» puts the rules aside, and a server may go through another one.
         return current.chained(options.following(Prefs.trafficMode), on: subscription, selected: current.selectedNodeID(in: subscription), by: Prefs.chains)
     }
 
+    /// «Сервер для каждой сети», where there is such a page: the modern style.
+    var plan: NetworkPlan { Trial.networks ? Prefs.networkPlan : NetworkPlan() }
+
     /// What this network asks for by the owner's plan (`NetworkServers`), or the traffic's mode wherever the iPhone is; nil:
     /// as usual.
-    var way: NetworkPlan.Way? {
-        let mode = Prefs.trafficMode, current = library.value
+    var way: NetworkPlan.Way? { way(by: Prefs.networkTurn) }
+
+    func way(by turn: NetworkTurn) -> NetworkPlan.Way? {
+        let mode = Prefs.trafficMode
         guard mode != .direct else { return .direct }
-        let way = Prefs.networkTurn.way(Prefs.networkPlan) { current.subscription($0.subscription)?.node($0.server) != nil }
+        let way = turn.way(plan, has: has)
         return mode == .vpn && way == .direct ? nil : way
+    }
+
+    /// Whether a network may ask for this server: it is there, and its first one, if it has any, as well.
+    func has(_ server: NetworkPlan.Key) -> Bool {
+        let current = library.value
+        return current.subscription(server.subscription)?.node(server.server) != nil && current.problem(of: server, by: Prefs.chains) == nil
     }
 
     /// The server in use goes through another one. «Автовыбор» leaves it then: one in its place would see the address this
     /// one was not to see.
-    var isChained: Bool {
-        guard let subscription = library.value.activeSubscription, let node = library.value.selectedNodeID(in: subscription) else { return false }
+    var isChained: Bool { isChained(in: library.value) }
+
+    private func isChained(in current: Library) -> Bool {
+        guard let subscription = current.activeSubscription, let node = current.selectedNodeID(in: subscription) else { return false }
         return Prefs.chains[.init(subscription: subscription.id, server: node)] != nil
     }
 
@@ -312,7 +327,7 @@ final class LibraryStore {
     }
 
     /// 5.0 beta 8: «Автовыбор» is at work: the VPN may go over to another server by itself, inside the tunnel too.
-    private var choosesItself: Bool { Prefs.autoSelect && way == nil && !isChained }
+    private func choosesItself(in current: Library, way: NetworkPlan.Way?) -> Bool { Prefs.autoSelect && way == nil && !isChained(in: current) }
 
     /// 5.0 beta 8: what the app's own core tests a subscription's servers with: each through the first server it has.
     func probeOptions(for subscription: Subscription) -> TunnelOptions {
@@ -324,21 +339,25 @@ final class LibraryStore {
     /// Who does, in the configuration stored last.
     private(set) var standbys: AutoStandbys.Given?
 
-    /// The same of the one a tunnel runs that the app has not started itself.
+    /// The same of the one a tunnel runs that the app has not started itself, or that has changed it with the network.
     func storedStandbys() -> AutoStandbys.Given? {
-        guard Prefs.autoSelect, let paths, let text = try? String(contentsOf: paths.activeConfig, encoding: .utf8), let config = try? JSONValue.parse(text) else { return nil }
+        guard Prefs.autoSelect, let paths else { return nil }
+        let run = NetworkWord.decode(AppGroup.defaults.data(forKey: SharedKey.networkTurn)).flatMap { NetworkWays.read(from: paths)?.run(for: $0.turn) }
+        guard let text = try? String(contentsOf: run.map { paths.networkConfig($0.name) } ?? paths.activeConfig, encoding: .utf8), let config = try? JSONValue.parse(text) else { return nil }
         return AutoStandbys.given(in: config)
     }
 
     /// The configuration the tunnel should run, and the rules in it.
-    func makeActiveConfig() throws -> (config: JSONValue, xray: JSONValue?, rules: [RoutingRule]) {
-        let current = library.value
+    func makeActiveConfig() throws -> (config: JSONValue, xray: JSONValue?, rules: [RoutingRule]) { try make(library.value, way: way) }
+
+    /// `current`: with the server to use as the one chosen in it.
+    private func make(_ current: Library, way: NetworkPlan.Way?) throws -> (config: JSONValue, xray: JSONValue?, rules: [RoutingRule]) {
         guard let subscription = current.activeSubscription else {
             throw ImportError(L("Сначала добавьте сервер или подписку."))
         }
-        var options = tunnelOptions(on: subscription)
+        var options = tunnelOptions(on: subscription, in: current, way: way)
         let selected = current.selectedNodeID(in: subscription)
-        if choosesItself {
+        if choosesItself(in: current, way: way) {
             options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: Prefs.ruleGroups, chains: Prefs.chains, known: lastPing)
             options.standbysFaster = Prefs.autoChoice.switching == .faster
         }
@@ -367,7 +386,52 @@ final class LibraryStore {
             } else {
                 try? FileManager.default.removeItem(at: paths.activeXrayConfig)
             }
+            storeWays(.init(way: way, config: text, xray: made.xray?.serialized()), in: paths)
         }
         return text
+    }
+
+    // MARK: «Сервер для каждой сети» with the app closed (5.0 beta 8)
+
+    /// The tunnel sees the networks by itself, and has what each of them asks for (`storeWays`).
+    var hasWays: Bool { paths.map(NetworkWays.exist) ?? false }
+
+    /// What the tunnel is to run on every network of the plan. `now`: on this one, as has just been stored for its next start.
+    private func storeWays(_ now: NetworkWays.Made, in paths: SharedPaths) {
+        let mode = Prefs.trafficMode, plan = plan.following(mode)
+        // Past the VPN wherever it is: no network asks for anything else.
+        guard mode != .direct, !plan.set.isEmpty else {
+            if NetworkWays.exist(in: paths) { NetworkWays.remove(from: paths) }
+            AppGroup.defaults.removeObject(forKey: SharedKey.networkTurn)
+            return
+        }
+        var made: [NetworkWays.Made] = []
+        for way in [nil] + plan.ways {
+            let current = library(for: way)
+            if way == now.way, current.activeSubscriptionID == library.value.activeSubscriptionID, current.selectedNodes == library.value.selectedNodes {
+                made.append(now)
+            // One nothing can be made of is as usual there.
+            } else if way.map(isUsable) ?? true, let other = try? make(current, way: way) {
+                made.append(.init(way: way, config: other.config.serialized(), xray: other.xray?.serialized()))
+            }
+        }
+        try? NetworkWays.store(made, for: plan, in: paths)
+        // One that says something else may be the tunnel's, of a network the app has not heard of yet.
+        if AppGroup.defaults.data(forKey: SharedKey.networkTurn) == nil {
+            AppGroup.defaults.set(NetworkWord(Prefs.networkTurn).encoded(), forKey: SharedKey.networkTurn)
+        }
+    }
+
+    private func isUsable(_ way: NetworkPlan.Way) -> Bool { if case let .server(key) = way { return has(key) }; return true }
+
+    /// With the server that way goes by as the one in use: its own, or the usual one.
+    private func library(for way: NetworkPlan.Way?) -> Library {
+        var current = library.value
+        if case let .server(key)? = way {
+            current.select(node: key.server, in: key.subscription)
+        } else if case .server? = self.way, let usual = Prefs.networkTurn.usual, has(usual) {
+            current.select(node: usual.server, in: usual.subscription)
+        }
+        return current
     }
 }

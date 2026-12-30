@@ -5,8 +5,10 @@ import TunnelCore
 /// was suspended is heard once it goes on.
 enum TunnelNotices {
     static func listen() {
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
-            DispatchQueue.main.async { App.shared.auto.catchUp() }
-        }, TunnelNotice.autoMoved as CFString, nil, .deliverImmediately)
+        for name in [TunnelNotice.autoMoved, TunnelNotice.networkMoved] {
+            CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+                DispatchQueue.main.async { App.shared.auto.catchUp() }
+            }, name as CFString, nil, .deliverImmediately)
+        }
     }
 }

@@ -128,13 +128,14 @@ DNS over HTTPS пробуется снова через 2 минуты.
 | Что | Где | Защита | В бэкапе |
 |-----|-----|--------|----------|
 | Подписки (их адреса, цифры трафика и срока от панели), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
-| Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
+| Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; с «Сервером для каждой сети» — ещё `PersonalTunnel/networks/`: по одной на каждый выбор и список, в какой сети какая нужна | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
 | Журнал расширения: до 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час и при остановке время процессора и трафик (`[cpu]`), память среды Go (`[go]`), сколько минут и трафика пришлось на Wi-Fi и на сотовую сеть (`[net]`), сколько телефон спал, пробуждения и энергия процессора (`[power]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
 | Журнал Xray-core, отчёты о падениях ядра (хранятся 7 дней) | `Library/Caches/…` в App Group | то же | нет |
 | Данные версии 1.x, если вы обновлялись с неё | App Group: `settings.db`, `configs/` — не удаляются при обновлении | то же | нет |
 | HWID | Keychain, «только на этом устройстве» | Keychain iOS | нет |
 | Настройки, избранное, порядок и фильтры серверов (без ключей) | настройки приложения (UserDefaults) | — | да |
 | «Мои сети» — названия ваших сетей Wi-Fi для автоподключения (3.2.11); приложение читает название текущей сети, только когда открыт этот экран или вы выключаете VPN, и никуда его не отправляет | настройки приложения (UserDefaults) | — | да |
+| «Сервер для каждой сети» (5.0): названия сетей Wi-Fi, которые вы добавили, какой сервер нужен в каждой, и в какой из них iPhone был последней. Название текущей сети приложение и VPN-расширение читают, только если вы добавили сети по названию (приложение — ещё пока открыт этот экран), и никуда его не отправляют; в журнал оно не попадает | настройки приложения (UserDefaults); последняя сеть — ещё в общих настройках приложения и расширения (App Group) | — | да |
 | Шрифт, который вы выбрали сами | папка приложения `Application Support/Fonts` | — | да |
 | Последние результаты пинга (задержка и время проверки по названию сервера), чтобы плитка задержки не пустела после запуска | настройки приложения (UserDefaults), в резервную копию приложения не входят | — | да |
 | Сколько приложение было на экране, по часам за двое суток: минуты, число открытий, время процессора и энергия. Нужно, чтобы понять, на что уходит батарея; попадает только в журнал, который вы скопируете | настройки приложения (UserDefaults), в резервную копию приложения не входит | — | да |
@@ -151,7 +152,8 @@ DNS over HTTPS пробуется снова через 2 минуты.
 kill switch этого порта нет.
 
 «Резервные копии» в настройках создают файл, только когда вы нажмёте «Сохранить копию в Файлы», и сохраняют его туда,
-куда вы укажете. В нём подписки, серверы со всеми ключами, правила и все настройки (в том числе «Мои сети») — без
+куда вы укажете. В нём подписки, серверы со всеми ключами, правила и все настройки (в том числе «Мои сети» и «Сервер для
+каждой сети» с названиями Wi-Fi) — без
 HWID, блокировки приложения, своего шрифта, пароля выхода для проверок и результатов пинга. Храните его как пароль.
 Временная копия удаляется сразу после сохранения. Восстановление из копии сначала спрашивает подтверждение и заменяет
 все подписки и настройки. Ссылки, скопированные приложением, видны
@@ -160,7 +162,7 @@ HWID, блокировки приложения, своего шрифта, па
 **Как удалить всё.** *Настройки → Конфиденциальность → «Удалить все данные»*. VPN отключается, его настройка удаляется
 из iOS, стираются подписки и серверы, статистика, результаты пинга, журналы, отчёты о падениях, копии конфигурации,
 данные 1.x, временные файлы, HWID в Keychain и скопированная приложением ссылка, если она ещё в буфере. Настройки
-интерфейса и сети остаются, в том числе «Мои сети» и правила. Суммы трафика по времени, итог последнего сеанса и время
+интерфейса и сети остаются, в том числе «Мои сети» и правила; «Сервер для каждой сети» и цепочки стираются вместе с серверами. Суммы трафика по времени, итог последнего сеанса и время
 приложения на экране тоже стираются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
 стирает.
 
@@ -207,7 +209,12 @@ VPN прячет ваш трафик от провайдера интернет�
 - куда вы подключаетесь: IP-адреса, имена сайтов (имя из TLS, заголовок `Host`) и DNS-запросы, которые идут через сервер;
 - содержимое всего нешифрованного трафика (`http://`).
 
+Если сервер подключён через другой («Цепочка»), это делится на двоих: первый сервер видит ваш IP-адрес и то, что вы
+подключаетесь ко второму, а второй — сайты и адрес первого.
+
 Мимо VPN — и потому видно провайдеру интернета — идут:
+- весь трафик в сети, где в «Сервере для каждой сети» вы выбрали «Без VPN», и в «Режиме трафика» «Всё напрямую». VPN при
+  этом включён, но ничего не прячет: главная показывает «Трафик идёт напрямую». Оба по умолчанию выключены;
 - российские сайты и адреса при «Обходе российских сайтов» (по умолчанию включён) и локальная сеть при «Локальной
   сети». Сайт может подгрузить что-то с российского адреса и так увидеть ваш настоящий IP рядом с IP VPN;
 - push-уведомления Apple и службы оператора (звонки, SMS) — так устроена iOS, даже при включённом kill switch;
@@ -359,13 +366,14 @@ former shared HWID, so panels do not count the iPhone as a new device.
 | What | Where | Protection | In backups |
 |------|-------|------------|------------|
 | Subscriptions (their addresses, the panel's traffic and expiry figures), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
-| The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json` | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
+| The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; with “Server for each network” also `PersonalTunnel/networks/`: one for each choice, and the list of which network needs which | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
 | The extension's log: up to 200 lines — starts, stops, core reloads, memory (`[mem]`), and hourly and at a stop: processor time and traffic (`[cpu]`), Go runtime memory (`[go]`), the minutes and traffic on Wi-Fi and on the cellular network (`[net]`), how long the phone slept, processor wake-ups and energy (`[power]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
 | Xray-core's log, core crash reports (kept 7 days) | `Library/Caches/…` in the App Group | same | no |
 | Data of version 1.x, if you updated from it | App Group: `settings.db`, `configs/`, not deleted by updates | same | no |
 | HWID | Keychain, “this device only” | iOS Keychain | no |
 | Settings, favourites, server order and filters (no keys) | app settings (UserDefaults) | — | yes |
 | «My networks»: the names of your Wi-Fi networks for automatic connection (3.2.11); the app reads the current network's name only while that screen is open or when you turn the VPN off, and sends it nowhere | app settings (UserDefaults) | — | yes |
+| “Server for each network” (5.0): the names of the Wi-Fi networks you added, which server each of them needs, and which of them the iPhone was on last. The app and the VPN extension read the current network's name only if you added networks by name (the app also while that screen is open), and send it nowhere; it is not written to the log | app settings (UserDefaults); the last network also in the settings shared by the app and the extension (App Group) | — | yes |
 | A font you picked yourself | the app's `Application Support/Fonts` folder | — | yes |
 | The latest ping results (delay and time of the check, by server name), so the delay tile is not empty after a launch | app settings (UserDefaults); not in the app's own backup file | — | yes |
 | How long the app was on screen, by the hour for two days: minutes, visits, processor time and energy. It shows where the battery goes and appears only in a log you copy | app settings (UserDefaults); not in the app's own backup file | — | yes |
@@ -378,7 +386,8 @@ configuration (`configuration.json`), and those earlier versions made are delete
 in one process and hand connections to each other in memory: there is no local port another app could connect to.
 
 “Backups” in Settings makes a file only when you tap “Save a backup to Files”, and saves it where you choose. It holds
-subscriptions, servers with every key, rules and every setting (“My networks” included), without the HWID, the app
+subscriptions, servers with every key, rules and every setting (“My networks” and “Server for each network” with the
+names of Wi-Fi networks included), without the HWID, the app
 lock, your own font, the password of the way out for tests, or ping results. Keep it like a password. The temporary
 copy is deleted right after it is saved. Restoring a backup asks first and replaces every subscription and setting. Links the app copies stay on this iPhone (no Universal Clipboard)
 and leave the clipboard after 2 minutes.
@@ -386,7 +395,8 @@ and leave the clipboard after 2 minutes.
 **How to delete everything.** *Settings → Privacy → “Delete all data”*. The VPN disconnects and its configuration is
 removed from iOS. Erased: subscriptions and servers, statistics, ping results, logs, crash reports, configuration
 copies, 1.x data, temporary files, the HWID in the Keychain, and a link the app copied if it is still on the clipboard.
-Interface and network settings stay, “My networks” and rules among them. The traffic totals over time, the last
+Interface and network settings stay, “My networks” and rules among them; “Server for each network” and chains go together
+with the servers. The traffic totals over time, the last
 session's summary and the app's time on screen are erased too. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
 is deleted.
 
@@ -433,7 +443,12 @@ A VPN hides your traffic from your internet provider, **not from whoever runs th
   the server;
 - the full content of any unencrypted traffic (`http://`).
 
+If a server is reached through another one (“Chain”), that is split between two: the first server sees your IP address
+and that you connect to the second, and the second sees the sites and the first one's address.
+
 Outside the VPN, and so visible to your internet provider:
+- all traffic on a network for which you chose “Without VPN” in “Server for each network”, and with the traffic mode
+  “All direct”. The VPN is on then but hides nothing: Home says so. Both are off by default;
 - Russian sites and addresses with “Bypass Russian sites” (on by default), and the local network with “Local
   network”. A site can load something from a Russian address and so see your real IP next to the VPN's;
 - Apple push notifications and carrier services (calls, SMS): that is how iOS works, even with the kill switch on;

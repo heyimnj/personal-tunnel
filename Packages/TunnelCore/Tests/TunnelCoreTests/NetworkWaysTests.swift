@@ -141,6 +141,13 @@ final class NetworkWaysTests: XCTestCase {
         XCTAssertEqual(walk([.wifi(nil)], from: home, alone), [.wifi])
         // On cellular by the app's word, on a Wi-Fi in fact.
         XCTAssertEqual(walk([.wifi(nil)], from: turn(.cellular, plan)), [.wifi])
+        // By the app's word it is none of those with lines of their own: that is no guess here either.
+        let cafe = turn(.wifi("Cafe"), plan)
+        var walk = NetworkWalk()
+        XCTAssertNil(walk.look(.wifi(nil), turn: cafe, plan: plan))
+        XCTAssertNil(walk.look(.wifi(nil), turn: cafe, plan: plan))
+        XCTAssertEqual(walk.look(.cellular, turn: cafe, plan: plan)?.place, .cellular)
+        XCTAssertEqual(walk.look(.wifi(nil), turn: turn(.cellular, plan), plan: plan)?.isGuess, true)
     }
 
     /// Nobody goes past the VPN on a guess.
@@ -162,7 +169,7 @@ final class NetworkWaysTests: XCTestCase {
     }
 
     /// Without the VPN by the app's word, and the iPhone has slept since: it may be elsewhere.
-    func testAsleep() {
+    func testAsleep() throws {
         let home = turn(.wifi("Home"), plan)
         var walk = NetworkWalk()
         XCTAssertFalse(walk.isStale(home, plan: plan))
@@ -171,6 +178,18 @@ final class NetworkWaysTests: XCTestCase {
         XCTAssertFalse(walk.isStale(turn(.wifi("Work"), plan), plan: plan), "through a server it only stays on it")
         walk.forget()
         XCTAssertEqual(walk.look(.wifi(nil), turn: home, plan: plan)?.place, .wifi)
+        // The same on one that is none of them, where the others go past the VPN: at work there is a server.
+        var other = plan
+        other.wifi = .direct
+        let cafe = turn(.wifi("Cafe"), other)
+        walk = NetworkWalk()
+        XCTAssertNil(walk.look(.wifi(nil), turn: cafe, plan: other))
+        XCTAssertTrue(walk.isStale(cafe, plan: other))
+        walk.forget()
+        let guess = walk.look(.wifi(nil), turn: cafe, plan: other)
+        XCTAssertEqual(guess?.isGuess, true)
+        XCTAssertNil(guess?.way(other, has: { _ in true }))
+        XCTAssertFalse(walk.isStale(try XCTUnwrap(guess), plan: other), "once is enough")
         // Read by name, it is known.
         var named = NetworkWalk()
         XCTAssertNil(named.look(.wifi("Home"), turn: home, plan: plan))

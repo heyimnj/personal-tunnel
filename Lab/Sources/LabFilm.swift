@@ -67,7 +67,12 @@ enum LabFilm {
             case "auto": await auto(window)
             case "autolog": await autolog(window)
             case "automenu": await automenu(window)
-            case "networks": await networks(window)
+            case "opened": await opened(window)
+                print("FILM: done")
+                exit(0)
+            case "networks":
+                await opened(window)
+                await networks(window)
             case "chains": await chains(window)
             default: await run(window)
             }
@@ -1367,6 +1372,33 @@ enum LabFilm {
         await pause(0.8)
     }
 
+    /// 5.0 beta 8 (the owner, 30.12: the app opened with the VPN on already, and the button had not turned green): the app is
+    /// opened anew, and the system says that the VPN is on once the button is there: laid out by then, or not yet.
+    @MainActor
+    private static func opened(_ window: UIWindow) async {
+        await pause(2.5)
+        let app = App.shared
+        if subscription(9) == nil { LabData.seedExamples(app.store) }
+        TunnelController.stopTime = 0.3
+        let caption = LabFilmCaption(in: window)
+        for (theme, late) in [("light", true), ("light", false), ("dark", false)] {
+            Prefs.theme = theme
+            app.tunnel.stop()
+            await pause(1.5)
+            window.rootViewController = RootViewController()
+            guard let button = view(ConnectDecor.self, in: window), let water = button.layer.sublayers?.first?.sublayers?.first else { exit(1) }
+            if late { await pause(0.4) }
+            let laid = button.bounds.height > 0
+            app.tunnel.state.set(.connected)
+            caption.show("\(theme): opened, \(laid ? "told late" : "told at once")", from: CACurrentMediaTime())
+            await pause(2)
+            print("FILM: opened with the VPN on, \(theme), the button laid out by then: \(laid); green: \(!water.isHidden)")
+        }
+        app.tunnel.stop()
+        Prefs.theme = "light"
+        await pause(1)
+    }
+
     /// 5.0 beta 8 (PTLab 3.44): «Сервер для каждой сети», a rule that blocks its sites, and the check of a site. In Russian
     /// on light, in English on dark.
     @MainActor
@@ -1445,6 +1477,17 @@ enum LabFilm {
             await go(.cafe)
             say("home: to cellular")
             await go(.cellular)
+            // The app is closed, so to say: only the VPN sees the networks.
+            LabNetwork.isUnseen.set(true)
+            say("home: the VPN by itself, to the cafe")
+            await go(.cafe)
+            say("home: the VPN by itself, no VPN here")
+            await go(.home)
+            say("home: the VPN by itself, to cellular")
+            await go(.cellular)
+            LabNetwork.isUnseen.set(false)
+            await pause(1)
+            now("the app is back")
             await ready()
             if let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController {
                 say("the panel: the network's server")
@@ -1472,6 +1515,14 @@ enum LabFilm {
             root.present(pages, animated: false)
             say("its page: a server chosen by hand")
             await pause(2.4)
+            // What the page says when the VPN cannot read the networks' names by itself.
+            AppGroup.defaults.set(false, forKey: SharedKey.networkNames)
+            (pages.viewControllers.first as? NetworkServersViewController)?.rebuild()
+            say("its page: no names for the VPN")
+            await pause(1)
+            (pages.viewControllers.first as? NetworkServersViewController).map(end)
+            await pause(2.4)
+            AppGroup.defaults.removeObject(forKey: SharedKey.networkNames)
 
             // The rules.
             Prefs.ruleGroups = [

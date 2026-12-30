@@ -15,6 +15,9 @@ enum LabNetwork: String, CaseIterable {
         }
     }
 
+    /// The app is told nothing of it, as when it is closed: the VPN goes from one network to another by itself.
+    static let isUnseen = Observable(false)
+
     var network: NetworkPlan.Network {
         switch self {
         case .home: return .wifi("Home Wi-Fi")
@@ -34,9 +37,36 @@ enum LabNetwork: String, CaseIterable {
 
 /// Same surface as the app's (App/Sources/Core/NetworkWatch.swift).
 final class NetworkWatch {
-    let network = Observable<NetworkPlan.Network?>(nil)
+    private(set) var network: NetworkPlan.Network?
+    private(set) var isCurrent = false
+    private(set) var hasAsked = false
+    let looked = Signal()
+    var needsName: () -> Bool = { false }
+    private var looking: DispatchWorkItem?
 
-    init() { LabNetwork.network.observe(self) { [weak self] in self?.network.set($0) } }
+    init() {
+        LabNetwork.network.observe(self) { [weak self] _ in if !LabNetwork.isUnseen.value { self?.look(after: 0.6) } }
+        LabNetwork.isUnseen.observe(self, fireNow: false) { [weak self] unseen in
+            if unseen { self?.isCurrent = false } else { self?.look() }
+        }
+    }
+
+    func look(after wait: TimeInterval = 0) {
+        looking?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.network = LabNetwork.now.network
+            self.hasAsked = false
+            if case .wifi? = self.network {
+                self.hasAsked = self.needsName()
+                if !self.hasAsked { self.network = .wifi(nil) }
+            }
+            self.isCurrent = true
+            self.looked.fire()
+        }
+        looking = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
 }
 
 /// Same surface as the app's (App/Sources/Core/CurrentWiFi.swift).

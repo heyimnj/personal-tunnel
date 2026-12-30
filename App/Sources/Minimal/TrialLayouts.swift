@@ -34,15 +34,8 @@ enum Trial {
     /// (27.12), in the modern style only: the classic one keeps its own settings and the rules' page as it was.
     /// 5.0 beta 6 (the owner, 29.12: «птл 3.42 … переносить в птб б6»): both, PTLab and the app.
     static var pages: Bool { Prefs.style == .minimal }
-    /// 5.0 beta 8 (the owner, 29.12: «Берём всё»): «Сервер для каждой сети». In PTLab only until the tunnel itself changes its
-    /// server with the network, the app being closed.
-    static var networks: Bool {
-        #if LAB
-        return pages
-        #else
-        return false
-        #endif
-    }
+    /// 5.0 beta 8 (the owner, 29.12: «Берём всё»): «Сервер для каждой сети», a page of the modern style.
+    static var networks: Bool { pages }
     /// The servers of an open subscription in its card's colour; the chosen one on the accent.
     static var cardRows: Bool { true }
     /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).

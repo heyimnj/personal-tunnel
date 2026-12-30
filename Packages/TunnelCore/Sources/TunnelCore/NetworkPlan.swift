@@ -101,13 +101,10 @@ public struct NetworkPlan: Codable, Equatable, Sendable {
         [Place.cellular, .wifi].filter { self[$0] != nil } + own.filter { $0.way != nil }.map { .own($0.name) }
     }
 
-    /// The servers it names, each once.
-    public var servers: [Key] {
-        var seen = Set<Key>()
-        return set.compactMap { place in
-            guard case let .server(key)? = self[place], seen.insert(key).inserted else { return nil }
-            return key
-        }
+    /// What they ask for, each once.
+    public var ways: [Way] {
+        var seen = Set<Way>()
+        return set.compactMap { self[$0] }.filter { seen.insert($0).inserted }
     }
 }
 

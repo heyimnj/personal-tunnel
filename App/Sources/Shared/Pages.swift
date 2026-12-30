@@ -1274,7 +1274,10 @@ final class BackupViewController: FormViewController {
     static func export(from host: UIViewController) {
         // 3.7 beta 6 (the owner): the settings go into the copy too (`SettingsBackup`).
         Prefs.settle()
-        guard let library = try? JSONEncoder().encode(App.shared.library),
+        var current = App.shared.library
+        // 5.0 beta 8: a network's own server is in use only while the iPhone is there.
+        if let usual = App.shared.networks.usual { current.select(node: usual.server, in: usual.subscription) }
+        guard let library = try? JSONEncoder().encode(current),
               let data = try? SettingsBackup.pack(library: library, settings: SettingsBackup.settings(from: Prefs.defaults.dictionaryRepresentation())) else { return }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmm"

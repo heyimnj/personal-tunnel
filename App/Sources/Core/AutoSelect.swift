@@ -357,9 +357,16 @@ final class AutoSelect {
 
     // MARK: The tunnel
 
-    /// 5.0 beta 8: the tunnel may have gone over to another server by itself, now or while the app was closed. That one is the
-    /// choice then: the VPN goes through it already.
+    /// 5.0 beta 8: what the tunnel has done by itself, now or while the app was closed: where the iPhone has gone
+    /// (`NetworkServers`) comes first, and then whom it has gone over to there.
     func catchUp() {
+        if app.networks.catchUp() { testInUse(app.tunnel.state.value) }
+        takeOver()
+    }
+
+    /// The tunnel may have gone over to another server. That one is the choice then: the VPN goes through it already.
+    /// `isLast`: false — it did so on the network before, and is on something else now.
+    func takeOver(isLast: Bool = true) {
         guard acts, going == nil, let current,
               let moves = AutoMoves.decode(AppGroup.defaults.data(forKey: SharedKey.autoMoves))?.moves, let last = moves.last,
               // They begin at the server the app knows of: another one was chosen since otherwise.
@@ -373,6 +380,10 @@ final class AutoSelect {
         stopSearch()
         let name = app.store.label(of: node, in: subscription).text
         app.core.note(last.silent ? Lf("Автовыбор: сервер не отвечал, VPN перешёл на «%@».", name) : Lf("Автовыбор: VPN перешёл на «%@».", name))
+        guard isLast else {
+            take(next)
+            return
+        }
         app.wentOver(to: next.server, in: next.subscription)
         hold()
         guard app.tunnel.state.value == .connected else { return }
@@ -410,6 +421,8 @@ final class AutoSelect {
                 self.going = nil
                 tell(going)
             }
+            // On since before the app was opened, or loaded anew by the tunnel itself.
+            catchUp()
         case .disconnected:
             told.set(nil)
             // Not while the VPN only starts again on the other server.

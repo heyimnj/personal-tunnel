@@ -452,7 +452,7 @@ final class App {
             runningServers = activeFingerprint()
             runningStandbys = store.standbys
             withdrawServerUpdate()
-            tunnel.start(config: config)
+            tunnel.start(config: networks.isKnown ? config : nil)
         } catch {
             notice.value = error.localizedDescription
         }
@@ -466,6 +466,8 @@ final class App {
     func goOver(to node: String, in subscription: Int64) { choose(node, in: subscription, byHand: false) }
 
     private func choose(_ node: String, in subscription: Int64, byHand: Bool) {
+        // 5.0 beta 8: the tunnel may have gone over to another network's server this very moment.
+        if byHand { auto.catchUp() }
         let current = library.activeSubscription
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
         let wasAuto = Prefs.autoSelect
@@ -505,6 +507,19 @@ final class App {
     func wentOver(to node: String, in subscription: Int64) {
         store.update { $0.select(node: node, in: subscription) }
         remember(node, in: subscription)
+        wentOver()
+    }
+
+    /// The same to what another network asks for (`NetworkServers.catchUp`): to a server, if it is another than before, or past
+    /// them. `standbys`: whom it may go over to there.
+    func wentOver(to server: RuleGroup.ServerKey?, standbys: AutoStandbys.Given?) {
+        latency.cancel()
+        if let server { wentOver(to: server.server, in: server.subscription) } else { wentOver() }
+        runningStandbys = standbys
+        health.startOver()
+    }
+
+    private func wentOver() {
         _ = try? store.writeActiveConfig()
         withdrawServerUpdate()
         if runningServers != nil { runningServers = activeFingerprint() }
@@ -541,6 +556,7 @@ final class App {
             if let held { store.update { $0.select(node: held.server, in: held.subscription) } }
             held = nil
             auto.stay()
+            networks.stay()
             return
         }
         held = nil
@@ -683,6 +699,8 @@ final class App {
             switchServer()
         } else if tunnelUses(id) {
             reloadTunnel()
+        } else {
+            storeForNextStart()
         }
     }
 
@@ -704,6 +722,8 @@ final class App {
             switchServer()
         } else if tunnelUses(id) {
             reloadTunnel()
+        } else {
+            storeForNextStart()
         }
     }
 
@@ -836,6 +856,8 @@ final class App {
                 applySelection(changed: true)
             } else if runningKeys(on: active).contains(key) {
                 reloadTunnel()
+            } else {
+                storeForNextStart()
             }
         }
         // «Автовыбор» rests on such a server, and passes it by.
@@ -905,10 +927,10 @@ final class App {
         serverUpdateOffered.set(true)
     }
 
-    /// 5.0 beta 8: servers of any subscription may stand by in the tunnel (`AutoStandbys`): it takes the updated ones as it
-    /// starts next, and is not disturbed for them now.
+    /// 5.0 beta 8: servers of any subscription may stand by in the tunnel (`AutoStandbys`), or be another network's own: it
+    /// takes the updated ones as it starts next, or goes over to them, and is not disturbed for them now.
     private func storeForNextStart() {
-        if auto.isOn { _ = try? store.writeActiveConfig() }
+        if auto.isOn || store.hasWays { _ = try? store.writeActiveConfig() }
     }
 
     /// «Переподключиться»: the tunnel loads the updated server.
@@ -982,7 +1004,8 @@ final class App {
             let group = AppGroup.defaults
             // 3.13.1 beta 3 (the owner): the traffic over time and the last session's total go too.
             let keys = [SharedKey.lastTunnelError, SharedKey.tunnelStartedAt, SharedKey.tunnelMemory, SharedKey.diagnosticLogUntil,
-                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry, SharedKey.refusedServers, SharedKey.autoMoves]
+                        SharedKey.trafficTimeline, SharedKey.lastSession, SharedKey.trafficCarry, SharedKey.refusedServers, SharedKey.autoMoves,
+                        SharedKey.networkTurn, SharedKey.networkNames]
             for key in keys { group.removeObject(forKey: key) }
             // 3.3: a link the app copied may still be on the clipboard (two minutes at most).
             Clipboard.clearOwn()
@@ -1000,11 +1023,13 @@ final class App {
     }
 
     func delete(subscription id: Int64) {
-        let wasActive = library.activeSubscription?.id == id
+        // 5.0 beta 8: with a network's own server the usual one takes its place, and the VPN goes on.
+        let wasActive = library.activeSubscription?.id == id && (networks.usual.map { $0.subscription == id } ?? true)
         let before = library.subscription(id), knew = tunnelKnows(id)
         store.update { $0.remove(subscription: id) }
         forgetChains { $0.subscription == id }
-        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if knew { reloadTunnel() }
+        networks.serversChanged()
+        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if knew { reloadTunnel() } else { storeForNextStart() }
         if let before {
             noteLostRuleServer(before: before)
             noteLostFirstServer(before: before)
@@ -1027,7 +1052,8 @@ final class App {
         if subscription.nodes.isEmpty { delete(subscription: id); return }
         store.update { $0.replace(subscription) }
         forgetChains { $0 == .init(subscription: id, server: tag) }
-        if tunnelKnows(id) { reloadTunnel() }
+        networks.serversChanged()
+        if tunnelKnows(id) { reloadTunnel() } else { storeForNextStart() }
         noteLostRuleServer(before: before)
         noteLostFirstServer(before: before)
     }

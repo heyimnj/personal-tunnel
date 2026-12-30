@@ -23,7 +23,13 @@ final class NetworkServersViewController: FormViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        networks.isOpen = true
         rebuild()
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        networks.isOpen = false
     }
 
     private var choosing = false
@@ -36,8 +42,6 @@ final class NetworkServersViewController: FormViewController {
 
     /// The Wi-Fi the iPhone is on, when its name can be read.
     private var wifi: String? { if case let .wifi(name)? = networks.network { return name }; return nil }
-    /// The line of the plan the iPhone is on now, whatever is set there.
-    private var here: NetworkPlan.Place? { networks.network.flatMap(networks.plan.place) }
 
     override func build() -> [FormSection] {
         let plan = networks.plan
@@ -62,8 +66,10 @@ final class NetworkServersViewController: FormViewController {
         })
         sections.append(FormSection(L("Мои Wi-Fi"), rows))
         var footer = L("«Как обычно» — сервер из панели или автовыбор. «Без VPN» — трафик идёт напрямую, с вашим настоящим IP-адресом. Сервер, выбранный вручную, остаётся до смены сети.")
-        if case .wifi(nil)? = networks.network {
+        if networks.isNameless {
             footer += "\n\n" + L("Название текущей сети Wi-Fi прочитать нельзя, поэтому в ней действует «Другие Wi-Fi».")
+        } else if !plan.own.isEmpty, AppGroup.defaults.object(forKey: SharedKey.networkNames) as? Bool == false {
+            footer += "\n\n" + L("Когда приложение закрыто, VPN не видит названий Wi-Fi. Тогда в ваших сетях действует «Другие Wi-Fi», пока вы не откроете приложение; если там стоит «Без VPN», VPN работает как обычно.")
         }
         sections.append(FormSection(L("Остальные сети"), footer: footer, [
             row(.wifi, plan.own.isEmpty ? L("Любой Wi-Fi") : L("Другие Wi-Fi")),
@@ -75,7 +81,7 @@ final class NetworkServersViewController: FormViewController {
     private func row(_ place: NetworkPlan.Place, _ title: String) -> FormRow {
         let row = FormRow.symbol(NetworkServers.sign(place), .menu(title: title, value: { [weak self] in Self.title(self?.networks.plan[place]) },
                                                                  menu: { [weak self] refresh in self?.menu(place, refresh) ?? UIMenu() }))
-        guard place == here else { return row }
+        guard place == networks.here else { return row }
         // Which network that is, where the line is for several.
         var note = L("Сейчас")
         if place == .wifi, let wifi { note = Lf("Сейчас: %@", wifi) }
@@ -84,7 +90,7 @@ final class NetworkServersViewController: FormViewController {
             if networks.mode == .direct || networks.mode == .vpn && way == .direct {
                 note += " · " + Lf("режим «%@»", networks.mode.title)
             } else if networks.way == nil {
-                note += " · " + L("сервер выбран вручную")
+                note += " · " + (networks.isByHand ? L("сервер выбран вручную") : networks.isGuess ? L("как обычно: названия сети не видно") : L("первого сервера цепочки больше нет"))
             }
         }
         return .noted(note, row)

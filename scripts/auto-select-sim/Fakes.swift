@@ -182,6 +182,7 @@ final class Standby {
 final class NetworkServers {
     let way: NetworkPlan.Way? = nil
     func chosenByHand() -> Bool { false }
+    func catchUp() -> Bool { false }
 }
 
 final class App {

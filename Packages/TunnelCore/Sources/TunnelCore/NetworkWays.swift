@@ -134,8 +134,9 @@ public struct NetworkWalk: Sendable {
         let before = seen
         seen = network
         guard network != before else { return nil }
-        // A name that cannot be read here: the app, which reads it, has just started the tunnel on this network.
-        if before == nil, network == .wifi(nil), case .own? = turn.place { return nil }
+        // A name that cannot be read here: the app, which reads it, has just started the tunnel on this network, or knows that
+        // it is none of those with lines of their own.
+        if before == nil, network == .wifi(nil), let place = turn.place, place != .cellular { return nil }
         var turn = turn
         return turn.move(to: network, in: plan) ? turn : nil
     }
@@ -145,7 +146,6 @@ public struct NetworkWalk: Sendable {
 
     /// Whether it has to: without the VPN on a network known only by the app's word.
     public func isStale(_ turn: NetworkTurn, plan: NetworkPlan) -> Bool {
-        guard seen == .wifi(nil), case .own? = turn.place else { return false }
-        return turn.way(plan, has: { _ in true }) == .direct
+        seen == .wifi(nil) && !plan.own.isEmpty && !turn.isGuess && turn.way(plan, has: { _ in true }) == .direct
     }
 }

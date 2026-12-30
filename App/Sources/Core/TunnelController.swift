@@ -354,7 +354,8 @@ final class TunnelController {
     /// How long a start may take to show up in the system's status (seconds).
     private static let startGrace: TimeInterval = 10
 
-    func start(config: String) {
+    /// `config`: nil — what is stored for the network the tunnel finds itself on (5.0 beta 8, `NetworkWays`).
+    func start(config: String?) {
         catchingUp = false
         retries = 0
         // 3.2.11: a start by hand ends the pause on the network it was turned off on.
@@ -390,7 +391,7 @@ final class TunnelController {
                     self.sync()
                 case let .success(manager):
                     do {
-                        try manager.connection.startVPNTunnel(options: [TunnelIPC.configOption: config as NSString])
+                        try manager.connection.startVPNTunnel(options: Self.options(config))
                     } catch {
                         // 3.3 beta 4: the first start after an update (the system had
                         // disabled the configuration) or right after a stop can be
@@ -408,7 +409,9 @@ final class TunnelController {
         }
     }
 
-    private func startAgain(config: String) {
+    private static func options(_ config: String?) -> [String: NSObject]? { config.map { [TunnelIPC.configOption: $0 as NSString] } }
+
+    private func startAgain(config: String?) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.startPending != nil else { return }
             self.prepared(keepAlive: true) { [weak self] result in
@@ -419,7 +422,7 @@ final class TunnelController {
                     case .connected, .connecting, .reasserting:
                         break
                     default:
-                        try manager.connection.startVPNTunnel(options: [TunnelIPC.configOption: config as NSString])
+                        try manager.connection.startVPNTunnel(options: Self.options(config))
                     }
                     self.startPending = Date()
                 } catch {

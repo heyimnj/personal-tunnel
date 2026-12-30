@@ -175,7 +175,7 @@ final class NetworkPlanTests: XCTestCase {
         plan[.own("Home")] = home
         plan[.own("Work")] = away
         plan.cellular = .direct
-        XCTAssertEqual(plan.servers, [.init(subscription: 1, server: "A"), .init(subscription: 2, server: "B")])
+        XCTAssertEqual(plan.ways, [.direct, home, away], "each once, in the order of the lines")
         XCTAssertEqual(try JSONDecoder().decode(NetworkPlan.self, from: JSONEncoder().encode(plan)), plan)
         XCTAssertEqual(try JSONDecoder().decode(NetworkPlan.self, from: JSONEncoder().encode(NetworkPlan())), NetworkPlan())
     }

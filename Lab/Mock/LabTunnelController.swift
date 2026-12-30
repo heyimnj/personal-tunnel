@@ -26,6 +26,9 @@ final class TunnelController {
     }
 
     private var observers: [NSObjectProtocol] = []
+    /// As the extension's (PacketTunnel/TunnelNetworks.swift): it follows the iPhone from one network to another by itself.
+    private var walk = NetworkWalk()
+    private var looking: DispatchWorkItem?
 
     /// How long the pretend tunnel takes to come up and to go down.
     static var connectTime: TimeInterval = 1.6
@@ -40,7 +43,24 @@ final class TunnelController {
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in self?.catchingUp = true },
             center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in self?.answer() },
         ]
+        LabNetwork.network.observe(self, fireNow: false) { [weak self] _ in self?.lookSoon() }
         answer()
+    }
+
+    private func lookSoon() {
+        looking?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.look() }
+        looking = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    /// Another network: the tunnel loads what the app has stored for it, and says so.
+    private func look() {
+        guard state.value.isOn, let ways = NetworkWays.read(from: LabData.paths), let word = NetworkWord.decode(AppGroup.defaults.data(forKey: SharedKey.networkTurn)),
+              let next = walk.look(LabNetwork.now.network, turn: word.turn, plan: ways.plan) else { return }
+        AppGroup.defaults.set(NetworkWord(next).encoded(), forKey: SharedKey.networkTurn)
+        guard ways.run(for: next) != ways.run(for: word.turn) else { return App.shared.auto.catchUp() }
+        reload { _ in App.shared.auto.catchUp() }
     }
 
     /// The system's answer takes a moment.
@@ -61,8 +81,9 @@ final class TunnelController {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "PTLab"
     }
 
-    func start(config _: String) {
+    func start(config: String?) {
         catchingUp = false
+        walk = NetworkWalk()
         step += 1
         let current = step
         state.set(.connecting)
@@ -71,6 +92,8 @@ final class TunnelController {
             self.connectedSince.set(LabSettings.longSession ? Self.writeLongSession() : Date())
             Self.since = self.connectedSince.value
             self.state.set(.connected)
+            // The app did not know the network yet.
+            if config == nil { self.look() }
         }
     }
 
