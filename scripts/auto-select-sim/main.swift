@@ -97,6 +97,16 @@ case "untested":
     // Nobody has pinged anything: the server stays; it falls: a few of each are asked.
     start(pinged: false); at(8) { net.die(["a1"]) }
     end(45) { [("one change", app.changes.count == 1), ("one that answers", using == "a2")] }
+case "anew":
+    // The app was unloaded and is opened anew with the VPN on (the owner, 31.12: the lists have lost their pings then). Of
+    // its pings only the last answers are left. The server falls after that.
+    start(); at(8) { say("opened anew"); app.latency.results = [:] }; at(10) { net.die(["a1"]) }
+    end(45) { [("one change", app.changes.count == 1), ("the fastest that answers", using == "a2"), ("the ring is well", app.health.state.value == .ok)] }
+case "anew-off":
+    // The same with the VPN off: it connects to the fastest by those answers, with nothing asked again.
+    app.store.update { $0.select(node: "b3", in: 2) }
+    app.pingAll(); at(3) { say("opened anew"); app.latency.results = [:] }; at(4) { app.auto.turn(true); app.connect() }
+    end(12) { [("the fastest", using == "a1"), ("chosen as it connected", app.changes.isEmpty)] }
 case "background":
     // The app is closed while the server is silent, and opened again.
     start(); at(8) { net.die(["a1"]) }
