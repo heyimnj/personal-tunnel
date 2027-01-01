@@ -167,8 +167,10 @@ type stand struct {
 	t       *testing.T
 	servers []*server
 	pauses  pause.Manager
-	access  sync.Mutex
-	moves   []string
+	// each: what a connection of an app's receives.
+	each   int64
+	access sync.Mutex
+	moves  []string
 }
 
 func on(t *testing.T, count int, faster bool, test func(t *testing.T, s *stand)) {
@@ -227,6 +229,7 @@ func (s *stand) dial() error {
 	defer s.AttachConnection(app)()
 	conn, err := s.DialContext(context.Background(), N.NetworkTCP, M.ParseSocksaddr("example.org:443"))
 	if err == nil {
+		app.meta.Download.Add(s.each)
 		conn.Close()
 		if app.closed.Load() {
 			err = net.ErrClosed
@@ -523,6 +526,27 @@ func TestPaused(t *testing.T) {
 	})
 }
 
+// iOS tells the core that the iPhone falls asleep and never that it has woken (libbox's Wake): from the first sleep on it
+// is «paused» for good. A connection says that it is awake.
+func TestAfterSleep(t *testing.T) {
+	on(t, 3, false, func(t *testing.T, s *stand) {
+		s.dial()
+		s.rested()
+		s.pauses.DevicePause()
+		tested := s.servers[0].dials.Load()
+		connections := int32(20 * time.Minute / (5 * time.Second))
+		s.used(5*time.Second, 20*time.Minute)
+		if tests := s.tested(0, tested+connections); tests < 1 || tests > 3 {
+			t.Fatal(tests, " tests in 20 minutes")
+		}
+		s.servers[0].silent.Store(true)
+		if err := s.dial(); err != nil {
+			t.Fatal("the connection was lost: ", err)
+		}
+		s.moved("ab")
+	})
+}
+
 // One lost test is no silence.
 func TestOneLostTest(t *testing.T) {
 	on(t, 3, false, func(t *testing.T, s *stand) {
@@ -688,6 +712,176 @@ func TestFasterElsewhere(t *testing.T) {
 	})
 }
 
+// A faster one is looked for at the chosen interval, and one that is not clearly faster changes nothing.
+func TestSearch(t *testing.T) {
+	for _, interval := range []time.Duration{5 * time.Minute, 10 * time.Minute, 30 * time.Minute, 2 * time.Hour} {
+		on(t, 3, true, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = interval, 40<<10
+			s.servers[0].late(300 * time.Millisecond)
+			s.used(5*time.Second, interval-10*time.Second)
+			if s.on("a"); s.tested(1, 0) > 0 {
+				t.Fatal("asked too soon")
+			}
+			s.used(5*time.Second, 20*time.Second)
+			s.on("b")
+			s.moved("ab!")
+			asked := s.servers[2].dials.Load()
+			s.used(5*time.Second, 24*time.Hour)
+			s.on("b")
+			s.moved("ab!")
+			if searches, want := s.tested(2, asked), int(24*time.Hour/interval); searches > want || searches < want*9/10 {
+				t.Fatal(searches, " searches a day, not ", want)
+			}
+		})
+	}
+}
+
+// At night the phone only looks for news now and then: nothing is looked for. Nor is it when that is not wanted.
+func TestSearchForNothing(t *testing.T) {
+	for _, faster := range []bool{true, false} {
+		on(t, 3, faster, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = 5*time.Minute, 1<<10
+			s.servers[0].late(300 * time.Millisecond)
+			if !faster {
+				s.each = 1 << 20
+			}
+			s.used(30*time.Second, 8*time.Hour)
+			if s.on("a"); s.tested(1, 0) > 0 {
+				t.Fatal("asked for nothing")
+			}
+		})
+	}
+}
+
+// A large download makes the answers of the server in use late: it is not left for that, but once it is over.
+func TestSearchWhileBusy(t *testing.T) {
+	on(t, 3, true, func(t *testing.T, s *stand) {
+		s.timing.search = 10 * time.Minute
+		s.servers[0].late(300 * time.Millisecond)
+		download := newTracked(500, 1)
+		defer s.AttachConnection(download)()
+		over := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-over:
+					return
+				case <-time.After(100 * time.Millisecond):
+					download.meta.Download.Add(200 << 10)
+				}
+			}
+		}()
+		const long = 2 * time.Hour
+		s.used(5*time.Second, long)
+		s.on("a")
+		if searches := s.tested(2, 0); searches > int(long/(10*time.Minute)) {
+			t.Fatal(searches, " searches in two hours")
+		}
+		close(over)
+		s.used(5*time.Second, 11*time.Minute)
+		s.on("b")
+	})
+}
+
+// wander lets the servers answer now sooner and now later: `best` at best, 70 ms more as a rule, and in a second now and
+// then.
+func (s *stand) wander(seed uint64, best func(server int) time.Duration) (over func()) {
+	stop := make(chan struct{})
+	random := rand.New(rand.NewPCG(seed, 3))
+	again := func() {
+		for index, one := range s.servers {
+			one.late(best(index) + time.Duration(random.ExpFloat64()*70)*time.Millisecond)
+			if random.IntN(50) == 0 {
+				one.late(time.Second)
+			}
+		}
+	}
+	again()
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(300 * time.Millisecond):
+				again()
+			}
+		}
+	}()
+	return func() { close(stop) }
+}
+
+// It falls silent while it is compared with the others: that is soon noticed all the same.
+func TestSearchAndSilent(t *testing.T) {
+	for _, after := range []time.Duration{100, 400, 700, 900, 1100, 1500, 2000, 2500} {
+		on(t, 11, true, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = 10*time.Minute, 40<<10
+			s.servers[0].late(300 * time.Millisecond)
+			s.used(5*time.Second, 9*time.Minute+58*time.Second)
+			for ; s.tested(5, 0) == 0; time.Sleep(50 * time.Millisecond) {
+				go s.dial()
+			}
+			time.Sleep(after * time.Millisecond)
+			if _, server := s.now(); server.Tag() != "a" {
+				return
+			}
+			s.servers[0].silent.Store(true)
+			began := time.Now()
+			for s.used(time.Second, time.Second); time.Since(began) < time.Minute; s.used(time.Second, time.Second) {
+				if _, server := s.now(); server.Tag() != "a" {
+					break
+				}
+			}
+			t.Log("silent after ", after*time.Millisecond, ", left after ", time.Since(began))
+			if took := time.Since(began); took > 20*time.Second {
+				t.Fatal("took ", took)
+			}
+		})
+	}
+}
+
+// Servers as good as each other: none is left for another because of a good moment of that one.
+func TestSearchAmongEquals(t *testing.T) {
+	moves := 0
+	for seed := range uint64(10) {
+		on(t, 11, true, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = 10*time.Minute, 40<<10
+			defer s.wander(seed, func(int) time.Duration { return 120 * time.Millisecond })()
+			s.used(5*time.Second, 16*time.Hour)
+			moves += len(s.moves)
+		})
+	}
+	t.Log(moves, " moves in ten days")
+	if moves > 10 {
+		t.Fatal(moves, " moves in ten days")
+	}
+}
+
+// One that is faster by far is found all the same.
+func TestSearchThroughNoise(t *testing.T) {
+	late := 0
+	for seed := range uint64(40) {
+		on(t, 11, true, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = 10*time.Minute, 40<<10
+			defer s.wander(seed, func(server int) time.Duration {
+				if server == 7 {
+					return 60 * time.Millisecond
+				}
+				return 200 * time.Millisecond
+			})()
+			s.used(5*time.Second, 11*time.Minute)
+			if _, server := s.now(); server.Tag() != "h" {
+				late++
+			}
+			s.used(5*time.Second, time.Hour)
+			s.on("h")
+		})
+	}
+	t.Log(late, " of 40 not at the first search")
+	if late > 15 {
+		t.Fatal(late, " of 40 not at the first search")
+	}
+}
+
 // A server that is slow only because a large download goes through it is not compared with the others.
 func TestSlowWhileBusy(t *testing.T) {
 	for _, busy := range []bool{true, false} {
@@ -833,6 +1027,7 @@ func TestWorld(t *testing.T) {
 	const second = time.Second
 	for seed := range uint64(24) {
 		on(t, 8, seed%2 == 1, func(t *testing.T, s *stand) {
+			s.timing.search, s.each = 10*time.Minute, 40<<10
 			var access sync.Mutex
 			network, down := true, make([]time.Time, len(s.servers))
 			apply := func() {

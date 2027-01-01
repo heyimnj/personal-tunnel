@@ -45,6 +45,9 @@ type Options struct {
 	Interval badoption.Duration `json:"interval,omitempty"`
 	// Faster: it also gives way to a clearly faster one, asked for when it has become slow and on another network.
 	Faster bool `json:"faster,omitempty"`
+	// Search: with Faster, how often one is looked for besides (5.0 beta 10), as long as the server in use has something to
+	// do (searchLeast).
+	Search badoption.Duration `json:"search,omitempty"`
 	// Near: so many of those after the first belong with it, as the parts of a provider's group do with the group: the same
 	// place, and often the same address. When one of them falls silent the others of them are asked before the rest.
 	Near int `json:"near,omitempty"`
@@ -80,11 +83,13 @@ func Held() string {
 // timing is what the checks wait for; the tests run with a shorter one.
 type timing struct {
 	interval time.Duration // between two tests of the server in use
+	search   time.Duration // between two searches for a faster one; 0: there are none
 	settle   time.Duration // after a change of network
 	alone    time.Duration // the server in use is asked alone
 	wave     time.Duration // between some of the others and the next
 	grace    time.Duration // after the first answer of another: the server in use has its last word
 	again    time.Duration // before it is asked for it once more
+	apart    time.Duration // between the last tests of two that are compared
 	limit    time.Duration // one test
 	stuck    time.Duration // connections that have sent something and got nothing
 	gap      time.Duration // after a check that changed nothing, doubled each time…
@@ -94,7 +99,7 @@ type timing struct {
 
 var usual = timing{
 	interval: 10 * time.Minute, settle: 1500 * time.Millisecond, alone: 2500 * time.Millisecond, wave: 3 * time.Second,
-	grace: 2 * time.Second, again: 1500 * time.Millisecond, limit: 10 * time.Second, stuck: 10 * time.Second,
+	grace: 2 * time.Second, again: 1500 * time.Millisecond, apart: 300 * time.Millisecond, limit: 10 * time.Second, stuck: 10 * time.Second,
 	gap: 30 * time.Second, gapMost: 5 * time.Minute, rest: 10 * time.Minute,
 }
 
@@ -106,6 +111,8 @@ const (
 	// leadPart and leadLeast: how far ahead another has to be (AutoChoice.lead): a good server's delay wanders by itself.
 	leadPart  = 0.3
 	leadLeast = 50 * time.Millisecond
+	// rounds: so many times both are asked before the server changes for a faster one.
+	rounds = 4
 	// slowTimes and slowLeast: the server in use has become slow.
 	slowTimes = 2
 	slowLeast = 150 * time.Millisecond
@@ -113,6 +120,11 @@ const (
 	stuckLeast = 3
 	// busyLeast: a server whose connections receive that much while it is asked is busy, not silent.
 	busyLeast = 32 << 10
+	// searchLeast: with less received since the last search the phone is at rest, more or less, and there is nothing to make
+	// faster: a search is a dozen TLS handshakes.
+	searchLeast = 1 << 20
+	// loadedLeast: with that much a second on its way through the server in use its answers are late, whatever it is.
+	loadedLeast = 1 << 20
 )
 
 // reason why a check begins.
@@ -156,8 +168,9 @@ type Group struct {
 	tested time.Time
 	// usually: its best delay on this network.
 	usually time.Duration
-	// measured: when the others were last compared with it.
+	// measured: when the others were last compared with it, and what it had received by then.
 	measured time.Time
+	counted  int64
 	changed  time.Time
 	// quiet: no check on a suspicion before that…
 	quiet time.Time
@@ -202,6 +215,7 @@ func New(ctx context.Context, _ adapter.Router, logger log.ContextLogger, tag st
 	if options.Interval > 0 {
 		timing.interval = time.Duration(options.Interval)
 	}
+	timing.search = time.Duration(options.Search)
 	manager := service.FromContext[adapter.OutboundManager](ctx)
 	pauses := service.FromContext[pause.Manager](ctx)
 	history := service.PtrFromContext[urltest.HistoryStorage](ctx)
@@ -452,7 +466,7 @@ func (g *Group) InterfaceUpdated(context.Context) {
 func (g *Group) begins() {
 	now := time.Now()
 	g.access.Lock()
-	due := now.Sub(g.tested) >= g.timing.interval
+	due := now.Sub(g.tested) >= g.timing.interval || g.searches(now)
 	stuck := g.isStuck(now)
 	g.access.Unlock()
 	if due {
@@ -461,6 +475,14 @@ func (g *Group) begins() {
 		g.check(suspicion)
 	}
 }
+
+// searches: it is time to look for a faster one. `access` is held.
+func (g *Group) searches(now time.Time) bool {
+	return g.faster && g.timing.search > 0 && now.Sub(g.measured) >= g.timing.search && g.received()-g.counted >= searchLeast
+}
+
+// compared: the others have just been asked. `access` is held.
+func (g *Group) compared(now time.Time) { g.measured, g.counted = now, g.received() }
 
 // isStuck: the server takes connections and gives nothing back. A failed dial never tells of that. `access` is held.
 func (g *Group) isStuck(now time.Time) bool {
@@ -488,6 +510,9 @@ func (g *Group) isStuck(now time.Time) bool {
 // MARK: The check
 
 // check begins one, or joins the one on its way; the channel is closed once it is over. nil: there is none to wait for.
+//
+// Not a word of whether the iPhone sleeps: the core is told that it falls asleep and never that it has woken (libbox's
+// Wake), so that from the first night on no check would ever begin. Each begins with a connection: it is awake.
 func (g *Group) check(why reason) <-chan struct{} {
 	g.access.Lock()
 	defer g.access.Unlock()
@@ -496,7 +521,7 @@ func (g *Group) check(why reason) <-chan struct{} {
 	}
 	now := time.Now()
 	isBack := g.lost && g.received() > g.heard
-	if !g.started || why == suspicion && now.Before(g.quiet) && !isBack || g.pauses != nil && g.pauses.IsPaused() {
+	if !g.started || why == suspicion && now.Before(g.quiet) && !isBack || g.pauses != nil && g.pauses.IsNetworkPaused() {
 		return nil
 	}
 	g.lost = false
@@ -531,7 +556,7 @@ func (g *Group) run(ctx context.Context, why reason) {
 	held, settle := g.held, time.Until(g.changed.Add(g.timing.settle))
 	others, left := g.others(held)
 	near := g.nearest(held, others)
-	before := g.received()
+	before, began := g.received(), time.Now()
 	g.access.Unlock()
 	if settle > 0 && !sleep(ctx, settle) {
 		return
@@ -595,7 +620,7 @@ func (g *Group) run(ctx context.Context, why reason) {
 		case it := <-answers:
 			switch {
 			case it.server == held && it.err == nil:
-				g.answered(ctx, held, it.delay, why, before)
+				g.answered(ctx, held, it.delay, why, before, began)
 				return
 			case it.server == held:
 				g.logger.Debug(g.tags[held], " did not answer: ", it.err)
@@ -683,8 +708,8 @@ func (g *Group) test(ctx context.Context, server int, limit time.Duration) (time
 }
 
 // answered: the server in use is alive, and stays, unless a faster one is wanted. `received`: by its connections when it
-// was asked.
-func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why reason, received int64) {
+// was asked, and when that was.
+func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why reason, received int64, asked time.Time) {
 	now := time.Now()
 	g.access.Lock()
 	before := g.usually
@@ -698,31 +723,79 @@ func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why
 	elsewhere := before == 0
 	// A large download makes every answer late, whatever the server.
 	slow := !elsewhere && isSlow(delay, before) && g.received()-received < busyLeast
-	compare := g.faster && (slow || elsewhere && now.Sub(g.measured) >= g.timing.interval)
+	due := g.searches(now)
+	compare := g.faster && (slow || due || elsewhere && now.Sub(g.measured) >= g.timing.interval)
 	others, _ := g.others(held)
 	g.access.Unlock()
 	if !compare || len(others) == 0 {
 		return
 	}
+	// It has just answered: what it is asked from here on is not waited for long. It may fall silent at this very moment, and
+	// no other check begins before this one is over.
+	limit := max(g.timing.alone, delay)
 	// One late answer is no slowness.
-	if again, err := g.test(ctx, held, g.timing.limit); err == nil && again < delay {
+	if again, err := g.test(ctx, held, limit); err == nil && again < delay {
 		delay = again
 	}
-	if slow && !isSlow(delay, before) || ctx.Err() != nil {
+	if slow && !due && !isSlow(delay, before) || ctx.Err() != nil {
 		return
 	}
-	best := g.fastest(ctx, others, max(g.timing.alone, delay))
+	best := g.fastest(ctx, others, limit)
 	if ctx.Err() != nil {
 		return
 	}
 	if best.server >= 0 && isAhead(best.delay, delay) {
-		g.move(held, best, false)
-		return
+		var answers bool
+		best.delay, delay, answers = g.again(ctx, best, held, delay, limit)
+		if !answers || ctx.Err() != nil {
+			return
+		}
+		g.access.Lock()
+		isLoaded := float64(g.received()-received) >= loadedLeast*time.Since(asked).Seconds()
+		g.access.Unlock()
+		if isAhead(best.delay, delay) && !isLoaded {
+			g.move(held, best, false)
+			return
+		}
 	}
 	g.access.Lock()
 	// None is better: that is what it takes on this network now.
-	g.measured, g.usually = now, delay
+	g.compared(now)
+	g.usually = delay
 	g.access.Unlock()
+	g.logger.Info("none is clearly faster than ", g.tags[held], ", ", delay.Milliseconds(), " ms")
+}
+
+// again asks both a few times more, side by side: among ten servers as good as the one in use, one has a good moment at
+// almost every search. So its first answer, the soonest of ten, does not count; the best of these does. Of the one in use
+// the best of all does. False: that one does not answer any more, which is another matter.
+func (g *Group) again(ctx context.Context, best answer, held int, delay, limit time.Duration) (ahead, own time.Duration, answers bool) {
+	ahead, own = limit, delay
+	for range rounds {
+		if !sleep(ctx, g.timing.apart) {
+			return
+		}
+		var (
+			tests  sync.WaitGroup
+			failed error
+		)
+		tests.Go(func() {
+			if again, err := g.test(ctx, best.server, limit); err == nil {
+				ahead = min(ahead, again)
+			}
+		})
+		tests.Go(func() {
+			again, err := g.test(ctx, held, limit)
+			if failed = err; err == nil {
+				own = min(own, again)
+			}
+		})
+		tests.Wait()
+		if failed != nil {
+			return
+		}
+	}
+	return ahead, own, true
 }
 
 // fastest of them, if any answers within `limit`.
@@ -816,7 +889,7 @@ func (g *Group) move(from int, to answer, silent bool) {
 	}
 	g.usually = to.delay
 	g.tested = time.Now()
-	g.measured = g.tested
+	g.compared(g.tested)
 	g.quiet, g.seenAt = time.Time{}, time.Time{}
 	g.gap, g.lost = 0, false
 	left := g.left
