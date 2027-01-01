@@ -1911,6 +1911,21 @@ enum LabFilm {
     private static func pick(_ value: String, at path: IndexPath, of page: FormViewController, staying: Bool) async {
         let table = page.tableView!
         func top() -> CGFloat { table.cellForRow(at: path).map { $0.convert($0.bounds, to: nil).minY } ?? .nan }
+        // Drawn anew, the table would take these parts of the page for another height than they have. Only asked: a list drawn anew
+        // here would learn them, and the choice below would be tried on a page that knows them already.
+        var wrong: [String] = []
+        func compare(_ name: String, _ taken: CGFloat, _ real: CGFloat) {
+            if abs(taken - real) > 0.5 { wrong.append("\(name) \(Int(taken)) for \(Int(real))") }
+        }
+        for section in 0 ..< table.numberOfSections {
+            compare("name \(section)", page.tableView(table, estimatedHeightForHeaderInSection: section), table.rectForHeader(inSection: section).height)
+            compare("note \(section)", page.tableView(table, estimatedHeightForFooterInSection: section), table.rectForFooter(inSection: section).height)
+            for row in 0 ..< table.numberOfRows(inSection: section) {
+                let path = IndexPath(row: row, section: section)
+                compare("row \(section).\(row)", page.tableView(table, estimatedHeightForRowAt: path), table.rectForRow(at: path).height)
+            }
+        }
+        print("FILM: taken for another height: \(wrong.joined(separator: ", ")); at \(Int(table.contentOffset.y))")
         let before = top(), end = table.contentSize.height
         pick(value, at: path, of: page)
         await pause(0.2)

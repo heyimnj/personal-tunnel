@@ -513,16 +513,30 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     private func reloadAfterToggle() {
         guard isViewLoaded else { return }
         let wait = 0.6 - Date().timeIntervalSince(toggledAt ?? .distantPast)
-        guard wait > 0 else { tableView.reloadData(); return }
+        guard wait > 0 else { return redraw() }
         guard !reloadPending else { return }
         reloadPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self else { return }
             self.reloadPending = false
             // PTLab 3.41: another row dims, or a row comes: not all at once.
-            UIView.transition(with: self.tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.tableView.reloadData() }
+            UIView.transition(with: self.tableView, duration: 0.2, options: [.transitionCrossDissolve, .allowUserInteraction]) { self.redraw() }
         }
     }
+
+    /// PTLab 3.46: drawn anew, the list is short of what its last rows and note take until they are measured, and a page at its
+    /// end moved by the rest (97 pt under «Интервал проверки»).
+    private func redraw() {
+        let table = tableView!, y = table.contentOffset.y, top = -table.adjustedContentInset.top
+        func end() -> CGFloat { max(top, table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom) }
+        let isLow = y > top && y > end() - table.bounds.height
+        table.reloadData()
+        guard isLow, table.window != nil, !table.isTracking, !table.isDecelerating else { return }
+        table.layoutIfNeeded()
+        guard table.contentOffset.y < y else { return }
+        table.contentOffset.y = min(y, end())
+    }
+
     /// 3.5.23 (the owner): a setting's description is not under it any more — a
     /// tap on the setting (not on its switch or its menu) shows it.
     private var infos: [IndexPath: String] = [:]
