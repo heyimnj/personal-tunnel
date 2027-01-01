@@ -25,8 +25,10 @@ fetch_xray
 # A UDP socket's packets go each their own way: a call that began with a private or a
 # Russian address no longer leaves past the VPN whole, and one that began with an address
 # servers refuse is not swallowed whole by the server (0013; scripts/e2e-calls.py).
+# A closed gVisor stack lets go of the core it was started for: a reload in place no
+# longer leaves one more whole core in memory (0016).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'AddressKindLX|SessionLimitThroughVPNLX' ./route/)
-(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'LimitedDestinationsLX' github.com/sagernet/sing-tun)
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'LimitedDestinationsLX|GVisorCloseEndsItsQueueLX' github.com/sagernet/sing-tun)
 cd "$BRIDGE_DIR"
 go vet -tags "$CHECK_TAGS" ./...
 # Конфигурации проверки серверов из tunnelcore-fixtures, если они уже записаны.

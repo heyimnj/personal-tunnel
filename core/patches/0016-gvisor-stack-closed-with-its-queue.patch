@@ -1,0 +1,95 @@
+diff --git a/submodules/sing-tun/internal/fdbased_darwin/endpoint.go b/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
+index b3292a2..2a635cf 100644
+--- a/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
++++ b/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
+@@ -58,6 +58,7 @@ import (
+ // NetworkDispatcher.
+ type linkDispatcher interface {
+ 	Stop()
++	Close() error // lx (Personal Tunnel): of stopfd.StopFD, see Attach
+ 	dispatch() (bool, tcpip.Error)
+ 	release()
+ }
+@@ -322,6 +323,11 @@ func (e *endpoint) Attach(dispatcher stack.NetworkDispatcher) {
+ 		// NOTE(gvisor.dev/issue/11456): Unlock e.mu before e.Wait().
+ 		e.mu.Unlock()
+ 		e.Wait()
++		// lx (Personal Tunnel): the readers are gone and nothing stops them a second
++		// time, so the two descriptors each of them was stopped through go as well.
++		for _, dispatcher := range e.inboundDispatchers {
++			_ = dispatcher.Close()
++		}
+ 		return
+ 	}
+ 	defer e.mu.Unlock()
+diff --git a/submodules/sing-tun/stack_gvisor.go b/submodules/sing-tun/stack_gvisor.go
+index c226d05..5b22a16 100644
+--- a/submodules/sing-tun/stack_gvisor.go
++++ b/submodules/sing-tun/stack_gvisor.go
+@@ -160,6 +160,14 @@ func (t *GVisor) Close() error {
+ 	for _, endpoint := range t.stack.CleanupEndpoints() {
+ 		endpoint.Abort()
+ 	}
++	// lx (Personal Tunnel): Close leaves the interface in the stack, and with it the
++	// queue NewEndpoint gives it on Apple systems. The queue's goroutine ends only when
++	// the interface is removed; until then it holds the endpoint, the tunnel and, through
++	// their handlers, everything of the core that was closed here: every reload in place
++	// kept one more whole core in memory. Removing the interface also writes out what is
++	// still queued (the resets above) before the descriptor is closed, and a connection
++	// whose handshake comes late finds no interface instead of staying in a dead stack.
++	t.stack.RemoveNIC(DefaultNIC)
+ 	return nil
+ }
+ 
+diff --git a/submodules/sing-tun/stack_gvisor_close_lx_test.go b/submodules/sing-tun/stack_gvisor_close_lx_test.go
+new file mode 100644
+index 0000000..d168888
+--- /dev/null
++++ b/submodules/sing-tun/stack_gvisor_close_lx_test.go
+@@ -0,0 +1,46 @@
++//go:build with_gvisor
++
++package tun
++
++import (
++	"context"
++	"testing"
++	"time"
++
++	"github.com/sagernet/gvisor/pkg/buffer"
++	"github.com/sagernet/gvisor/pkg/tcpip"
++	"github.com/sagernet/gvisor/pkg/tcpip/link/channel"
++	"github.com/sagernet/gvisor/pkg/tcpip/link/qdisc/fifo"
++	"github.com/sagernet/gvisor/pkg/tcpip/stack"
++
++	"github.com/stretchr/testify/require"
++)
++
++// The endpoint a tunnel gives its stack on Apple systems: with a queue of its own.
++type queuedTunLX struct {
++	Tun
++	queue stack.QueueingDiscipline
++}
++
++func (t *queuedTunLX) WritePacket(*stack.PacketBuffer) (int, error) { return 0, nil }
++
++func (t *queuedTunLX) NewEndpoint() (stack.LinkEndpoint, stack.NICOptions, error) {
++	endpoint := channel.New(16, 1500, "")
++	t.queue = fifo.New(endpoint, 1, 1000)
++	return endpoint, stack.NICOptions{QDisc: t.queue}, nil
++}
++
++// The queue works on a goroutine of its own, which holds the endpoint and, through it,
++// everything of the core the stack was started for. It has to end with the stack.
++func TestGVisorCloseEndsItsQueueLX(t *testing.T) {
++	tunnel := &queuedTunLX{}
++	gStack, err := NewGVisor(StackOptions{Context: context.Background(), Tun: tunnel, UDPTimeout: time.Minute})
++	require.NoError(t, err)
++	require.NoError(t, gStack.Start())
++	require.True(t, gStack.(*GVisor).stack.HasNIC(DefaultNIC))
++	require.NoError(t, gStack.Close())
++	require.False(t, gStack.(*GVisor).stack.HasNIC(DefaultNIC))
++	packet := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData([]byte{1})})
++	defer packet.DecRef()
++	require.IsType(t, &tcpip.ErrClosedForSend{}, tunnel.queue.WritePacket(packet))
++}
