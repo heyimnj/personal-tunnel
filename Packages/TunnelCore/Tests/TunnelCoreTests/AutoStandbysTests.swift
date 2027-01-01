@@ -42,7 +42,7 @@ final class AutoStandbysTests: XCTestCase {
         let subscription = try XCTUnwrap(library.activeSubscription), selected = library.selectedNodeID(in: subscription)
         var options = options(library, rules)
         options.standbys = library.standbys(of: choice, for: options, rules: rules, known: known)
-        options.standbysFaster = choice.switching == .faster
+        options.standbysSearch = choice.search
         return try ConfigBuilder.build(subscription: ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options), selected: selected, options: options)
     }
 
@@ -180,6 +180,9 @@ final class AutoStandbysTests: XCTestCase {
         XCTAssertTrue(config.at("dns", "servers")?.arrayValue?.contains { $0["detour"]?.stringValue == "proxy" } == true)
         choice.switching = .faster
         XCTAssertEqual(try build(library, choice)["outbounds"]?.arrayValue?.first?["faster"], true)
+        XCTAssertEqual(try build(library, choice)["outbounds"]?.arrayValue?.first?["search"], "10m")
+        choice.interval = 120
+        XCTAssertEqual(try build(library, choice)["outbounds"]?.arrayValue?.first?["search"], "120m")
         // None stands by: a selector under the servers' own names, as without «Автовыбор».
         choice.set(false, for: 1)
         choice.set(false, for: 2)
@@ -297,10 +300,14 @@ final class AutoStandbysTests: XCTestCase {
         let one = subscription(1, try ["a", "b", "c", "d"].map { try tcp($0) })
         var choice = AutoChoice()
         let all = try XCTUnwrap(AutoStandbys.given(in: try build(library([one]), choice)))
-        XCTAssertEqual(all, Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c", "rule:1:d"], faster: false))
+        XCTAssertEqual(all, Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c", "rule:1:d"], faster: false, search: nil))
+        choice.interval = 30
+        XCTAssertEqual(all, AutoStandbys.given(in: try build(library([one]), choice)))
         choice.switching = .faster
         let faster = try XCTUnwrap(AutoStandbys.given(in: try build(library([one]), choice)))
-        XCTAssertEqual(faster, Given(servers: all.servers, faster: true))
+        XCTAssertEqual(faster, Given(servers: all.servers, faster: true, search: "30m"))
+        choice.interval = 5
+        let sooner = try XCTUnwrap(AutoStandbys.given(in: try build(library([one]), choice)))
         XCTAssertNil(AutoStandbys.given(in: AutoStandbys.without(nil, config: try build(library([one])), xray: nil).config))
 
         let any: (String) -> Bool = { _ in true }
@@ -309,14 +316,16 @@ final class AutoStandbysTests: XCTestCase {
         XCTAssertTrue(Given.isOver(nil, next: all, takesPart: any))
         XCTAssertTrue(Given.isOver(all, next: nil, takesPart: any))
         XCTAssertTrue(Given.isOver(all, next: faster, takesPart: any))
+        XCTAssertTrue(Given.isOver(faster, next: sooner, takesPart: any))
+        XCTAssertFalse(Given.isOver(sooner, next: sooner, takesPart: any))
         // Others are likelier now, or fewer: as long as those it has take part, it stays.
-        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:2:x", "rule:2:y", "rule:2:z"], faster: false), takesPart: any))
-        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b"], faster: false), takesPart: any))
-        XCTAssertTrue(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c"], faster: false)) { $0 != "rule:1:d" })
+        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:2:x", "rule:2:y", "rule:2:z"], faster: false, search: nil), takesPart: any))
+        XCTAssertFalse(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b"], faster: false, search: nil), takesPart: any))
+        XCTAssertTrue(Given.isOver(all, next: Given(servers: ["rule:1:a", "rule:1:b", "rule:1:c"], faster: false, search: nil)) { $0 != "rule:1:d" })
         // The one in use may be out itself: that is another matter.
         XCTAssertFalse(Given.isOver(all, next: all) { $0 != "rule:1:a" })
         // There were too few.
-        XCTAssertTrue(Given.isOver(Given(servers: ["rule:1:a", "rule:1:b"], faster: false), next: all, takesPart: any))
+        XCTAssertTrue(Given.isOver(Given(servers: ["rule:1:a", "rule:1:b"], faster: false, search: nil), next: all, takesPart: any))
     }
 
     func testMovesAreKept() throws {

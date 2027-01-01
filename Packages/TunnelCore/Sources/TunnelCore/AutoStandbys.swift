@@ -12,8 +12,9 @@ public enum AutoStandbys {
     static let near = 4
     static let type = "pt-auto"
 
-    /// `near`: how many of those after the first are parts of the server in use. They are asked before the rest.
-    static func group(_ servers: [String], near: Int, faster: Bool) -> JSONValue {
+    /// `near`: how many of those after the first are parts of the server in use. They are asked before the rest. `search`:
+    /// it also goes over to a faster one, and looks for one every so many minutes.
+    static func group(_ servers: [String], near: Int, search: Int?) -> JSONValue {
         var group: JSONValue = [
             "type": .string(type),
             "tag": .string(ConfigBuilder.selectorTag),
@@ -22,7 +23,10 @@ public enum AutoStandbys {
             "interval": ConfigBuilder.duration(ConfigBuilder.groupInterval),
         ]
         if near > 0 { group["near"] = .int(Int64(near)) }
-        if faster { group["faster"] = true }
+        if let search {
+            group["faster"] = true
+            group["search"] = ConfigBuilder.duration(TimeInterval(search * 60))
+        }
         return group
     }
 
@@ -35,19 +39,22 @@ public enum AutoStandbys {
         public let servers: [String]
         /// It also goes over to a faster one.
         public let faster: Bool
+        /// How often it looks for one, as the core is told.
+        public let search: String?
 
         /// Whether a tunnel with these has to load `next` in their place: who takes part has changed. One it may still go
         /// over to must take part (`takesPart`, by its tag); that the likeliest are others by now is no reason.
         public static func isOver(_ running: Given?, next: Given?, takesPart: (String) -> Bool) -> Bool {
             guard let running, let next else { return (running == nil) != (next == nil) }
-            return running.faster != next.faster || running.servers.count < next.servers.count || !running.servers.dropFirst().allSatisfy(takesPart)
+            return running.faster != next.faster || running.search != next.search || running.servers.count < next.servers.count || !running.servers.dropFirst().allSatisfy(takesPart)
         }
     }
 
     /// Nil: nobody stands by.
     public static func given(in config: JSONValue) -> Given? {
         guard let place = place(in: config), let group = config["outbounds"]?.arrayValue?[place] else { return nil }
-        return Given(servers: group["outbounds"]?.stringList ?? [], faster: group["faster"]?.boolValue ?? false)
+        return Given(servers: group["outbounds"]?.stringList ?? [], faster: group["faster"]?.boolValue ?? false,
+                     search: group["search"]?.stringValue)
     }
 
     private static func place(in config: JSONValue) -> Int? {

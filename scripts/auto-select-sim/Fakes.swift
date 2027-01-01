@@ -128,7 +128,7 @@ final class LibraryStore {
         guard givesStandbys, Prefs.autoSelect, !isChained, let subscription = current.activeSubscription, let selected = current.selectedNodeID(in: subscription) else { return }
         var options = TunnelOptions()
         options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: [], chains: Prefs.chains, known: lastPing)
-        options.standbysFaster = Prefs.autoChoice.switching == .faster
+        options.standbysSearch = Prefs.autoChoice.search
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)
         standbys = AutoStandbys.given(in: try ConfigBuilder.build(subscription: running, selected: selected, options: options))
     }

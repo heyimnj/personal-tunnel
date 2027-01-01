@@ -55,8 +55,8 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// in use is silent, the likeliest first (`Library.standbys`), under the rules' tags. The one in use then has such a tag
     /// too: the two may be of different subscriptions, and names repeat.
     public var standbys: [ServerNode] = []
-    /// It also goes over to a clearly faster one.
-    public var standbysFaster = false
+    /// It also goes over to a clearly faster one, and looks for one every so many minutes (`AutoChoice.search`).
+    public var standbysSearch: Int?
     /// 3.7 beta 4: the TLS ClientHello split for every server that sends TLS over TCP,
     /// unless its subscription already says how (`TLSFragment.apply`).
     public var tlsFragment = TLSFragment.off
@@ -401,7 +401,7 @@ public enum ConfigBuilder {
         let standbys = options.standbys.map(\.id).filter { ways.contains($0) && $0 != chosen }
         if !standbys.isEmpty {
             let near = standbys.prefix(while: RuleServers.reached(from: [chosen], in: added).contains).count
-            groups = [AutoStandbys.group([chosen] + standbys, near: near, faster: options.standbysFaster)]
+            groups = [AutoStandbys.group([chosen] + standbys, near: near, search: options.standbysSearch)]
         }
 
         var ruleSets: [JSONValue] = []

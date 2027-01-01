@@ -45,6 +45,9 @@ public struct AutoChoice: Codable, Equatable, Sendable {
     /// PTLab 3.46 (the owner, 01.01.2027): how often a faster one is looked for, in minutes; only with `.faster`.
     public var interval: Int
 
+    /// The same where it matters; nil: a faster one is not looked for.
+    public var search: Int? { switching == .faster ? interval : nil }
+
     /// What the owner named; each search asks some ten servers.
     public static let usualInterval = 10
     public static let intervals = [5, 10, 15, 30, 60, 120]

@@ -359,7 +359,7 @@ final class LibraryStore {
         let selected = current.selectedNodeID(in: subscription)
         if choosesItself(in: current, way: way) {
             options.standbys = current.standbys(of: Prefs.autoChoice, for: options, rules: Prefs.ruleGroups, chains: Prefs.chains, known: lastPing)
-            options.standbysFaster = Prefs.autoChoice.switching == .faster
+            options.standbysSearch = Prefs.autoChoice.search
         }
         // 3.1.6: only what the tunnel runs, the chosen server.
         let running = ConfigBuilder.tunnelSubscription(subscription, selected: selected, options: options)

@@ -841,16 +841,21 @@ func TestSearchAndSilent(t *testing.T) {
 
 // Servers as good as each other: none is left for another because of a good moment of that one.
 func TestSearchAmongEquals(t *testing.T) {
-	moves := 0
+	moves, tests := 0, int32(0)
 	for seed := range uint64(10) {
 		on(t, 11, true, func(t *testing.T, s *stand) {
 			s.timing.search, s.each = 10*time.Minute, 40<<10
 			defer s.wander(seed, func(int) time.Duration { return 120 * time.Millisecond })()
 			s.used(5*time.Second, 16*time.Hour)
 			moves += len(s.moves)
+			for _, one := range s.servers {
+				tests += one.dials.Load()
+			}
+			// What the app opens itself.
+			tests -= int32(16 * time.Hour / (5 * time.Second))
 		})
 	}
-	t.Log(moves, " moves in ten days")
+	t.Log(moves, " moves in ten days, ", float64(tests)/(10*16*6), " tests a search")
 	if moves > 10 {
 		t.Fatal(moves, " moves in ten days")
 	}

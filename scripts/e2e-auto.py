@@ -9,11 +9,13 @@
   swift run --package-path Packages/TunnelCore tunnelcore-fixtures build/fixtures "$PWD/PacketTunnel/Rules"
   unshare -n python3 scripts/e2e-auto.py <ядро> build/fixtures/e2e-local-auto.json
   unshare -n python3 scripts/e2e-auto.py <ядро> build/fixtures/e2e-local-auto-group.json
+  unshare -n python3 scripts/e2e-auto.py <ядро> build/fixtures/e2e-local-auto-faster.json
 """
 import http.server
 import importlib.util
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -29,6 +31,23 @@ expect, get, resolve = net.expect, net.get, net.resolve
 
 SERVERS = (1, 2, 3, 4)
 SITE = "198.51.100.77"  # любой адрес: сервер отвечает своим именем
+late = {}  # через сколько секунд отвечает сайт каждого сервера
+
+
+class Site(net.Site):
+    def do_HEAD(self):  # проверка сервера ядром
+        time.sleep(late.get(self.server.which, 0))
+        self.send_response(204)
+        self.end_headers()
+
+    def do_GET(self):
+        time.sleep(late.get(self.server.which, 0))
+        if self.path != "/big":
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Length", str(3 << 20))
+        self.end_headers()
+        self.wfile.write(bytes(3 << 20))
 
 
 def start(which):
@@ -52,7 +71,7 @@ def log():
 
 
 def moves():
-    return [line.split("over to ")[1].split(",")[0] for line in log().split("\n") if "over to " in line]
+    return [to for _, to in re.findall(r"(: over to|to a faster one,) (.+?), \d+ ms", log())]
 
 
 names = 0
@@ -68,6 +87,16 @@ def fresh():
 def held():
     """Через какой сервер идут сайты сейчас."""
     return get(SITE, fresh())
+
+
+def download():
+    """Три мегабайта через сервер в работе."""
+    with socket.create_connection((SITE, 80), timeout=10) as client:
+        client.sendall(f"GET /big HTTP/1.1\r\nHost: {fresh()}\r\nConnection: close\r\n\r\n".encode())
+        size = 0
+        while part := client.recv(65536):
+            size += len(part)
+    return size >= 3 << 20
 
 
 def until(limit, timeout=4, every=1.0):
@@ -169,12 +198,44 @@ def group(servers, client):
     expect("ядро работает", client.poll(), None)
 
 
+def faster(servers, client):
+    """5.0 beta 10: «Ещё и когда есть быстрее» с поиском каждые 5 секунд вместо 10 минут. Первый сервер отвечает через
+    0,4 с, четвёртый — через 0,05."""
+    def used(seconds, every=None):
+        """Приложение, которое раз в секунду открывает сайт, а раз в every секунд ещё и загружает три мегабайта."""
+        replies = []
+        for second in range(seconds):
+            if every and second % every == 0 and not download():
+                replies.append("загрузка не дошла")
+            replies.append(held())
+            time.sleep(1)
+        print("    " + " ".join(reply[-1] for reply in replies))
+        return replies
+
+    print("— почти ничего не загружают: искать нечего")
+    expect("сайты", set(used(12)), {"server1"})
+    expect("никого не спрашивали", (len(moves()), "none is clearly faster" in log(), "stays" in log()), (0, False, False))
+    print("— загружают без остановки: ответы опаздывают из-за этого, сравнивать не с чем")
+    expect("сайты", set(used(12, every=1)), {"server1"})
+    expect("искали, но остались", (len(moves()), "busy with a large download" in log()), (0, True))
+    print("— загружают время от времени: находится четвёртый")
+    replies = used(16, every=7)
+    expect("сайты открывались всё время", set(replies) <= {"server1", "server4"}, True)
+    expect("теперь через четвёртый", replies[-1], "server4")
+    expect("переход один", len(moves()), 1)
+    print("— второй чуть быстрее: этого мало")
+    late.update({2: 0.03})
+    expect("сайты", set(used(16, every=7)), {"server4"})
+    expect("искали и не нашли", ("none is clearly faster" in log(), len(moves())), (True, 1))
+    expect("ядро работает", client.poll(), None)
+
+
 def main():
     wire = net.physical_network()
     for which in SERVERS:
         net.asked.setdefault(which, [])
         threading.Thread(target=net.serve_dns, args=(which,), daemon=True).start()
-        site = http.server.ThreadingHTTPServer(("127.0.0.1", 8080 + which), net.Site)
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 8080 + which), Site)
         site.which = which
         threading.Thread(target=site.serve_forever, daemon=True).start()
     with open(net.FIXTURE) as file:
@@ -184,6 +245,9 @@ def main():
     tun["address"] = [value for value in tun["address"] if ":" not in value]
     auto = config["outbounds"][0]
     auto["url"] = auto["url"].replace("https:", "http:")
+    if "search" in auto:
+        auto["search"] = "5s"
+        late.update({1: 0.4, 2: 0.35, 3: 0.35, 4: 0.05})
     config["log"]["level"] = "info"
     # В приложении соединения считает служба ядра (libbox), в отдельном ядре — только с ней: по ним видно, что сервер молчит.
     config["services"] = [{"type": "api", "listen": "127.0.0.1", "listen_port": 9191}]
@@ -194,7 +258,7 @@ def main():
     if client.poll() is not None:
         sys.exit("ядро не запустилось: " + log()[-400:])
     try:
-        (group if "near" in auto else single)(servers, client)
+        (faster if "search" in auto else group if "near" in auto else single)(servers, client)
     finally:
         client.terminate()
         client.wait()
@@ -202,7 +266,7 @@ def main():
             process.send_signal(signal.SIGCONT)
             process.kill()
         os.close(wire)
-        print("\n".join("    " + line[-150:] for line in log().split("\n") if "pt-auto" in line and any(word in line for word in ("over ", "stays"))))
+        print("\n".join("    " + line[-150:] for line in log().split("\n") if "pt-auto" in line and any(word in line for word in ("over ", "stays", "clearly"))))
     print("не сошлось: " + ", ".join(net.failed) if net.failed else f"всё верно; журналы ядер — {net.WORK}")
     sys.exit(bool(net.failed))
 

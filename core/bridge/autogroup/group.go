@@ -744,31 +744,37 @@ func (g *Group) answered(ctx context.Context, held int, delay time.Duration, why
 	if ctx.Err() != nil {
 		return
 	}
-	if best.server >= 0 && isAhead(best.delay, delay) {
+	isBetter := best.server >= 0 && isAhead(best.delay, delay)
+	if isBetter {
 		var answers bool
 		best.delay, delay, answers = g.again(ctx, best, held, delay, limit)
 		if !answers || ctx.Err() != nil {
 			return
 		}
-		g.access.Lock()
-		isLoaded := float64(g.received()-received) >= loadedLeast*time.Since(asked).Seconds()
-		g.access.Unlock()
-		if isAhead(best.delay, delay) && !isLoaded {
-			g.move(held, best, false)
-			return
-		}
+		isBetter = isAhead(best.delay, delay)
 	}
 	g.access.Lock()
-	// None is better: that is what it takes on this network now.
+	isLoaded := float64(g.received()-received) >= loadedLeast*time.Since(asked).Seconds()
 	g.compared(now)
-	g.usually = delay
+	if !isLoaded {
+		// None is better: that is what it takes on this network now.
+		g.usually = delay
+	}
 	g.access.Unlock()
-	g.logger.Info("none is clearly faster than ", g.tags[held], ", ", delay.Milliseconds(), " ms")
+	switch {
+	case isBetter && isLoaded:
+		g.logger.Info(g.tags[best.server], " answers sooner than ", g.tags[held], ", but that one is busy with a large download: it stays")
+	case isBetter:
+		g.move(held, best, false)
+	default:
+		g.logger.Info("none is clearly faster than ", g.tags[held], ", ", delay.Milliseconds(), " ms")
+	}
 }
 
 // again asks both a few times more, side by side: among ten servers as good as the one in use, one has a good moment at
 // almost every search. So its first answer, the soonest of ten, does not count; the best of these does. Of the one in use
-// the best of all does. False: that one does not answer any more, which is another matter.
+// the best of all does, and once it has answered about as soon as the other ever did that is that. False: it does not
+// answer any more, which is another matter.
 func (g *Group) again(ctx context.Context, best answer, held int, delay, limit time.Duration) (ahead, own time.Duration, answers bool) {
 	ahead, own = limit, delay
 	for range rounds {
@@ -793,6 +799,9 @@ func (g *Group) again(ctx context.Context, best answer, held int, delay, limit t
 		tests.Wait()
 		if failed != nil {
 			return
+		}
+		if !isAhead(min(best.delay, ahead), own) {
+			break
 		}
 	}
 	return ahead, own, true

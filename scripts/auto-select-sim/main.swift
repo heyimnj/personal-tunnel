@@ -146,7 +146,8 @@ case "inside-choice":
     at(28) { reloads.append(app.reloads); say("turned off"); app.auto.turn(false) }
     at(34) { reloads.append(app.reloads); say("turned on"); app.auto.turn(true) }
     at(40) { reloads.append(app.reloads); say("also when there is a faster one"); app.auto.choice.switching = .faster }
-    end(46) { [("loaded only when it had to be: \(reloads + [app.reloads])", reloads + [app.reloads] == [0, 0, 1, 2, 3, 4]), ("no change", app.changes.isEmpty)] }
+    at(46) { reloads.append(app.reloads); say("looks for one every half an hour"); app.auto.choice.interval = 30 }
+    end(52) { [("loaded only when it had to be: \(reloads + [app.reloads])", reloads + [app.reloads] == [0, 0, 1, 2, 3, 4, 5]), ("no change", app.changes.isEmpty)] }
 case "chained":
     // The server in use goes through another one: it is not left even when it is silent, until it goes by itself again.
     start(); at(6) { app.chain("a1", after: "b6") }; at(10) { net.die(["a1"]) }
