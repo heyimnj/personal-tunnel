@@ -473,10 +473,7 @@ private final class ResultBox: @unchecked Sendable {
     }
 }
 
-struct LatencyEntry: Equatable {
-    var result: ProbeResult
-    var date: Date
-}
+typealias LatencyEntry = KeptPings.Ping
 
 struct LatencyProgress: Equatable {
     var running = false
@@ -486,37 +483,48 @@ struct LatencyProgress: Equatable {
 
 /// Keeps ping results and runs tests. Results reach the lists in batches.
 final class LatencyService {
-    /// Key: `subscriptionID:tag`.
-    private(set) var results: [String: LatencyEntry] = [:] { didSet { edition += 1 } }
+    /// Key: `subscriptionID:tag`. 5.0 beta 9 (the owner): it begins with what the pings of the last hour said (`kept`).
+    private(set) var results: [String: LatencyEntry] { didSet { edition += 1 } }
     /// Another one with every result that comes or goes.
     private(set) var edition = 0
     /// 3.6.21 (the owner: analytics showed «timeout» instead of the delay): the
     /// last answer of each server, kept when a later test fails.
     /// 3.6.24 (the owner: after a launch the delay tile stayed empty until a new
-    /// test): kept across launches, «ms» and seconds since 1970 per key.
-    private var lastDelays: [String: LatencyEntry] = LatencyService.storedDelays() {
-        didSet { LatencyService.storeDelays(lastDelays) }
-    }
-    private static let lastDelaysKey = "pt.latency.lastDelays"
+    /// test): kept across launches. 5.0 beta 9: those that did not answer as well.
+    private var kept: KeptPings
+    private static let answersKey = "pt.latency.lastDelays", silencesKey = "pt.latency.lastFailures"
+    /// What is older was kept from an earlier launch.
+    private let began = Date()
 
-    private static func storedDelays() -> [String: LatencyEntry] {
-        guard let raw = UserDefaults.standard.dictionary(forKey: lastDelaysKey) as? [String: [Double]] else { return [:] }
-        var result: [String: LatencyEntry] = [:]
-        for (key, value) in raw where value.count == 2 {
-            result[key] = LatencyEntry(result: .delay(Int(value[0])), date: Date(timeIntervalSince1970: value[1]))
-        }
-        return result
+    init() {
+        let defaults = Prefs.defaults
+        kept = KeptPings(answers: defaults.dictionary(forKey: Self.answersKey) as? [String: [Double]] ?? [:],
+                         silences: defaults.dictionary(forKey: Self.silencesKey) as? [String: String] ?? [:])
+        results = kept.last()
     }
 
-    private static func storeDelays(_ delays: [String: LatencyEntry]) {
-        // Only the last day's: older ones are of no session now.
-        let day = Date().addingTimeInterval(-86400)
-        var raw: [String: [Double]] = [:]
-        for (key, entry) in delays where entry.date > day {
-            if case let .delay(value) = entry.result { raw[key] = [Double(value), entry.date.timeIntervalSince1970] }
+    private var storing = false
+
+    /// 5.0 beta 9 (the owner: «Analytics» lagged once, as a ping was looked at): once for all that come within a second, and
+    /// off the main thread. Each answer had the whole table written anew: with 900 servers tested, 900 times.
+    private func storeSoon() {
+        guard !storing else { return }
+        storing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            self?.storing = false
+            self?.store()
         }
-        UserDefaults.standard.set(raw, forKey: lastDelaysKey)
     }
+
+    private func store() {
+        let kept = kept
+        Prefs.write { defaults in
+            let (answers, silences) = kept.stored()
+            defaults.set(answers.isEmpty ? nil : answers, forKey: Self.answersKey)
+            defaults.set(silences.isEmpty ? nil : silences, forKey: Self.silencesKey)
+        }
+    }
+
     /// Keys changed by the last batch.
     let changed = Observable<Set<String>>([])
     let progress = Observable(LatencyProgress())
@@ -541,7 +549,10 @@ final class LatencyService {
     func entry(_ subscription: Int64, _ tag: String) -> LatencyEntry? { results[LatencyService.key(subscription, tag)] }
 
     /// The server's last delay that came back, whatever came after it.
-    func lastDelay(_ subscription: Int64, _ tag: String) -> LatencyEntry? { lastDelays[LatencyService.key(subscription, tag)] }
+    func lastDelay(_ subscription: Int64, _ tag: String) -> LatencyEntry? { kept.answers[LatencyService.key(subscription, tag)] }
+
+    /// Whether a ping of it has ended since the app was opened.
+    func isTested(_ subscription: Int64, _ tag: String) -> Bool { entry(subscription, tag).map { $0.date >= began } ?? false }
 
     func isTesting(_ subscription: Int64, _ tag: String) -> Bool { testing.contains(LatencyService.key(subscription, tag)) }
 
@@ -713,18 +724,19 @@ final class LatencyService {
                     var keys = Set<String>()
                     for (tag, result) in batch {
                         let key = subscription.map { LatencyService.key($0, tag) } ?? tag
-                        self.results[key] = LatencyEntry(result: result, date: Date())
+                        let entry = LatencyEntry(result: result, date: Date())
+                        self.results[key] = entry
+                        self.kept.take(entry, for: key)
                         // 3.8 (PTLab 2.33): the day's history for «Надёжность за сутки».
                         if case let .delay(value) = result { ReliabilityStore.record(key, delay: value) } else { ReliabilityStore.record(key, delay: nil) }
                         switch result {
-                        case .delay:
-                            self.answered += 1
-                            self.lastDelays[key] = self.results[key]
+                        case .delay: self.answered += 1
                         case let .failed(reason): self.tally[reason, default: 0] += 1
                         }
                         self.testing.remove(key)
                         keys.insert(key)
                     }
+                    self.storeSoon()
                     var progress = self.progress.value
                     progress.done += batch.count
                     self.progress.value = progress
@@ -863,7 +875,8 @@ final class LatencyService {
     func forget(_ subscription: Int64, _ server: String) {
         let key = LatencyService.key(subscription, server)
         results[key] = nil
-        lastDelays[key] = nil
+        kept.forget(key)
+        storeSoon()
         FailureNotes.shared.clear(key)
         changed.value = [key]
     }
@@ -873,7 +886,9 @@ final class LatencyService {
         cancel()
         let keys = Set(results.keys)
         results = [:]
-        lastDelays = [:]
+        kept = KeptPings()
+        store()
+        ReliabilityStore.erase()
         FailureNotes.shared.clearAll()
         if !keys.isEmpty { changed.value = keys }
     }

@@ -194,6 +194,8 @@ final class App {
             self?.core.setInBackground(false)
             self?.returnedToApp()
         }
+        // Not before: the iPhone may be locked as iOS gets the app ready.
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in ReliabilityStore.readAhead() }
         // 3.2.9: no status stream from the extension while nobody looks at it.
         NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.core.setInBackground(true)

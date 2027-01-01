@@ -4,32 +4,78 @@ import TunnelCore
 /// 3.8 (PTLab 2.33, the owner's note): every ping result, kept a day per server, for
 /// «Надёжность за сутки» on the server's page. Its key `pt.lab.*` keeps it out of
 /// the backup (a day's history, nothing to restore).
+///
+/// 5.0 beta 9 (the owner: «Analytics» lagged once, as a ping was looked at): a day of pings of all the servers was read, and
+/// put into words again after each one, on the main thread.
 enum ReliabilityStore {
     private static let key = "pt.lab.reliability"
     private static var cached: ReliabilityLog?
+    /// Pings that have come before the day's history was there.
+    private static var early: [(key: String, delay: Int?, date: Date)] = []
+    private static var reading = false
     private static var saveScheduled = false
 
+    /// For a server's page, which does not wait: it is there soon after the app has come up (`readAhead`).
     static var log: ReliabilityLog {
         if let cached { return cached }
-        let loaded = Prefs.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ReliabilityLog.self, from: $0) } ?? ReliabilityLog()
-        cached = loaded
-        return loaded
+        return take(read())
+    }
+
+    static func readAhead() {
+        guard cached == nil, !reading else { return }
+        reading = true
+        DispatchQueue.global(qos: .utility).async {
+            let log = read()
+            DispatchQueue.main.async { take(log) }
+        }
+    }
+
+    private static func read() -> ReliabilityLog {
+        Prefs.defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(ReliabilityLog.self, from: $0) } ?? ReliabilityLog()
+    }
+
+    @discardableResult
+    private static func take(_ read: ReliabilityLog) -> ReliabilityLog {
+        reading = false
+        // It may have been asked for, or erased, meanwhile.
+        if let cached { return cached }
+        var log = read
+        for ping in early { log.record(ping.key, delay: ping.delay, at: ping.date) }
+        early = []
+        cached = log
+        return log
     }
 
     static func record(_ key: String, delay: Int?) {
-        var log = self.log
-        log.record(key, delay: delay)
-        cached = log
+        if cached == nil {
+            early.append((key, delay, Date()))
+            readAhead()
+        } else {
+            cached?.record(key, delay: delay)
+        }
         // Written once for a batch of results, not for each.
         guard !saveScheduled else { return }
         saveScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             saveScheduled = false
-            var log = self.log
-            log.prune()
-            cached = log
-            Prefs.defaults.set(try? JSONEncoder().encode(log), forKey: self.key)
+            store()
         }
+    }
+
+    private static func store() {
+        let now = log
+        Prefs.write { defaults in
+            var log = now
+            log.prune()
+            defaults.set(log.servers.isEmpty ? nil : (try? JSONEncoder().encode(log)), forKey: key)
+        }
+    }
+
+    /// «Удалить все данные».
+    static func erase() {
+        early = []
+        cached = ReliabilityLog()
+        store()
     }
 
     #if LAB

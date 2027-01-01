@@ -15,7 +15,7 @@ public enum SettingsBackup {
         "vpndirect.subscription.hwid", "vpndirect.subscription.hwid.v2",
         "pt.appLock", "personal.fontFile", "personal.fontName",
         "pt.net.probeExit", "pt.net.pausedNetwork", "pt.net.planTurn",
-        "pt.migrated.v1", "pt.refresh.build", "pt.latency.lastDelays", "pt.verboseLog",
+        "pt.migrated.v1", "pt.refresh.build", "pt.latency.lastDelays", "pt.latency.lastFailures", "pt.verboseLog",
     ]
 
     /// The settings worth keeping, out of everything the app stores.

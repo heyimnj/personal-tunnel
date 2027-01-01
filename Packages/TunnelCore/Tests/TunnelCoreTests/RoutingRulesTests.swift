@@ -518,6 +518,63 @@ final class SettingsBackupTests: XCTestCase {
     }
 }
 
+final class KeptPingsTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_767_269_000)
+    private func ping(_ result: ProbeResult, _ minutesAgo: Double) -> KeptPings.Ping { .init(result: result, date: now.addingTimeInterval(-minutesAgo * 60)) }
+    private func again(_ kept: KeptPings, _ minutesLater: Double = 0) -> KeptPings {
+        let then = now.addingTimeInterval(minutesLater * 60), stored = kept.stored(now: then)
+        return KeptPings(answers: stored.answers, silences: stored.silences, now: then)
+    }
+
+    /// What the lists show after the app was closed: an hour, whatever the ping said.
+    func testAnHourInTheLists() {
+        var kept = KeptPings()
+        kept.take(ping(.delay(120), 50), for: "1:a")
+        kept.take(ping(.failed(.timeout), 50), for: "1:b b")
+        kept.take(ping(.delay(80), 70), for: "1:c")
+        kept.take(ping(.failed(.reality), 70), for: "1:d")
+        XCTAssertEqual(again(kept).last(now: now), ["1:a": ping(.delay(120), 50), "1:b b": ping(.failed(.timeout), 50)])
+        XCTAssertEqual(again(kept, 11).last(now: now.addingTimeInterval(11 * 60)), [:])
+    }
+
+    /// One that has fallen silent is not shown by its answer from before; its last answer is known all the same, for a day.
+    func testTheLastOneCounts() {
+        var kept = KeptPings()
+        kept.take(ping(.delay(120), 50), for: "a")
+        kept.take(ping(.failed(.refused), 10), for: "a")
+        XCTAssertEqual(again(kept).last(now: now), ["a": ping(.failed(.refused), 10)])
+        XCTAssertEqual(again(kept).answers, ["a": ping(.delay(120), 50)])
+        // The silence is over an hour old: its answer, older still, does not come back in the lists.
+        XCTAssertEqual(again(kept, 55).last(now: now.addingTimeInterval(55 * 60)), [:])
+        kept.take(ping(.delay(90), 5), for: "a")
+        XCTAssertEqual(again(kept).last(now: now), ["a": ping(.delay(90), 5)])
+        XCTAssertEqual(again(kept).silences, [:])
+        XCTAssertEqual(again(kept, 24 * 60).answers, [:])
+    }
+
+    func testForgotten() {
+        var kept = KeptPings()
+        kept.take(ping(.delay(120), 5), for: "a")
+        kept.take(ping(.failed(.dns), 1), for: "a")
+        kept.forget("a")
+        XCTAssertTrue(kept.isEmpty)
+        XCTAssertTrue(kept.stored(now: now).answers.isEmpty && kept.stored(now: now).silences.isEmpty)
+    }
+
+    /// What 5.0 beta 8 has left behind, and what is no ping at all. A clock set back does not keep one for ever.
+    func testWhatIsStored() {
+        let time = now.timeIntervalSince1970
+        let kept = KeptPings(answers: ["a": [45, time - 60], "b": [45], "c": [.infinity, time], "d": [45, time + 90 * 60]],
+                             silences: ["e": "timeout \(Int(time) - 60)", "f": "nonsense \(Int(time))", "g": "", "h": "dns"], now: now)
+        XCTAssertEqual(kept.last(now: now), ["a": ping(.delay(45), 1), "e": ping(.failed(.timeout), 1)])
+        XCTAssertEqual(Set(kept.answers.keys), ["a", "d"])
+    }
+
+    func testNotInTheBackup() {
+        XCTAssertTrue(SettingsBackup.settings(from: ["pt.latency.lastDelays": ["a": [1.0, 2.0]], "pt.latency.lastFailures": ["a": "dns 1"]]).isEmpty)
+    }
+}
+
 final class ReliabilityTests: XCTestCase {
     func testSummary() throws {
         var log = ReliabilityLog()

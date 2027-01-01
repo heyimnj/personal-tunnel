@@ -75,6 +75,7 @@ final class LatencyService {
     static func key(_ s: Int64, _ t: String) -> String { "\(s):\(t)" }
     func entry(_ s: Int64, _ t: String) -> LatencyEntry? { results[Self.key(s, t)] }
     func lastDelay(_ s: Int64, _ t: String) -> LatencyEntry? { last[Self.key(s, t)] }
+    func isTested(_ s: Int64, _ t: String) -> Bool { entry(s, t) != nil }
     func cancel() {
         generation += 1; left = []
         if progress.value.running { progress.value = LatencyProgress() }

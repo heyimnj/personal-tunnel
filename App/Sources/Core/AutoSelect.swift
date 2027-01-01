@@ -447,7 +447,7 @@ final class AutoSelect {
 
     /// Its delay is shown beside it, on Home and in the panel.
     private func testInUse(_ state: TunnelState) {
-        guard state == .connected, isOn, let current, app.latency.entry(current.subscription, current.server) == nil,
+        guard state == .connected, isOn, let current, !app.latency.isTested(current.subscription, current.server),
               let subscription = app.library.subscription(current.subscription), let node = subscription.node(current.server) else { return }
         app.ping(node: node, in: subscription)
     }

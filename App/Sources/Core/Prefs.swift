@@ -301,6 +301,9 @@ enum Prefs {
     /// One after another, the last one last.
     private static let writing = DispatchQueue(label: "personaltunnel.settings", qos: .userInitiated)
 
+    /// 5.0 beta 9: what takes long to put into words, written the same way.
+    static func write(_ work: @escaping (UserDefaults) -> Void) { writing.async { work(defaults) } }
+
     /// What is still being written is there: before the settings are read, or changed, past this enum.
     static func settle() { writing.sync {} }
 
