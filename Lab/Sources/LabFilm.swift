@@ -1819,8 +1819,8 @@ enum LabFilm {
         exit(0)
     }
 
-    /// Chosen in a row's menu.
     /// «Отпечаток»: what it says without a choice, its menu, and another one chosen.
+    @MainActor
     private static func fingerprint(_ value: String, in page: FormViewController) async {
         guard let path = row(L("Отпечаток"), of: page), case let .picker(_, options, get, _) = page.sections[path.section].rows[path.row].bare else {
             return print("FILM: no fingerprint on «\(page.title ?? "")»")
@@ -1833,6 +1833,7 @@ enum LabFilm {
         await pause(1.6)
     }
 
+    /// Chosen in a row's menu.
     private static func pick(_ value: String, at path: IndexPath, of page: FormViewController) {
         guard case let .picker(_, _, _, set) = page.sections[path.section].rows[path.row].bare else { return print("FILM: no choice at \(path)") }
         set(value)
