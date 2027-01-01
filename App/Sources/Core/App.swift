@@ -847,26 +847,31 @@ final class App {
         (library.selectedNodeID(in: active).map { [.init(subscription: active.id, server: $0)] } ?? []) + store.tunnelOptions(on: active).rules.compactMap(\.via)
     }
 
-    // MARK: A server behind another one (5.0 beta 8, `ServerChains`)
+    // MARK: What is set for a server beside its subscription (`ServerOwnForm`)
 
-    /// The server goes through this one first, or by itself again. A tunnel that runs it goes over at once; `edited`: the
-    /// server itself is being changed too, and that will do it.
-    func chain(node: String, in id: Int64, after first: ServerChains.Key?, edited: Bool = false) {
+    /// The server it goes through first (5.0 beta 8, `ServerChains`), and the fingerprint of its own (beta 9,
+    /// `OwnFingerprints`); nil: by itself, and as all. A tunnel that runs it goes over at once; `edited`: the server itself is
+    /// being changed too, and that will do it.
+    func set(first: ServerChains.Key?, fingerprint: String?, of node: String, in id: Int64, edited: Bool = false) {
         let key = ServerChains.Key(subscription: id, server: node)
-        guard Prefs.chains[key] != first else { return }
-        Prefs.chains[key] = first
-        chainsChanged.fire()
+        let moved = Prefs.chains[key] != first
+        guard moved || Prefs.ownFingerprints[key] != fingerprint else { return }
+        Prefs.ownFingerprints[key] = fingerprint
+        if moved {
+            Prefs.chains[key] = first
+            chainsChanged.fire()
+        }
         if !edited, let active = library.activeSubscription {
             if active.id == id, library.selectedNodeID(in: active) == node {
                 applySelection(changed: true)
-            } else if runningKeys(on: active).contains(key) {
+            } else if runningKeys(on: active).contains(where: { $0 == key || Prefs.chains[$0] == key }) {
                 reloadTunnel()
             } else {
                 storeForNextStart()
             }
         }
-        // «Автовыбор» rests on such a server, and passes it by.
-        auto.chainsChanged()
+        // «Автовыбор» rests on a server behind another one, and passes it by.
+        if moved { auto.chainsChanged() }
         // Its last ping was of another way. The next one waits for the tunnel to be on this one.
         latency.forget(id, node)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
@@ -1032,7 +1037,7 @@ final class App {
         let wasActive = library.activeSubscription?.id == id && (networks.usual.map { $0.subscription == id } ?? true)
         let before = library.subscription(id), knew = tunnelKnows(id)
         store.update { $0.remove(subscription: id) }
-        forgetChains { $0.subscription == id }
+        forgetOwn { $0.subscription == id }
         networks.serversChanged()
         if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if knew { reloadTunnel() } else { storeForNextStart() }
         if let before {
@@ -1041,9 +1046,11 @@ final class App {
         }
     }
 
-    /// The chains of servers their owner has deleted go with them; one whose first server is gone does not.
-    private func forgetChains(_ gone: (ServerChains.Key) -> Bool) {
-        var chains = Prefs.chains
+    /// What was set for servers their owner has deleted goes with them; a chain whose first server is gone does not.
+    private func forgetOwn(_ gone: (ServerChains.Key) -> Bool) {
+        var chains = Prefs.chains, fingerprints = Prefs.ownFingerprints
+        fingerprints.forget(gone)
+        if fingerprints != Prefs.ownFingerprints { Prefs.ownFingerprints = fingerprints }
         chains.forget(gone)
         guard chains != Prefs.chains else { return }
         Prefs.chains = chains
@@ -1056,7 +1063,7 @@ final class App {
         subscription.nodes.removeAll { $0.id == tag }
         if subscription.nodes.isEmpty { delete(subscription: id); return }
         store.update { $0.replace(subscription) }
-        forgetChains { $0 == .init(subscription: id, server: tag) }
+        forgetOwn { $0 == .init(subscription: id, server: tag) }
         networks.serversChanged()
         if tunnelKnows(id) { reloadTunnel() } else { storeForNextStart() }
         noteLostRuleServer(before: before)

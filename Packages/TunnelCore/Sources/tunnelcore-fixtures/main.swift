@@ -323,6 +323,16 @@ for (name, mode) in [("vpn", TrafficMode.vpn), ("direct", .direct)] {
 let allPlain = Subscription(id: 1, name: "all", nodes: NodeAssembler.assemble(try samples.flatMap { try $0.1.map(ShareLink.parse) } + ContentImporter.parse(xray).nodes)
     .filter { XrayBacked.promoted($0).type != XrayBacked.type && !$0.members.contains { $0["type"]?.stringValue == XrayBacked.type } })
 for name in ServerDraft.fingerprints { try write("tls-fingerprint-" + name, allPlain) { $0.tlsFingerprint = name } }
+// 5.0 beta 9: one of its own for every server, each of them in turn, and none at all.
+let ownChoices = ServerDraft.fingerprints + [CommonFingerprint.none]
+for name in ["own", CommonFingerprint.none] {
+    try write("tls-fingerprint-" + name, allPlain) { options in
+        options.tlsFingerprint = "safari"
+        for (index, node) in allPlain.nodes.enumerated() {
+            options.ownFingerprints[.init(subscription: 1, server: node.id)] = name == "own" ? ownChoices[index % ownChoices.count] : name
+        }
+    }
+}
 // 5.0 beta 8: a network without the VPN; the rules, the blocking and the panels stay.
 try write("tunnel-network-direct", try samples[0].1.map(ShareLink.parse)) { options in
     options.direct = true

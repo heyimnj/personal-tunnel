@@ -43,8 +43,9 @@ final class ServerEditorViewController: FormViewController {
     var write: ((ServerDraft) throws -> JSONValue)?
     /// Presented on its own (closes itself) or pushed inside another editor (goes back).
     var dismissesItself = true
-    /// 5.0 beta 8: the server that goes before this one, once it stands in the lists.
-    private var chain: ServerChainForm?
+    /// 5.0 beta 8: what is set for it beside its subscription, once it stands in the lists: the server that goes before it,
+    /// and (beta 9) its fingerprint.
+    private var own: ServerOwnForm?
 
     /// `key`: the server's place in the lists.
     static func wrapped(_ draft: ServerDraft = ServerDraft(), original: JSONValue? = nil, title: String, key: ServerChains.Key? = nil,
@@ -52,8 +53,8 @@ final class ServerEditorViewController: FormViewController {
                         onSave: @escaping (JSONValue, String) -> Void) -> UINavigationController {
         let editor = ServerEditorViewController(draft, original: original, title: title, onSave: onSave)
         editor.write = write
-        editor.chain = key.map { key in
-            ServerChainForm(key, in: editor) { [weak editor] in
+        editor.own = key.map { key in
+            ServerOwnForm(key, in: editor) { [weak editor] in
                 guard var node = App.shared.library.subscription(key.subscription)?.node(key.server), var outbound = try? editor?.made() else { return nil }
                 outbound["tag"] = .string(node.id)
                 node.outbound = outbound
@@ -81,7 +82,7 @@ final class ServerEditorViewController: FormViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        chain?.measure()
+        own?.measure()
     }
 
     override func dockActions() -> [InfoLook.Action] {
@@ -98,7 +99,7 @@ final class ServerEditorViewController: FormViewController {
             let name = draft.name.trimmingCharacters(in: .whitespaces)
             // 5.0 beta 8: one nothing was changed in stays as its provider gave it, its link with it.
             let changed = original == nil || draft != before
-            chain?.save(edited: changed)
+            own?.save(edited: changed)
             if changed { onSave(outbound, name.isEmpty ? draft.host : name) }
             Haptics.result(true)
             if dismissesItself { dismiss(animated: true) } else { navigationController?.popViewController(animated: true) }
@@ -145,7 +146,7 @@ final class ServerEditorViewController: FormViewController {
                 .symbol("tag", .field(title: L("Название"), placeholder: L("Необязательно"), get: { [weak self] in self?.draft.name ?? "" },
                                       set: { [weak self] in self?.draft.name = $0 }, keyboard: .default)),
             ]),
-        ] + [chain?.section()].compactMap { $0 } + [
+        ] + [own?.section()].compactMap { $0 } + [
             FormSection([
                 picker("arrow.triangle.swap", L("Протокол"), ServerDraft.Proto.allCases.map { ($0.rawValue, $0.title) },
                        get: { $0.proto.rawValue }, set: { $0.proto = ServerDraft.Proto(rawValue: $1) ?? .vless }),
@@ -206,6 +207,7 @@ final class ServerEditorViewController: FormViewController {
         }
 
         var tls: [FormRow] = []
+        var note: String?
         if proto.hasTransport {
             tls.append(picker("shield.lefthalf.filled", L("Защита"), [("none", L("Нет")), ("tls", "TLS"), ("reality", "Reality")],
                               get: { $0.security.rawValue }, set: { $0.security = ServerDraft.Security(rawValue: $1) ?? .tls }))
@@ -216,7 +218,13 @@ final class ServerEditorViewController: FormViewController {
                 tls.append(field("key.horizontal", L("Публичный ключ"), "", \.publicKey, long: true))
                 tls.append(field("person.text.rectangle", "Short ID", L("Необязательно"), \.shortID))
             }
-            if proto.hasTransport {
+            if let own {
+                if let fingerprint = own.fingerprintRow() {
+                    tls.append(fingerprint.row)
+                    note = fingerprint.note
+                }
+            } else if proto.hasTransport, dismissesItself {
+                // A new server: the fingerprint is its own. (One of a group goes by the group's.)
                 // Reality needs a uTLS fingerprint; TLS can go without one.
                 let none: [(value: String, title: String)] = draft.security == .reality ? [] : [("", L("Нет"))]
                 tls.append(picker("hand.raised", L("Отпечаток"), none + ServerDraft.fingerprints.map { ($0, Self.fingerprintTitle($0)) },
@@ -227,12 +235,14 @@ final class ServerEditorViewController: FormViewController {
                 if draft.allowsInsecure { tls.append(toggle("exclamationmark.shield", L("Не проверять сертификат"), \.insecure)) }
             }
         }
-        if !tls.isEmpty { sections.append(FormSection("TLS", tls)) }
+        if !tls.isEmpty { sections.append(FormSection("TLS", footer: note, tls)) }
         return sections
     }
 
     static func fingerprintTitle(_ value: String) -> String {
         switch value {
+        case "": return L("Нет")
+        case CommonFingerprint.none: return L("Без отпечатка")
         case "ios": return "iOS"
         case "qq": return "QQ"
         case "random": return L("Случайный")
@@ -250,8 +260,8 @@ final class GroupEditorViewController: FormViewController {
     private var name: String
     private let node: ServerNode
     private let onSave: (JSONValue, [JSONValue], String) -> Void
-    /// 5.0 beta 8: the server that goes before each one of the group.
-    private lazy var chain = ServerChainForm(key, in: self) { [weak self] in self?.edited }
+    /// 5.0 beta 8: the server that goes before each one of the group, and (beta 9) the fingerprint of them all.
+    private lazy var own = ServerOwnForm(key, in: self) { [weak self] in self?.edited }
     private let key: ServerChains.Key
 
     static func wrapped(node: ServerNode, key: ServerChains.Key, onSave: @escaping (JSONValue, [JSONValue], String) -> Void) -> UINavigationController {
@@ -275,7 +285,7 @@ final class GroupEditorViewController: FormViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        chain.measure()
+        own.measure()
     }
 
     /// The group as the form has it.
@@ -303,7 +313,7 @@ final class GroupEditorViewController: FormViewController {
         var sections = [FormSection([
             .symbol("tag", .field(title: L("Название"), placeholder: "", get: { [weak self] in self?.name ?? "" },
                                   set: { [weak self] in self?.name = $0 }, keyboard: .default)),
-        ]), chain.section()]
+        ]), own.section()] + [own.fingerprintSection()].compactMap { $0 }
         let tags = members.compactMap { $0["tag"]?.stringValue }
         let rows: [FormRow] = members.compactMap { member in
             guard let tag = member["tag"]?.stringValue else { return nil }
@@ -358,20 +368,20 @@ final class GroupEditorViewController: FormViewController {
         }
         let name = name.trimmingCharacters(in: .whitespaces)
         let changed = outbound != node.outbound || members != node.members || name != node.name
-        chain.save(edited: changed)
+        own.save(edited: changed)
         if changed { onSave(outbound, members, name) }
         Haptics.result(true)
         dismiss(animated: true)
     }
 }
 
-/// «Редактировать» on a server no form describes (5.0 beta 8; its name alone was asked for before): the name, and the server
-/// that goes before it.
+/// «Редактировать» on a server no form describes (5.0 beta 8; its name alone was asked for before): the name, the server
+/// that goes before it, and its fingerprint.
 final class ServerNameViewController: FormViewController {
     private let node: ServerNode
     private let key: ServerChains.Key
     private var name: String
-    private lazy var chain = ServerChainForm(key, in: self) { nil }
+    private lazy var own = ServerOwnForm(key, in: self) { nil }
 
     static func wrapped(node: ServerNode, key: ServerChains.Key) -> UINavigationController { .editing(ServerNameViewController(node, key)) }
 
@@ -390,21 +400,21 @@ final class ServerNameViewController: FormViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        chain.measure()
+        own.measure()
     }
 
     override func build() -> [FormSection] {
         [FormSection([
             .symbol("tag", .field(title: L("Название"), placeholder: "", get: { [weak self] in self?.name ?? "" },
                                   set: { [weak self] in self?.name = $0 }, keyboard: .default)),
-        ]), chain.section()]
+        ]), own.section()] + [own.fingerprintSection()].compactMap { $0 }
     }
 
     private func save() {
         view.endEditing(true)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, name != node.name { App.shared.rename(node: node.id, in: key.subscription, to: name) }
-        chain.save(edited: false)
+        own.save(edited: false)
         Haptics.result(true)
         dismiss(animated: true)
     }

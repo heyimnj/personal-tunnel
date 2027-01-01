@@ -37,6 +37,9 @@ final class ServerInspectorViewController: FormViewController {
         Prefs.chains[.init(subscription: subscriptionID, server: tag)].map { ServerMenu.title($0) ?? L("Сервера больше нет") }
     }
 
+    /// 5.0 beta 9: what its connections begin like in place of its own fingerprint; nil: of that.
+    private var fingerprint: String? { Prefs.ownFingerprints[.init(subscription: subscriptionID, server: tag)] ?? Prefs.tlsFingerprint }
+
     override func build() -> [FormSection] {
         guard let pair = current else { return [FormSection([.note(L("Сервер не найден."))])] }
         let (subscription, node) = pair
@@ -47,7 +50,7 @@ final class ServerInspectorViewController: FormViewController {
         // PTLab 3.21 (the owner chose А for everything but the server's info, which is Б).
         if look != .off { return composed(subscription, node, name: name, tiles: look == .summary) }
         var facts: [FormRow] = [sign("network", .value(title: L("Протокол"), detail: { node.facts.summary }))]
-        for (title, value) in ServerInspection.details(node) { facts.append(sign("tag", .value(title: title, detail: { value }))) }
+        for (title, value) in ServerInspection.details(node, fingerprint: fingerprint) { facts.append(sign("tag", .value(title: title, detail: { value }))) }
         if let first { facts.append(sign("link", .value(title: L("Первый сервер"), detail: { first }))) }
         facts.append(sign("timer", .value(title: L("Задержка"), detail: { [subscriptionID, tag] in
             if App.shared.latency.isTesting(subscriptionID, tag) { return L("проверяется…") }
@@ -152,7 +155,7 @@ final class ServerInspectorViewController: FormViewController {
                 sections.append(FormSection(L("Надёжность за сутки"), [.custom(height: 44) { ReliabilityBars(hours: summary.hours) }]))
             }
         }
-        var facts: [FormRow] = ServerInspection.details(node).map { title, value in .value(title: title, detail: { value }) }
+        var facts: [FormRow] = ServerInspection.details(node, fingerprint: fingerprint).map { title, value in .value(title: title, detail: { value }) }
         if let first { facts.append(.value(title: L("Первый сервер"), detail: { first })) }
         facts.append(.value(title: L("Сертификат"), detail: { ServerInspection.certificateCheck(node) }))
         sections.append(FormSection(name, facts))

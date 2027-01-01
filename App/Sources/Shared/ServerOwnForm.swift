@@ -1,15 +1,20 @@
 import TunnelCore
 import UIKit
 
-/// «Цепочка» in a server's form (5.0 beta 8, the owner, 30.12): which server stands before this one. Each has its own, and
-/// none unless one is chosen. The choice is tried at once, before it is saved: how long the whole way takes, or which of the
-/// two does not answer.
-final class ServerChainForm {
+/// What a server's form holds beside the server itself. Each has its own, and none unless one is chosen; neither is in the
+/// subscription, so an update leaves both as they are.
+///
+/// «Цепочка» (5.0 beta 8, the owner, 30.12): which server stands before this one. The choice is tried at once, before it is
+/// saved: how long the whole way takes, or which of the two does not answer.
+///
+/// «Отпечаток» (5.0 beta 9, the owner, 31.12): the browser the TLS connections to this server begin like.
+final class ServerOwnForm {
     typealias Key = ServerChains.Key
 
     private let server: Key
     private var first: Key?
-    /// What came of the choice; nil: it is being tried.
+    private var fingerprint: String?
+    /// What came of the first server's choice; nil: it is being tried.
     private var tried: LatencyService.Way?
     private var task: Task<Void, Never>?
     private weak var page: FormViewController?
@@ -21,6 +26,7 @@ final class ServerChainForm {
         self.page = page
         self.edited = edited
         first = Prefs.chains[server]
+        fingerprint = Prefs.ownFingerprints[server]
     }
 
     deinit { task?.cancel() }
@@ -34,7 +40,47 @@ final class ServerChainForm {
         return chains
     }
 
-    // MARK: On the page
+    // MARK: «Отпечаток»
+
+    /// The row, and what is said under it. Nil: no connection to the server begins with TLS over TCP.
+    func fingerprintRow() -> (row: FormRow, note: String)? {
+        guard let node = edited() ?? subscription?.node(server.server) else { return nil }
+        let choices = node.fingerprintChoices
+        guard !choices.isEmpty else { return nil }
+        // What the server has without a choice: its own, or the common one.
+        let usual = node.fingerprints(with: Prefs.tlsFingerprint)
+        let byDefault = usual.count == 1 ? Lf("По умолчанию (%@)", ServerEditorViewController.fingerprintTitle(usual[0])) : L("По умолчанию")
+        let row = FormRow.symbol("hand.raised", .picker(
+            title: L("Отпечаток"), options: [("", byDefault)] + choices.map { ($0, ServerEditorViewController.fingerprintTitle($0)) },
+            get: { [weak self] in
+                guard let chosen = self?.fingerprint else { return "" }
+                // Chosen before the server became a REALITY one, say: what comes of it.
+                return choices.contains(chosen) ? chosen : node.fingerprints(with: chosen).first ?? ""
+            },
+            set: { [weak self] value in
+                guard let self else { return }
+                self.fingerprint = value.isEmpty ? nil : value
+                // The menu closes into its row first.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.measure() }
+            }))
+        var note = [node.isGroup ? L("Отпечаток — на какой браузер похоже начало соединения с серверами группы.") : L("Отпечаток — на какой браузер похоже начало соединения с сервером.")]
+        if node.hasReality {
+            note.append(choices.count == 2 ? L("REALITY понимает только Chrome и Firefox.") : L("Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome."))
+        }
+        if node.hasPartsWithoutFingerprint { note.append(L("На Hysteria 2, TUIC и WireGuard не действует.")) }
+        switch (Prefs.tlsFingerprint != nil, subscription?.url != nil) {
+        case (true, true): note.append(L("Выбор сильнее общего отпечатка из настроек и остаётся после обновления подписки."))
+        case (true, false): note.append(L("Выбор сильнее общего отпечатка из настроек."))
+        case (false, true): note.append(L("Выбор остаётся после обновления подписки."))
+        case (false, false): break
+        }
+        return (row, note.joined(separator: " "))
+    }
+
+    /// The same as a section of its own, where the page has no «TLS».
+    func fingerprintSection() -> FormSection? { fingerprintRow().map { FormSection("TLS", footer: $0.note, [$0.row]) } }
+
+    // MARK: «Цепочка»
 
     static var title: String { L("Цепочка") }
 
@@ -97,8 +143,9 @@ final class ServerChainForm {
         task?.cancel()
         guard let first, let subscription, let node = edited() ?? subscription.node(server.server), App.shared.library.problem(of: server, by: chains) == nil else { return }
         show(nil)
+        let fingerprint = fingerprint
         task = Task { @MainActor [weak self] in
-            let result = await LatencyService.measure(node, of: subscription, behind: first)
+            let result = await LatencyService.measure(node, of: subscription, behind: first, fingerprint: fingerprint)
             guard !Task.isCancelled, let self else { return }
             self.show(result)
         }
@@ -114,5 +161,5 @@ final class ServerChainForm {
     // MARK: Saving
 
     /// `edited`: the server itself is being changed too, and that reloads the tunnel.
-    func save(edited: Bool) { App.shared.chain(node: server.server, in: server.subscription, after: first, edited: edited) }
+    func save(edited: Bool) { App.shared.set(first: first, fingerprint: fingerprint, of: server.server, in: server.subscription, edited: edited) }
 }

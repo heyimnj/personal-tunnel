@@ -65,6 +65,8 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     public var direct = false
     /// 5.0 beta 8 (the owner): «Общий отпечаток TLS» for every server (`CommonFingerprint`); nil: each its own.
     public var tlsFingerprint: String?
+    /// 5.0 beta 9 (the owner): those chosen for single servers, in place of the common one and of their own.
+    public var ownFingerprints = OwnFingerprints()
     /// 5.0 beta 8 (the owner): the servers that are reached through another one (`Library.chained`).
     public var chains: [ServerChains.Chain] = []
 
@@ -250,9 +252,11 @@ public enum ConfigBuilder {
         var selectable: [String] = []
         var leaves: [String] = []
         var mtus: [Int] = []
+        let fingerprints = options.ownFingerprints.byTag(nodes, in: subscription.id)
 
         func add(_ object: JSONValue) throws {
-            let object = options.tlsFragment.apply(to: CommonFingerprint.apply(options.tlsFingerprint, to: object))
+            let fingerprint = object["tag"]?.stringValue.flatMap { fingerprints[$0] } ?? options.tlsFingerprint
+            let object = options.tlsFragment.apply(to: CommonFingerprint.apply(fingerprint, to: object))
             guard let tag = object["tag"]?.stringValue, !tag.isEmpty, let type = object["type"]?.stringValue else {
                 throw ImportError(CoreText.t("У сервера нет тега или типа: конфигурация повреждена."))
             }
@@ -693,6 +697,9 @@ public enum ConfigBuilder {
         for chain in options.chains.sorted(by: { $0.server < $1.server }) where nodes.contains(where: { $0.id == chain.server }) {
             parts.append(.array([.string(chain.server), .string(chain.problem?.rawValue ?? "")] + chain.first.flatMap { [.string($0.id), $0.outbound] + $0.members }))
         }
+        // 5.0 beta 9: and the fingerprints chosen for them.
+        let fingerprints = options.ownFingerprints.byTag(nodes + options.chains.flatMap(\.first), in: subscription.id)
+        if !fingerprints.isEmpty { parts.append(.object(fingerprints.mapValues(JSONValue.string))) }
         // FNV-1a, 64 bits: the fingerprint is kept in memory only, never written.
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
         for byte in JSONValue.array(parts).serialized().utf8 {
@@ -1098,7 +1105,7 @@ public enum ConfigBuilder {
     /// `options`: the same as the configuration beside it has.
     public static func xrayRuntime(subscription: Subscription, options: TunnelOptions = TunnelOptions(), instance: String = XrayBacked.tunnelInstance) -> JSONValue? {
         let (own, others, firsts) = servers(subscription, options)
-        return XrayBacked.runtime(own + others + firsts, instance: instance, fingerprint: options.tlsFingerprint)
+        return XrayBacked.runtime(own + others + firsts, instance: instance) { options.ownFingerprints.of($0.id, in: subscription.id) ?? options.tlsFingerprint }
     }
 
     /// sing-box's configuration and the Xray one beside it.

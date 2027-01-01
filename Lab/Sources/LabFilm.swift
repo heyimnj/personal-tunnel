@@ -1596,14 +1596,26 @@ enum LabFilm {
         await pause(2.5)
         let app = App.shared, caption = LabFilmCaption(in: window)
         if subscription(9) == nil { LabData.seedExamples(app.store) }
-        // One that no form describes.
-        if subscription(1) == nil, let found = try? ContentImporter.parse("anytls://lab-password@any.example.com:443?sni=any.example.com#Estonia%20AnyTLS") {
+        // One that no form describes, and a provider's group: REALITY, TLS and Hysteria 2.
+        let links = ["anytls://lab-password@any.example.com:443?sni=any.example.com#Estonia%20AnyTLS",
+                     "vless://00000000-0000-4000-8000-000000000001@ee1.example.com:443?encryption=none&security=reality&sni=www.example.com&fp=firefox&pbk=SbVKOEMjK0sIlbwg4akyBg5mL5KZwwB-ed4eEE7YnRc&sid=ab12&type=tcp&flow=xtls-rprx-vision#1",
+                     "vless://00000000-0000-4000-8000-000000000002@ee2.example.com:443?encryption=none&security=tls&fp=edge&type=ws&path=%2Fws&sni=ee2.example.com#2",
+                     "hysteria2://lab-password@ee3.example.com:443?sni=ee3.example.com#3"]
+        if subscription(2) == nil, let found = try? ContentImporter.parse(links.joined(separator: "\n")) {
+            let nodes = NodeAssembler.assemble(found.nodes), name = "🇪🇪 Эстония"
+            let parts = nodes.dropFirst().map { part -> JSONValue in
+                var object = part.outbound
+                object["tag"] = .string("\(name) · \(part.id)")
+                return object
+            }
+            let group = ServerNode(id: name, name: name, outbound: ["type": "urltest", "tag": .string(name), "outbounds": JSONValue(parts.compactMap { $0["tag"]?.stringValue }), "interval": "10m"],
+                                   members: parts)
             app.store.update { library in
                 let id = library.allocateID()
-                library.subscriptions.append(Subscription(id: id, name: "Лаборатория · AnyTLS", nodes: NodeAssembler.assemble(found.nodes), updatedAt: Date()))
+                library.subscriptions.append(Subscription(id: id, name: "Лаборатория · Группа", url: "https://provider.example.com/list", nodes: [nodes[0], group], updatedAt: Date()))
             }
         }
-        guard let root = window.rootViewController, let remote = subscription(9), let odd = subscription(1), let world = subscription(5) else { exit(1) }
+        guard let root = window.rootViewController, let remote = subscription(9), let odd = subscription(2), let world = subscription(5) else { exit(1) }
         Prefs.expandedSubscriptions = []
         Prefs.serversLayout = "bottom"
         TunnelController.connectTime = 1.2
@@ -1625,6 +1637,7 @@ enum LabFilm {
             app.networks.mode = .rules
             Prefs.chains = ServerChains()
             Prefs.tlsFingerprint = nil
+            Prefs.ownFingerprints = OwnFingerprints()
             app.chainsChanged.fire()
             app.select(node: behind.id, in: remote.id)
             await pause(2)
@@ -1728,6 +1741,12 @@ enum LabFilm {
                     first(answers)
                     await pause(3)
                 } else { print("FILM: no «Первый сервер»") }
+                end(editor)
+                await pause(0.6)
+                end(editor)
+                say("edit: its fingerprint")
+                await pause(1.4)
+                await fingerprint("safari", in: editor)
                 await press(done: editor)
                 await pause(1)
             } else { print("FILM: no form") }
@@ -1747,6 +1766,24 @@ enum LabFilm {
             await pause(2)
             panel.dismiss(animated: false)
             await pause(0.4)
+            // 5.0 beta 9: a fingerprint for all of a group; the second time the common one is on as well.
+            Prefs.tlsFingerprint = theme == "dark" ? "edge" : nil
+            panel.labEdit(odd.nodes[1].id, in: odd.id)
+            say("edit: a group")
+            await pause(2.4)
+            if let pages = panel.presentedViewController as? UINavigationController, let editor = pages.topViewController as? FormViewController {
+                gaps(editor)
+                await fingerprint("safari", in: editor)
+                await press(done: editor)
+                print("FILM: kept «\(Prefs.ownFingerprints[.init(subscription: odd.id, server: odd.nodes[1].id)] ?? "-")»")
+            }
+            await pause(0.6)
+            panel.labInspect(odd.nodes[1].id, in: odd.id)
+            say("information: a group's fingerprint")
+            await pause(2.2)
+            panel.dismiss(animated: false)
+            await pause(0.4)
+            Prefs.tlsFingerprint = nil
             // The first server is gone.
             Prefs.chains[key(lost)] = ServerChains.Key(subscription: world.id, server: "gone")
             app.chainsChanged.fire()
@@ -1783,6 +1820,19 @@ enum LabFilm {
     }
 
     /// Chosen in a row's menu.
+    /// «Отпечаток»: what it says without a choice, its menu, and another one chosen.
+    private static func fingerprint(_ value: String, in page: FormViewController) async {
+        guard let path = row(L("Отпечаток"), of: page), case let .picker(_, options, get, _) = page.sections[path.section].rows[path.row].bare else {
+            return print("FILM: no fingerprint on «\(page.title ?? "")»")
+        }
+        func shown() -> String { options.first { $0.value == get() }?.title ?? "-" }
+        print("FILM: fingerprint: «\(shown())» of \(options.map(\.title)); \(page.sections[path.section].footer ?? "-")")
+        await menu(path, of: page)
+        pick(value, at: path, of: page)
+        print("FILM: fingerprint: «\(shown())»")
+        await pause(1.6)
+    }
+
     private static func pick(_ value: String, at path: IndexPath, of page: FormViewController) {
         guard case let .picker(_, _, _, set) = page.sections[path.section].rows[path.row].bare else { return print("FILM: no choice at \(path)") }
         set(value)
@@ -1816,7 +1866,7 @@ enum LabFilm {
 
     /// What a server's form says of its chain.
     private static func said(_ editor: FormViewController) {
-        guard let section = editor.sections.first(where: { $0.header == ServerChainForm.title }) else { return print("FILM: no chain on the page") }
+        guard let section = editor.sections.first(where: { $0.header == ServerOwnForm.title }) else { return print("FILM: no chain on the page") }
         for row in section.rows {
             switch row.bare {
             case let .menu(title, value, _): print("FILM: chain: «\(title)» «\(value())»")

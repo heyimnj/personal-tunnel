@@ -9,14 +9,15 @@ public enum ServerInspection {
         "id", "privatekey", "presharedkey", "shortid", "seed",
     ]
 
-    /// Flow, uTLS fingerprint and ALPN, as in 1.5.0.
-    public static func details(_ node: ServerNode) -> [(String, String)] {
+    /// Flow, uTLS fingerprint and ALPN, as in 1.5.0. `fingerprint`: the one chosen in place of its own (5.0 beta 9).
+    public static func details(_ node: ServerNode, fingerprint: String? = nil) -> [(String, String)] {
         let object = node.isGroup ? (node.members.first ?? node.outbound) : node.outbound
         let tls = object["tls"]
         let alpn = tls?["alpn"]?.stringList ?? []
+        let fingerprints = node.fingerprints(with: fingerprint).filter { !$0.isEmpty }
         return [
             ("Flow", object["flow"]?.stringValue ?? "—"),
-            ("uTLS", tls?["utls"]?["fingerprint"]?.stringValue ?? "—"),
+            ("uTLS", fingerprints.isEmpty ? "—" : fingerprints.joined(separator: ", ")),
             ("ALPN", alpn.isEmpty ? "—" : alpn.joined(separator: ", ")),
         ]
     }

@@ -1208,7 +1208,7 @@
 "Режим «%@»" = "“%@” mode";
 "режим «%@»" = "“%@” mode";
 "Общий отпечаток TLS" = "Common TLS fingerprint";
-"Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет»." = "The start of a connection to any server looks like the chosen browser's. “None” — each server has its own fingerprint, as its subscription says. REALITY servers accept only Chrome and Firefox: with any other choice they stay on Chrome. It does nothing for Hysteria 2, TUIC and WireGuard. If a server stops connecting, choose “None”.";
+"Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Отпечаток, выбранный в «Редактировать» самого сервера, сильнее. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет»." = "The start of a connection to any server looks like the chosen browser's. “None” — each server has its own fingerprint, as its subscription says. One chosen in the server's own “Edit” is stronger. REALITY servers accept only Chrome and Firefox: with any other choice they stay on Chrome. It does nothing for Hysteria 2, TUIC and WireGuard. If a server stops connecting, choose “None”.";
 "Цепочка" = "Chain";
 "Цепочка серверов" = "Server chain";
 "Первый сервер" = "First server";
@@ -1227,3 +1227,16 @@
 "«%@» идёт через первый сервер цепочки, а его больше нет. Откройте «Редактировать» у «%@» и выберите другой первый сервер или уберите его." = "“%@” goes through the first server of its chain, and that one is gone. Open “Edit” for “%@” and choose another first server or remove it.";
 "«%@» идёт через первый сервер цепочки, а его настройки повреждены. Откройте «Редактировать» у «%@» и выберите другой первый сервер или уберите его." = "“%@” goes through the first server of its chain, and that one's settings are broken. Open “Edit” for “%@” and choose another first server or remove it.";
 "«%@» работает через Xray-core и не может идти через другой сервер. Откройте «Редактировать» у «%@» и уберите первый сервер." = "“%@” runs on Xray-core and cannot go through another server. Open “Edit” for “%@” and remove the first server.";
+
+/* 5.0 beta 9 */
+"По умолчанию (%@)" = "Default (%@)";
+"По умолчанию" = "Default";
+"Без отпечатка" = "No fingerprint";
+"Отпечаток — на какой браузер похоже начало соединения с сервером." = "Fingerprint: which browser the start of a connection to the server looks like.";
+"Отпечаток — на какой браузер похоже начало соединения с серверами группы." = "Fingerprint: which browser the start of a connection to the group's servers looks like.";
+"REALITY понимает только Chrome и Firefox." = "REALITY accepts only Chrome and Firefox.";
+"Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome." = "REALITY servers accept only Chrome and Firefox: with any other choice they stay on Chrome.";
+"На Hysteria 2, TUIC и WireGuard не действует." = "It does nothing for Hysteria 2, TUIC and WireGuard.";
+"Выбор сильнее общего отпечатка из настроек и остаётся после обновления подписки." = "The choice is stronger than the common fingerprint in the settings and stays after the subscription updates.";
+"Выбор сильнее общего отпечатка из настроек." = "The choice is stronger than the common fingerprint in the settings.";
+"Выбор остаётся после обновления подписки." = "The choice stays after the subscription updates.";

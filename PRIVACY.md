@@ -162,7 +162,8 @@ HWID, блокировки приложения, своего шрифта, па
 **Как удалить всё.** *Настройки → Конфиденциальность → «Удалить все данные»*. VPN отключается, его настройка удаляется
 из iOS, стираются подписки и серверы, статистика, результаты пинга, журналы, отчёты о падениях, копии конфигурации,
 данные 1.x, временные файлы, HWID в Keychain и скопированная приложением ссылка, если она ещё в буфере. Настройки
-интерфейса и сети остаются, в том числе «Мои сети» и правила; «Сервер для каждой сети» и цепочки стираются вместе с серверами. Суммы трафика по времени, итог последнего сеанса и время
+интерфейса и сети остаются, в том числе «Мои сети» и правила; «Сервер для каждой сети», цепочки и
+отпечатки TLS, выбранные для отдельных серверов, стираются вместе с серверами. Суммы трафика по времени, итог последнего сеанса и время
 приложения на экране тоже стираются. Нажмите кнопку **до** удаления приложения: записи Keychain iOS при удалении приложения не
 стирает.
 
@@ -395,8 +396,8 @@ and leave the clipboard after 2 minutes.
 **How to delete everything.** *Settings → Privacy → “Delete all data”*. The VPN disconnects and its configuration is
 removed from iOS. Erased: subscriptions and servers, statistics, ping results, logs, crash reports, configuration
 copies, 1.x data, temporary files, the HWID in the Keychain, and a link the app copied if it is still on the clipboard.
-Interface and network settings stay, “My networks” and rules among them; “Server for each network” and chains go together
-with the servers. The traffic totals over time, the last
+Interface and network settings stay, “My networks” and rules among them; “Server for each network”, chains and the
+TLS fingerprints chosen for single servers go together with the servers. The traffic totals over time, the last
 session's summary and the app's time on screen are erased too. Tap it **before** deleting the app: iOS does not erase Keychain items when an app
 is deleted.
 

@@ -835,12 +835,14 @@ final class LatencyService {
     enum Way: Equatable, Sendable { case delay(Int), silent(String) }
 
     /// How long the whole way through `first` and then `node` takes, or which of them does not answer. Nothing of it is kept:
-    /// it is asked before the chain is saved.
-    static func measure(_ node: ServerNode, of subscription: Subscription, behind first: ServerChains.Key) async -> Way {
-        var own = subscription, chains = ServerChains()
+    /// it is asked before the chain is saved, and before the server's own `fingerprint` is.
+    static func measure(_ node: ServerNode, of subscription: Subscription, behind first: ServerChains.Key, fingerprint: String?) async -> Way {
+        var own = subscription, chains = ServerChains(), options = Prefs.tunnelOptions
         if let index = own.nodes.firstIndex(where: { $0.id == node.id }) { own.nodes[index] = node }
-        chains[.init(subscription: own.id, server: node.id)] = first
-        let library = App.shared.library, options = library.chained(Prefs.tunnelOptions, on: own, selected: node.id, by: chains)
+        let key = ServerChains.Key(subscription: own.id, server: node.id), library = App.shared.library
+        chains[key] = first
+        options.ownFingerprints[key] = fingerprint
+        options = library.chained(options, on: own, selected: node.id, by: chains)
         if let problem = options.chains.first?.problem { return .silent(problem.error(node.name).message) }
         switch await ask(node.id, of: own, options) {
         case let .success(.delay(delay)): return .delay(delay)

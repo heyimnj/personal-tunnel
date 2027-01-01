@@ -24,6 +24,7 @@ enum Prefs {
         networkPlanKept = nil
         networkTurnKept = nil
         chainsKept = nil
+        fingerprintsKept = nil
         Theme.forget()
     }
 
@@ -527,6 +528,22 @@ enum Prefs {
 
     private static var chainsKept: ServerChains?
 
+    /// 5.0 beta 9 (the owner, 31.12): the TLS fingerprints chosen for single servers. Kept decoded, as the chains are.
+    static var ownFingerprints: OwnFingerprints {
+        get {
+            if let fingerprintsKept { return fingerprintsKept }
+            let fingerprints = defaults.data(forKey: "pt.ownFingerprints").flatMap { try? JSONDecoder().decode(OwnFingerprints.self, from: $0) } ?? OwnFingerprints()
+            fingerprintsKept = fingerprints
+            return fingerprints
+        }
+        set {
+            fingerprintsKept = newValue
+            defaults.set(try? JSONEncoder().encode(newValue), forKey: "pt.ownFingerprints")
+        }
+    }
+
+    private static var fingerprintsKept: OwnFingerprints?
+
     /// The server it chose last (`LatencyService.key`): the next connection keeps to it while it answers.
     static var autoServer: String? {
         get { defaults.string(forKey: "pt.autoServer") }
@@ -556,6 +573,7 @@ enum Prefs {
         // 3.7 beta 6: the rules depend on the connection (`LibraryStore.writeActiveConfig`).
         options.tlsFragment = tlsFragment
         options.tlsFingerprint = tlsFingerprint
+        options.ownFingerprints = ownFingerprints
         return options
     }
 
@@ -569,7 +587,7 @@ enum Prefs {
         [("", L("Нет"))] + ServerDraft.fingerprints.map { ($0, ServerEditorViewController.fingerprintTitle($0)) }
     }
 
-    static var tlsFingerprintNote: String { L("Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет».") }
+    static var tlsFingerprintNote: String { L("Начало соединения с любым сервером выглядит так, как у выбранного браузера. «Нет» — у каждого сервера свой отпечаток, как задано в подписке. Отпечаток, выбранный в «Редактировать» самого сервера, сильнее. Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome. На Hysteria 2, TUIC и WireGuard не действует. Если сервер перестал подключаться, выберите «Нет».") }
 
     /// 3.7 beta 4: «Фрагментация TLS» for every server whose subscription says nothing of it.
     static var tlsFragment: TLSFragment {
@@ -660,7 +678,7 @@ enum Prefs {
     static func eraseServerData() {
         settle()
         for key in ["pt.serverFilters", "vpndirect.favorite.servers", "pt.expandedSubscriptions", "pt.autoSelect", "pt.autoChoice", "pt.autoServer",
-                    "pt.net.plan", "pt.net.planTurn", "pt.chains", Arrangement.defaultsKey] {
+                    "pt.net.plan", "pt.net.planTurn", "pt.chains", "pt.ownFingerprints", Arrangement.defaultsKey] {
             defaults.removeObject(forKey: key)
         }
         arrangementKept = nil
@@ -668,5 +686,6 @@ enum Prefs {
         networkPlanKept = nil
         networkTurnKept = nil
         chainsKept = nil
+        fingerprintsKept = nil
     }
 }
