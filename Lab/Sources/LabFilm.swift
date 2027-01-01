@@ -637,8 +637,60 @@ enum LabFilm {
             await pause(1)
             await watch("\(round): come back to", 1.5) { home.labShow(1) }
         }
+        home.labShow(0)
+        await looks(root)
         print("FILM: done")
         exit(0)
+    }
+
+    /// 5.0 beta 10: what the main thread does on «Внешний вид» with the pictures it has now: three times over, as the first time
+    /// everything there is made and read from the disk.
+    @MainActor
+    private static func looks(_ root: UIViewController) async {
+        let theme = Prefs.theme, profile = LabProfile()
+        @MainActor func part(_ name: String, _ act: () -> Void) async {
+            profile.part("look: " + name, listing: 0.012)
+            act()
+            await pause(1.2)
+        }
+        for (round, name) in ["light", "dark", "light", "dark"].enumerated() {
+            let dark = name == "dark", colors = dark ? ["39829A", "000000"] : ["9C98D8", "E9E7F8"], title = "\(round + 1), \(name)"
+            await part("\(title): the theme") { Prefs.theme = name }
+            let page = LookViewController(), pages = UINavigationController(rootViewController: page)
+            await part("\(title): opens") { root.present(pages, animated: true) }
+            await part("\(title): colours") {
+                page.draft.set(.accent, round < 2 ? "5B5BD6" : "1E90A0", dark: dark)
+                page.draft.setBackground(colors, dark: dark)
+                page.rebuild()
+            }
+            profile.part("look: \(title): the density is dragged", listing: 0.012)
+            for step in 0 ..< 60 {
+                page.show(density: Double(step) / 60)
+                await pause(0.016)
+            }
+            await part("\(title): down") {
+                let table = page.tableView!
+                table.setContentOffset(CGPoint(x: 0, y: table.contentSize.height - table.bounds.height + table.safeAreaInsets.bottom), animated: true)
+            }
+            let background = LookBackgroundViewController(page)
+            await part("\(title): the background's page") { pages.pushViewController(background, animated: true) }
+            await part("\(title): one colour") {
+                background.draft.setBackground([], dark: dark)
+                background.rebuild()
+            }
+            await part("\(title): saved") {
+                background.draft.setBackground(colors, dark: dark)
+                background.draft.save()
+            }
+            await part("\(title): back") { pages.popViewController(animated: true) }
+            await part("\(title): closes") { root.dismiss(animated: true) }
+        }
+        profile.part("look: the end")
+        Prefs.resetThemedColors()
+        Prefs.resetBackgrounds()
+        Prefs.theme = theme
+        await pause(0.5)
+        for line in profile.report() { print("PROFILE:", line) }
     }
 
     /// 5.0 beta 10 (the owner: the connection's time stood still during a swipe): the line on analytics beside the real time, all
