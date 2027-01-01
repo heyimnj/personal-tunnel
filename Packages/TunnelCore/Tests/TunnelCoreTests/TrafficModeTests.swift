@@ -91,13 +91,14 @@ final class TrafficModeTests: XCTestCase {
             // One that asks for none gets it as well.
             ("vless://\(uuid)@a.example:443?security=tls&type=ws&path=%2F", nil, "safari"),
             ("trojan://pass@a.example:443?security=tls", nil, "safari"),
-            // REALITY servers let in Chrome's and Firefox's only.
-            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=firefox&sni=b.example", "firefox", "chrome"),
+            // REALITY servers let in Chrome's, Firefox's and Safari's only.
+            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=firefox&sni=b.example", "firefox", "safari"),
         ] {
             XCTAssertEqual(try outbound(link, nil).at("tls", "utls", "fingerprint")?.stringValue, own, link)
             XCTAssertEqual(try outbound(link, "safari").at("tls", "utls", "fingerprint")?.stringValue, common, link)
             XCTAssertEqual(try outbound(link, "safari").at("tls", "utls", "enabled")?.boolValue, true, link)
             XCTAssertEqual(try outbound(link, "firefox").at("tls", "utls", "fingerprint")?.stringValue, "firefox", link)
+            XCTAssertEqual(try outbound(link, "edge").at("tls", "utls", "fingerprint")?.stringValue, link.contains("reality") ? "chrome" : "edge", link)
         }
         // QUIC, and no TLS at all.
         for link in ["hysteria2://secret@a.example:443?sni=a.example", "tuic://\(uuid):pw@a.example:443?sni=a.example", "vless://\(uuid)@a.example:443?security=tls&type=xhttp&alpn=h3&path=%2F",
@@ -124,6 +125,8 @@ final class TrafficModeTests: XCTestCase {
         }
         XCTAssertEqual(fingerprints(), [nil, "firefox"])
         options.tlsFingerprint = "safari"
-        XCTAssertEqual(fingerprints(), ["safari", "chrome"])
+        XCTAssertEqual(fingerprints(), ["safari", "safari"])
+        options.tlsFingerprint = "ios"
+        XCTAssertEqual(fingerprints(), ["ios", "chrome"])
     }
 }

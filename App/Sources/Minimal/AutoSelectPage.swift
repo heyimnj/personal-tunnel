@@ -1,10 +1,9 @@
 import TunnelCore
 import UIKit
 
-/// «Автовыбор сервера» in the settings (PTLab 3.43, the owner, 29.12): which servers take part, when one gives way to
-/// another, and how they are tested (that was on «Подключение»). It is turned on in the servers' panel.
-/// PTLab 3.44 (the owner): opened from that panel it looks as the panel does, on its background with its solid cards, and
-/// the way servers are tested is left to the settings.
+/// «Автовыбор сервера» in the settings (PTLab 3.43, the owner, 29.12): which servers take part, and when one gives way to
+/// another. It is turned on in the servers' panel.
+/// PTLab 3.44 (the owner): opened from that panel it looks as the panel does, on its background with its solid cards.
 final class AutoSelectViewController: FormViewController {
     private let inPanel: Bool
 
@@ -107,7 +106,6 @@ final class AutoSelectViewController: FormViewController {
         sections.append(FormSection(L("Когда менять сервер"), footer: faster
             ? L("VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс: сравнивает их раз в выбранное время, после пинга, при смене сети и когда свой стал вдвое медленнее. IP-адрес при этом меняется чаще. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу.")
             : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу."), ways))
-        if !inPanel { sections.append(NetworkSettingsViewController.pingSection) }
         return sections
     }
 }

@@ -1001,8 +1001,8 @@ public enum ConfigBuilder {
 
         /// 3.1.10: a REALITY server takes Chrome's fingerprint. Xray-core v26.9.8 and
         /// later (XTLS/REALITY@8cdf7bf) silently hand a ClientHello without the
-        /// hybrid key share to the cover site; in the pinned core `firefox` is
-        /// Firefox 120 without it (sing-box-lx SPEC 086 fixes it in a later core).
+        /// hybrid key share to the cover site; in the core of that time `firefox` was
+        /// Firefox 120 without it. Those that have it stay: `CommonFingerprint.hybrid`.
         /// The client then got the cover site's certificate: «x509: … certificate
         /// is not standards compliant» or «reality verification failed», while
         /// Happ (Xray-core, its Firefox has the share) connected. The fingerprint

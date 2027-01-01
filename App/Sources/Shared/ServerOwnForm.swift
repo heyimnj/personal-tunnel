@@ -47,11 +47,13 @@ final class ServerOwnForm {
         guard let node = edited() ?? subscription?.node(server.server) else { return nil }
         let choices = node.fingerprintChoices
         guard !choices.isEmpty else { return nil }
+        let inXray = node.runsInXray
+        func name(_ fingerprint: String) -> String { ServerEditorViewController.fingerprintTitle(fingerprint, inXray: inXray) }
         // What the server has without a choice: its own, or the common one.
         let usual = node.fingerprints(with: Prefs.tlsFingerprint)
-        let byDefault = usual.count == 1 ? Lf("По умолчанию (%@)", ServerEditorViewController.fingerprintTitle(usual[0])) : L("По умолчанию")
+        let byDefault = usual.count == 1 ? Lf("По умолчанию (%@)", name(usual[0])) : L("По умолчанию")
         let row = FormRow.symbol("hand.raised", .picker(
-            title: L("Отпечаток"), options: [("", byDefault)] + choices.map { ($0, ServerEditorViewController.fingerprintTitle($0)) },
+            title: L("Отпечаток"), options: [("", byDefault)] + choices.map { ($0, name($0)) },
             get: { [weak self] in
                 guard let chosen = self?.fingerprint else { return "" }
                 // Chosen before the server became a REALITY one, say: what comes of it.
@@ -65,7 +67,8 @@ final class ServerOwnForm {
             }))
         var note = [node.isGroup ? L("Отпечаток — на какой браузер похоже начало соединения с серверами группы.") : L("Отпечаток — на какой браузер похоже начало соединения с сервером.")]
         if node.hasReality {
-            note.append(choices.count == 2 ? L("REALITY понимает только Chrome и Firefox.") : L("Серверы REALITY понимают только Chrome и Firefox: при другом выборе они остаются на Chrome."))
+            note.append(choices.count < ServerDraft.fingerprints.count ? L("REALITY понимает только Chrome, Firefox и Safari.")
+                : L("Серверы REALITY понимают только Chrome, Firefox и Safari: при другом выборе они остаются на Chrome."))
         }
         if node.hasPartsWithoutFingerprint { note.append(L("На Hysteria 2, TUIC и WireGuard не действует.")) }
         switch (Prefs.tlsFingerprint != nil, subscription?.url != nil) {

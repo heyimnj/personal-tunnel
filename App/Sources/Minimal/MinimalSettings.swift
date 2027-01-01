@@ -798,13 +798,13 @@ final class NetworkSettingsViewController: FormViewController {
         }
     }
 
-    /// With «Автовыбор сервера» in the settings it is on that page (PTLab 3.43, by the approved mock-up).
-    static var pingSection: FormSection {
+    /// On «Автовыбор сервера» from PTLab 3.43 on, here again since 5.0 beta 10 (the owner, 01.01.2027): it is not about that.
+    private var pingSection: FormSection {
         FormSection(L("Пинг"), [
             .picker(title: L("Режим пинга"), options: [("primary", L("Основной")), ("classic", L("Классика")), ("alternative", L("Альтернативный"))], get: { Prefs.pingMode }, set: { Prefs.pingMode = $0 }),
-            .note(modeNote),
+            .note(Self.modeNote),
             // PTLab 3.46 (the owner, 01.01.2027): an hour unless another term is chosen.
-            .symbol("clock", .picker(title: L("Хранить результаты"), options: KeptPings.terms.map { ("\($0)", time($0)) }, get: { "\(Prefs.pingTerm)" }, set: {
+            .symbol("clock", .picker(title: L("Хранить результаты"), options: KeptPings.terms.map { ("\($0)", Self.time($0)) }, get: { "\(Prefs.pingTerm)" }, set: {
                 Prefs.pingTerm = Int($0) ?? KeptPings.usualTerm
                 App.shared.latency.refresh()
             })),
@@ -861,6 +861,7 @@ final class NetworkSettingsViewController: FormViewController {
                 .symbol("bolt.slash", .toggle(title: L("Без QUIC"), get: { Prefs.blockQUIC }, set: { Prefs.blockQUIC = $0; changed() })),
                 .note(L("Видео и сайты, которые идут через VPN, грузятся по обычному HTTPS вместо QUIC: так туннель тратит заметно меньше батареи. Звонки, игры, Siri и сайты мимо VPN не затрагиваются.")),
             ]),
+            pingSection,
         ]
     }
 }

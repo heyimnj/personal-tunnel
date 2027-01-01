@@ -215,13 +215,14 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(auto["outbounds"]?.arrayValue?.first?["default"], "auto")
     }
 
-    /// 3.1.10: REALITY servers go out with Chrome's fingerprint (the pinned core's
-    /// Firefox lacks the hybrid key share new Xray servers require); plain TLS keeps its own.
+    /// 3.1.10: REALITY servers go out with Chrome's fingerprint where their own lacks the
+    /// hybrid key share new Xray servers require; plain TLS keeps its own.
     func testRealityTakesChromeFingerprint() throws {
         let key = "frA_WzVIkA2NPG1EUvGDN8WoFAneqhPgaBGe9FvsaKc"
         let links = [
             "vless://11111111-2222-3333-4444-555555555555@r.example.com:443?security=reality&pbk=\(key)&sid=ab&sni=www.example.com&fp=ios&type=tcp#R",
             "vless://11111111-2222-3333-4444-555555555555@f.example.com:443?security=reality&pbk=\(key)&sid=ab&sni=www.example.com&fp=firefox&type=tcp#F",
+            "vless://11111111-2222-3333-4444-555555555555@s.example.com:443?security=reality&pbk=\(key)&sid=ab&sni=www.example.com&fp=safari&type=tcp#S",
             "vless://11111111-2222-3333-4444-555555555555@t.example.com:443?security=tls&sni=t.example.com&fp=firefox&type=ws&path=%2F#T",
         ]
         let nodes = NodeAssembler.assemble(try links.map { try ShareLink.parse($0) })
@@ -233,6 +234,8 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertEqual(reality.at("tls", "reality", "enabled"), true)
         // Beta core: Firefox 148 carries the hybrid share and keeps its fingerprint.
         XCTAssertEqual(outbounds.first { $0["tag"] == "F" }?.at("tls", "utls", "fingerprint"), "firefox")
+        // 5.0 beta 10: and so does Safari 26.3.
+        XCTAssertEqual(outbounds.first { $0["tag"] == "S" }?.at("tls", "utls", "fingerprint"), "safari")
         let tls = try XCTUnwrap(outbounds.first { $0["tag"] == "T" })
         XCTAssertEqual(tls.at("tls", "utls", "fingerprint"), "firefox")
         let probe = try ConfigBuilder.probe(subscription: subscription, options: TunnelOptions())

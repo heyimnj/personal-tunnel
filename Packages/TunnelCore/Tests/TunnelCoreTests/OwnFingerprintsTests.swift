@@ -67,10 +67,13 @@ final class OwnFingerprintsTests: XCTestCase {
     func testEveryPartOfAGroup() throws {
         let subscription = Subscription(id: 1, name: "one", nodes: [try group("Group"), try group("Other")])
         var options = TunnelOptions()
-        options.ownFingerprints = own((Key(subscription: 1, server: "Group"), "safari"))
+        options.ownFingerprints = own((Key(subscription: 1, server: "Group"), "ios"))
         let config = try ConfigBuilder.build(subscription: subscription, selected: "Group", options: options)
         // REALITY stays on what it understands, Hysteria 2 has none.
-        XCTAssertEqual(fingerprints(config), ["Group · 1": "chrome", "Group · 2": "safari", "Group · 3": "", "Other · 1": "firefox", "Other · 2": "edge", "Other · 3": ""])
+        XCTAssertEqual(fingerprints(config), ["Group · 1": "chrome", "Group · 2": "ios", "Group · 3": "", "Other · 1": "firefox", "Other · 2": "edge", "Other · 3": ""])
+        options.ownFingerprints = own((Key(subscription: 1, server: "Group"), "safari"))
+        XCTAssertEqual(fingerprints(try ConfigBuilder.build(subscription: subscription, selected: "Group", options: options)),
+                       ["Group · 1": "safari", "Group · 2": "safari", "Group · 3": "", "Other · 1": "firefox", "Other · 2": "edge", "Other · 3": ""])
         XCTAssertNil((config["outbounds"]?.arrayValue ?? []).first { $0["tag"]?.stringValue == "Group · 3" }?.at("tls", "utls"))
     }
 
@@ -140,12 +143,15 @@ final class OwnFingerprintsTests: XCTestCase {
         options.ownFingerprints = own((Key(subscription: 1, server: "A"), "edge"))
         XCTAssertEqual(fingerprints(), ["edge", "firefox"])
         options.tlsFingerprint = "safari"
+        XCTAssertEqual(fingerprints(), ["edge", "safari"])
+        options.tlsFingerprint = "ios"
         XCTAssertEqual(fingerprints(), ["edge", "chrome"])
         options.ownFingerprints = own((Key(subscription: 1, server: "B"), "firefox"), (Key(subscription: 1, server: "A"), CommonFingerprint.none))
         XCTAssertEqual(fingerprints(), [nil, "firefox"])
         XCTAssertEqual(subscription.nodes.map { $0.fingerprints() }, [["chrome"], ["firefox"]])
-        XCTAssertEqual(subscription.nodes.map { $0.fingerprints(with: "safari") }, [["safari"], ["chrome"]])
-        XCTAssertEqual(subscription.nodes.map(\.fingerprintChoices), [ServerDraft.fingerprints, ["chrome", "firefox"]])
+        XCTAssertEqual(subscription.nodes.map { $0.fingerprints(with: "ios") }, [["ios"], ["chrome"]])
+        XCTAssertEqual(subscription.nodes.map(\.fingerprintChoices), [ServerDraft.fingerprints, ["chrome", "firefox", "safari"]])
+        XCTAssertEqual(subscription.nodes.map(\.runsInXray), [true, true])
     }
 
     /// The tunnel has to be loaded anew when one of its servers gets another, and is left alone otherwise.
@@ -165,29 +171,44 @@ final class OwnFingerprintsTests: XCTestCase {
 
     /// What the form shows: how the server begins its connections now, and what there is to choose.
     func testWhatTheFormOffers() throws {
-        let all = ServerDraft.fingerprints
-        for (link, now, safari, choices) in [
-            ("vless://\(uuid)@a.example:443?security=tls&fp=edge", ["edge"], ["safari"], all + ["none"]),
-            ("trojan://pass@a.example:443?security=tls", [""], ["safari"], all + ["none"]),
+        let all = ServerDraft.fingerprints, hybrid = ["chrome", "firefox", "safari"]
+        for (link, now, ios, choices, inXray) in [
+            ("vless://\(uuid)@a.example:443?security=tls&fp=edge", ["edge"], ["ios"], all + ["none"], false),
+            ("trojan://pass@a.example:443?security=tls", [""], ["ios"], all + ["none"], false),
             // What its subscription asks for REALITY does not understand either.
-            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=safari&sni=b.example", ["chrome"], ["chrome"], ["chrome", "firefox"]),
+            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=edge&sni=b.example", ["chrome"], ["chrome"], hybrid, false),
+            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=safari&sni=b.example", ["safari"], ["chrome"], hybrid, false),
             // Moved to Xray-core when it is used.
-            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=firefox&sni=b.example&type=grpc&serviceName=x", ["firefox"], ["chrome"], ["chrome", "firefox"]),
-            ("hysteria2://secret@a.example:443?sni=a.example", [], [], []),
-            ("vless://\(uuid)@a.example:443?security=tls&type=xhttp&alpn=h3&path=%2F", [], [], []),
-            ("ss://YWVzLTI1Ni1nY206cGFzcw@203.0.113.9:8388", [], [], []),
-        ] as [(String, [String], [String], [String])] {
+            ("vless://\(uuid)@a.example:443?security=reality&pbk=\(key)&fp=firefox&sni=b.example&type=grpc&serviceName=x", ["firefox"], ["chrome"], hybrid, true),
+            ("hysteria2://secret@a.example:443?sni=a.example", [], [], [], false),
+            ("vless://\(uuid)@a.example:443?security=tls&type=xhttp&alpn=h3&path=%2F", [], [], [], false),
+            ("ss://YWVzLTI1Ni1nY206cGFzcw@203.0.113.9:8388", [], [], [], false),
+        ] as [(String, [String], [String], [String], Bool)] {
             let node = try nodes(link + "#A")[0]
             XCTAssertEqual(node.fingerprints(), now, link)
-            XCTAssertEqual(node.fingerprints(with: "safari"), safari, link)
+            XCTAssertEqual(node.fingerprints(with: "ios"), ios, link)
             XCTAssertEqual(node.fingerprintChoices, choices, link)
+            XCTAssertEqual(node.runsInXray, inXray, link)
         }
         let group = try group("Group")
         XCTAssertEqual(group.fingerprints(), ["firefox", "edge"])
-        XCTAssertEqual(group.fingerprints(with: "safari"), ["chrome", "safari"])
+        XCTAssertEqual(group.fingerprints(with: "ios"), ["chrome", "ios"])
+        XCTAssertEqual(group.fingerprints(with: "safari"), ["safari"])
         XCTAssertEqual(group.fingerprintChoices, all)
-        XCTAssertTrue(group.hasReality && group.hasPartsWithoutFingerprint)
+        XCTAssertTrue(group.hasReality && group.hasPartsWithoutFingerprint && !group.runsInXray)
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: ServerInspection.details(group))["uTLS"], "firefox, edge")
         XCTAssertEqual(Dictionary(uniqueKeysWithValues: ServerInspection.details(group, fingerprint: "chrome"))["uTLS"], "chrome")
+    }
+
+    /// 5.0 beta 10: the version beside each name. Whether these are the cores' own is the bridge's test (fingerprints_test.go).
+    func testVersions() {
+        XCTAssertEqual(CommonFingerprint.version("chrome"), "133")
+        XCTAssertEqual(CommonFingerprint.version("chrome", inXray: true), "155")
+        XCTAssertEqual(CommonFingerprint.version("safari", inXray: true), "26.3")
+        // Every one that stands for a single browser has one, a random one and none do not.
+        for name in ServerDraft.fingerprints { XCTAssertEqual(CommonFingerprint.version(name) == nil, name.hasPrefix("random"), name) }
+        XCTAssertNil(CommonFingerprint.version(CommonFingerprint.none))
+        XCTAssertNil(CommonFingerprint.version(""))
+        XCTAssertTrue(CommonFingerprint.hybrid.isSubset(of: CommonFingerprint.versions.keys))
     }
 }

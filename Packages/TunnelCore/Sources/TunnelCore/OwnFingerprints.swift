@@ -65,13 +65,16 @@ public extension ServerNode {
         return result
     }
 
-    /// What can be chosen for it. REALITY understands two, and only sing-box goes without any.
+    /// What can be chosen for it. REALITY understands three, and only sing-box goes without any.
     var fingerprintChoices: [String] {
         let parts = fingerprintParts
         guard !parts.isEmpty else { return [] }
         if parts.allSatisfy({ $0.taker == .reality }) { return ServerDraft.fingerprints.filter(CommonFingerprint.hybrid.contains) }
         return ServerDraft.fingerprints + (parts.contains { $0.taker == .reality || $0.isXray } ? [] : [CommonFingerprint.none])
     }
+
+    /// Xray-core carries it, beside sing-box.
+    var runsInXray: Bool { XrayBacked.promoted(self).type == XrayBacked.type }
 
     /// A part of it is a REALITY server.
     var hasReality: Bool { fingerprintParts.contains { $0.taker == .reality } }

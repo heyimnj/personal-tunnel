@@ -227,7 +227,8 @@ final class ServerEditorViewController: FormViewController {
                 // A new server: the fingerprint is its own. (One of a group goes by the group's.)
                 // Reality needs a uTLS fingerprint; TLS can go without one.
                 let none: [(value: String, title: String)] = draft.security == .reality ? [] : [("", L("Нет"))]
-                tls.append(picker("hand.raised", L("Отпечаток"), none + ServerDraft.fingerprints.map { ($0, Self.fingerprintTitle($0)) },
+                let inXray = (try? draft.outbound()).map { ServerNode(id: "", name: "", outbound: $0).runsInXray } ?? false
+                tls.append(picker("hand.raised", L("Отпечаток"), none + ServerDraft.fingerprints.map { ($0, Self.fingerprintTitle($0, inXray: inXray)) },
                                   get: { $0.fingerprint.isEmpty && $0.security == .reality ? "chrome" : $0.fingerprint }, set: { $0.fingerprint = $1 }))
             }
             if draft.security != .reality {
@@ -239,16 +240,19 @@ final class ServerEditorViewController: FormViewController {
         return sections
     }
 
-    static func fingerprintTitle(_ value: String) -> String {
+    /// 5.0 beta 10 (the owner): with its version, «Chrome 133». `inXray`: of a server Xray-core carries.
+    static func fingerprintTitle(_ value: String, inXray: Bool = false) -> String {
+        let name: String
         switch value {
-        case "": return L("Нет")
-        case CommonFingerprint.none: return L("Без отпечатка")
-        case "ios": return "iOS"
-        case "qq": return "QQ"
-        case "random": return L("Случайный")
-        case "randomized": return L("Случайный (каждый раз)")
-        default: return value.prefix(1).uppercased() + value.dropFirst()
+        case "": name = L("Нет")
+        case CommonFingerprint.none: name = L("Без отпечатка")
+        case "ios": name = "iOS"
+        case "qq": name = "QQ"
+        case "random": name = L("Случайный")
+        case "randomized": name = L("Случайный (каждый раз)")
+        default: name = value.prefix(1).uppercased() + value.dropFirst()
         }
+        return CommonFingerprint.version(value, inXray: inXray).map { "\(name) \($0)" } ?? name
     }
 }
 

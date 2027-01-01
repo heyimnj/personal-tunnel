@@ -1403,8 +1403,9 @@ enum LabFilm {
     }
 
     /// PTLab 3.44 (the owner): the auto-select's page as the servers' panel opens it, on the panel's plain background with
-    /// its solid cards and without the ping mode, and beside it the settings' own, which stays as it was. With a
-    /// background of the owner's kind in both themes: the panel takes none, so its page must not either.
+    /// its solid cards, and beside it the settings' own, which stays as it was; and «Пинг», which is on «Подключение»
+    /// again (5.0 beta 10). With a background of the owner's kind in both themes: the panel takes none, so its page must
+    /// not either.
     @MainActor
     private static func automenu(_ window: UIWindow) async {
         await pause(2.5)
@@ -1468,8 +1469,10 @@ enum LabFilm {
                 await pause(0.6)
             }
             /// For how long the pings are shown.
-            func term(_ page: AutoSelectViewController) async {
-                guard let path = row(L("Хранить результаты"), of: page) else { return print("FILM: no term") }
+            func term(_ page: NetworkSettingsViewController) async {
+                guard let path = row(L("Хранить результаты"), of: page), row(L("Режим пинга"), of: page) != nil else { return print("FILM: no term") }
+                end(page)
+                await pause(0.3)
                 end(page)
                 say("how long pings are kept")
                 await pause(1.4)
@@ -1498,7 +1501,7 @@ enum LabFilm {
                 say("\(place), the end")
                 await pause(1.8)
                 await interval(menu, place)
-                await term(menu)
+                if row(L("Режим пинга"), of: menu) ?? row(L("Хранить результаты"), of: menu) != nil { print("FILM: \(place): the ping is STILL HERE") }
                 menu.tableView(menu.tableView, didSelectRowAt: IndexPath(row: 1, section: 3))
                 say("\(place), servers")
                 await pause(2)
@@ -1534,6 +1537,13 @@ enum LabFilm {
                 page("MinimalSettingsViewController", in: root)?.navigationController?.pushViewController(menu, animated: true)
                 await walk(menu, "in the settings")
                 menu.navigationController?.popToRootViewController(animated: true)
+                await pause(1)
+                let connection = NetworkSettingsViewController()
+                page("MinimalSettingsViewController", in: root)?.navigationController?.pushViewController(connection, animated: true)
+                await pause(1)
+                await term(connection)
+                gaps(connection)
+                connection.navigationController?.popToRootViewController(animated: true)
                 await pause(1)
                 tabs.labShow(0)
                 await pause(1)
@@ -1891,6 +1901,7 @@ enum LabFilm {
                 pick("safari", at: path, of: connection)
                 end(connection)
                 say("connection: Safari's")
+                if case let .picker(_, options, _, _) = connection.sections[path.section].rows[path.row].bare { print("FILM: common: \(options.map(\.title))") }
                 await pause(1.6)
                 pick("", at: path, of: connection)
             } else { print("FILM: no fingerprint") }

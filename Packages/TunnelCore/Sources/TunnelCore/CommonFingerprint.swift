@@ -4,7 +4,7 @@ import Foundation
 /// and the same browser, whatever its subscription asks for. Off by default: each server has its own then.
 ///
 /// A server only checks that the start is a proper one, so any will do; REALITY servers alone want the key share of the new
-/// Chrome and Firefox (`hybrid`), and go out as Chrome when another is asked for.
+/// Chrome, Firefox and Safari (`hybrid`), and go out as Chrome when another is asked for.
 ///
 /// 5.0 beta 9: the same is done with the one chosen for a single server (`OwnFingerprints`), which is stronger.
 public enum CommonFingerprint {
@@ -14,9 +14,19 @@ public enum CommonFingerprint {
     /// The protocols of TLS over TCP that take a browser's start. Hysteria and TUIC are QUIC, and naive is Chrome already.
     private static let types: Set<String> = ["vless", "vmess", "trojan", "anytls", "http"]
 
-    /// uTLS fingerprints that carry the hybrid key share `X25519MLKEM768` in the pinned core. Beta (sing-box-lx 1.14.4-lx.35,
-    /// utls-lx, SPEC 086): Chrome's and Firefox 148; the others still go out as Chrome.
-    static let hybrid: Set<String> = ["chrome", "firefox"]
+    /// uTLS fingerprints that carry the hybrid key share `X25519MLKEM768` in the pinned cores: Chrome's and Firefox 148
+    /// (sing-box-lx 1.14.4-lx.35, utls-lx, SPEC 086), and since 5.0 beta 10 Safari 26.3. The others still go out as Chrome.
+    static let hybrid: Set<String> = ["chrome", "firefox", "safari"]
+
+    /// 5.0 beta 10 (the owner, 01.01.2027): the version of the browser each is a copy of in the pinned sing-box, and in
+    /// Xray-core where that is another one. `core/bridge/fingerprints_test.go` holds these three lists against both cores.
+    static let versions = ["chrome": "133", "firefox": "148", "safari": "26.3", "ios": "14", "android": "11", "edge": "85", "360": "7.5", "qq": "11.1"]
+    static let versionsInXray = ["chrome": "155"]
+
+    /// Nil: one of several browsers, or none.
+    public static func version(_ fingerprint: String, inXray: Bool = false) -> String? {
+        inXray ? versionsInXray[fingerprint] ?? versions[fingerprint] : versions[fingerprint]
+    }
 
     static func forReality(_ fingerprint: String) -> String { hybrid.contains(fingerprint) ? fingerprint : "chrome" }
 
