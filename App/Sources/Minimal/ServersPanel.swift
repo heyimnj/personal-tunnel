@@ -113,6 +113,8 @@ final class ServersPanel: NSObject {
     /// For `LabFilm`: the panel that waits, and whether there is nothing left to do for it.
     var waiting: MinimalServersViewController? { ready }
     var isReady: Bool { ready != nil && !looking }
+    /// All that has been done for it, a piece at a time.
+    private(set) var labPieces = 0
     /// To the background and back.
     func labSleep() {
         asleep()
@@ -155,6 +157,9 @@ final class ServersPanel: NSObject {
         let panel = ready ?? MinimalServersViewController()
         ready = panel
         pieces += 1
+        #if LAB
+        labPieces += 1
+        #endif
         if panel.getReady(for: home.view) { look(after: 0.012) } else { looking = false }
     }
 }

@@ -1495,6 +1495,8 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // «⚡ …»» (an emoji makes a taller line) moved the gauge; the caption keeps the
         // height of its two lines.
         delayCaption.heightAnchor.constraint(equalToConstant: ceil(delayCaption.font.lineHeight * 2.3)).isActive = true
+        // 5.0 beta 10: as the traffic's texts beside them, these are never squeezed.
+        for label in [delayTitle, delayValue, delayCaption] { label.setContentCompressionResistancePriority(.required, for: .vertical) }
         let delayButton = pressable(delay, label: L("Задержка")) { [weak self] in self?.testConnected() }
         delayButton.accessibilityHint = L("Проверить пинг")
 
@@ -1504,8 +1506,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // than the system's: «Session traffic» still cut at the top): square only as
         // a wish — when the title, ring, figures and note need more, both tiles grow
         // (a required square squeezed the stack out over the tile's top edge).
+        // 5.0 beta 10 (the owner, 01.01.2027: the cards were of one size before the VPN was on and of another with it): as
+        // strong as a text's own height, the wish was even with it, and the tiles and the routes' card with them took now one
+        // size and now the other. It is weaker than any text now.
         let square = traffic.heightAnchor.constraint(equalTo: traffic.widthAnchor)
-        square.priority = .defaultHigh
+        square.priority = UILayoutPriority(700)
         square.isActive = true
         traffic.heightAnchor.constraint(greaterThanOrEqualTo: traffic.widthAnchor).isActive = true
 

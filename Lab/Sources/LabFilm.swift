@@ -511,8 +511,8 @@ enum LabFilm {
     /// PTBeta 5.0 beta 9 (the owner, 01.01): the cards, the symbols and the charts of «Analytics» have one size before
     /// connecting and another after it, and two lags came once each: at a tap on the way from there to Home, and at a ping
     /// from its card. What the main thread does at such a tap and such a ping, the first ones after the start by
-    /// themselves; then how large everything stands with the VPN off and on, and whether it stays so once a square is
-    /// wished for less than the full height of the texts.
+    /// themselves, and how large everything stands with the VPN off and on. Beta 10: what the servers' panel takes as it is
+    /// got ready in each of its layouts, and that it waits for a finger to go.
     @MainActor
     private static func cards(_ window: UIWindow) async {
         await pause(1.5)
@@ -560,6 +560,24 @@ enum LabFilm {
             }
             await part("\(round): Home stands", 1.8)
         }
+        let panel = ServersPanel.shared, touch = NSSelectorFromString("touchDown:"), finger = LabPress()
+        for layout in ["bottom", "search", "header"] {
+            Prefs.expandedSubscriptions = layout == "bottom" ? [big.id] : []
+            await part("the panel in «\(layout)» is asked for", 0.2) { Prefs.serversLayout = layout }
+            finger.now = .began
+            home.perform(touch, with: finger)
+            let before = panel.labPieces
+            await part("a finger is on Home", 2)
+            print("FILM: with a finger on Home for 2 s: \(panel.labPieces - before) pieces of the panel in «\(layout)»")
+            finger.now = .ended
+            home.perform(touch, with: finger)
+            let left = CACurrentMediaTime()
+            profile.part("the panel in «\(layout)» is got ready", listing: 0.006)
+            while !panel.isReady, CACurrentMediaTime() - left < 12 { await pause(0.02) }
+            print("FILM: the panel in «\(layout)» is \(panel.isReady ? "ready" : "NOT ready") "
+                + String(format: "%.1f s after the finger went, ", CACurrentMediaTime() - left) + "\(panel.labPieces - before) pieces")
+        }
+        Prefs.expandedSubscriptions = []
         for line in profile.report() { print("PROFILE:", line) }
 
         home.labShow(1)
@@ -599,29 +617,15 @@ enum LabFilm {
         if let font = tiles.first.flatMap({ views(UILabel.self, in: $0).first?.font }) {
             print("CARDS: \(tiles.count) tiles, \(cards.count) cards, font \(font.fontName) \(font.pointSize), a line \(font.lineHeight)")
         }
-        for steady in [false, true] {
-            if steady {
-                for card in tiles {
-                    for wish in card.constraints {
-                        let square = wish.firstAttribute == .height && wish.secondAttribute == .width
-                        guard square, wish.priority == UILayoutPriority.defaultHigh else { continue }
-                        wish.priority = UILayoutPriority(700)
-                        print("CARDS: a weaker wish for a square")
-                    }
-                    for label in views(UILabel.self, in: card) { label.setContentCompressionResistancePriority(.required, for: .vertical) }
-                }
-            }
-            let way = steady ? "steady" : "as it is"
-            for round in 1 ... 3 {
-                await watch("\(way) \(round): goes off", 2) { app.tunnel.stop() }
-                say("\(way) \(round): off")
-                await watch("\(way) \(round): comes up", 4) { app.connect() }
-                say("\(way) \(round): on")
-                for ping in 1 ... 4 { await watch("\(way) \(round): ping \(ping)", 1.5) { delay.onTap?() } }
-                home.labShow(0)
-                await pause(1)
-                await watch("\(way) \(round): come back to", 1.5) { home.labShow(1) }
-            }
+        for round in 1 ... 3 {
+            await watch("\(round): goes off", 2) { app.tunnel.stop() }
+            say("\(round): off")
+            await watch("\(round): comes up", 4) { app.connect() }
+            say("\(round): on")
+            for ping in 1 ... 4 { await watch("\(round): ping \(ping)", 1.5) { delay.onTap?() } }
+            home.labShow(0)
+            await pause(1)
+            await watch("\(round): come back to", 1.5) { home.labShow(1) }
         }
         print("FILM: done")
         exit(0)

@@ -218,12 +218,13 @@ final class LabProfile {
                     for stack in stacks { for name in Set(stack.names) where ownNames.contains(name) { own[name, default: 0] += stack.time } }
                     let said = own.sorted { $0.value > $1.value }.prefix(7).map { String(format: "%@ %.0f", $0.key, $0.value * 1000) }
                     lines.append(String(format: "   at %.2f s: %.1f ms; ", turn.at, turn.time * 1000) + said.joined(separator: ", ") + " | " + Self.way(stacks).suffix(7).joined(separator: " > "))
+                    if turn.time > 0.012 { lines += Self.tree(stacks).map { "      | " + $0 } }
                 }
             }
             guard let longest, longest.time > 0.016 else { continue }
             let stacks = seen(longest.turn)
             lines.append("   the longest: " + Self.way(stacks).suffix(22).joined(separator: " > "))
-            if longest.time > 0.04 { lines += Self.tree(stacks).map { "      | " + $0 } }
+            if longest.time > 0.04, listed[index] == nil { lines += Self.tree(stacks).map { "      | " + $0 } }
         }
         return lines
     }
