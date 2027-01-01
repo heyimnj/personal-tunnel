@@ -42,6 +42,21 @@ final class AutoSelectViewController: FormViewController {
         rebuild()
     }
 
+    /// Whether the page shows how often a faster one is looked for; nil: not yet built.
+    private var isTimed: Bool?
+    private var isMoving = false
+
+    /// PTLab 3.46: that row slides in under «Ещё и когда есть быстрее», and out.
+    override func rebuild() {
+        // A marked row asks for it once more as it is tapped: nothing has changed since.
+        guard !isMoving else { return }
+        guard let isTimed, isTimed != (App.shared.auto.choice.switching == .faster),
+              let section = sections.firstIndex(where: { $0.rows.contains(where: \.isMark) }) else { return super.rebuild() }
+        isMoving = true
+        DispatchQueue.main.async { [weak self] in self?.isMoving = false }
+        rebuild(markedIn: section)
+    }
+
     override func build() -> [FormSection] {
         let auto = App.shared.auto, subscriptions = auto.subscriptions
         var choice = auto.choice
@@ -72,6 +87,7 @@ final class AutoSelectViewController: FormViewController {
         if !own.isEmpty { sections.append(FormSection(L("Свои серверы"), own.map { taking($0, "server.rack") })) }
 
         let faster = choice.switching == .faster
+        isTimed = faster
         func way(_ title: String, _ value: AutoChoice.Switching) -> FormRow {
             .check(title: title, selected: { choice.switching == value }) { [weak self] in
                 guard choice.switching != value else { return }
@@ -79,12 +95,18 @@ final class AutoSelectViewController: FormViewController {
                 self?.change { $0.switching = value }
             }
         }
+        var ways = [way(L("Когда не отвечает"), .failure), way(L("Ещё и когда есть быстрее"), .faster)]
+        if faster {
+            // PTLab 3.46 (the owner, 01.01.2027).
+            ways += [
+                .picker(title: L("Интервал проверки"), options: AutoChoice.intervals.map { ("\($0)", NetworkSettingsViewController.time($0)) },
+                        get: { "\(choice.interval)" }, set: { [weak self] chosen in self?.change { $0.interval = Int(chosen) ?? AutoChoice.usualInterval } }),
+                .note(L("Как часто VPN ищет сервер быстрее. Пока через него почти ничего не идёт, например ночью, не ищет. Чем реже, тем меньше расход батареи.")),
+            ]
+        }
         sections.append(FormSection(L("Когда менять сервер"), footer: faster
-            ? L("VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс: сравнивает их после пинга, при смене сети и когда свой стал вдвое медленнее. IP-адрес при этом меняется чаще. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу.")
-            : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу."), [
-                way(L("Когда не отвечает"), .failure),
-                way(L("Ещё и когда есть быстрее"), .faster),
-            ]))
+            ? L("VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс: сравнивает их раз в выбранное время, после пинга, при смене сети и когда свой стал вдвое медленнее. IP-адрес при этом меняется чаще. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу.")
+            : L("VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу."), ways))
         if !inPanel { sections.append(NetworkSettingsViewController.pingSection) }
         return sections
     }

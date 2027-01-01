@@ -537,6 +537,23 @@ final class KeptPingsTests: XCTestCase {
         XCTAssertEqual(again(kept, 11).last(now: now.addingTimeInterval(11 * 60)), [:])
     }
 
+    /// PTLab 3.46: as long as the owner has chosen, up to the day it is kept for.
+    func testAsLongAsChosen() {
+        var kept = KeptPings()
+        kept.take(ping(.delay(120), 10), for: "a")
+        kept.take(ping(.delay(80), 20), for: "b")
+        kept.take(ping(.delay(70), 23 * 60), for: "c")
+        kept.take(ping(.failed(.timeout), 20 * 60), for: "c")
+        kept.take(ping(.delay(60), 25 * 60), for: "d")
+        let later = again(kept)
+        XCTAssertEqual(Set(later.last(15, now: now).keys), ["a"])
+        XCTAssertEqual(Set(later.last(now: now).keys), ["a", "b"])
+        // Kept past the hour too, or an answer from before would come back for a longer term.
+        XCTAssertEqual(later.last(1440, now: now), ["a": ping(.delay(120), 10), "b": ping(.delay(80), 20), "c": ping(.failed(.timeout), 20 * 60)])
+        XCTAssertTrue(KeptPings.terms.contains(KeptPings.usualTerm))
+        XCTAssertLessThanOrEqual(TimeInterval(KeptPings.terms.max()! * 60), KeptPings.window)
+    }
+
     /// One that has fallen silent is not shown by its answer from before; its last answer is known all the same, for a day.
     func testTheLastOneCounts() {
         var kept = KeptPings()

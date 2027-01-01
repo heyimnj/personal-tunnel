@@ -42,19 +42,28 @@ public struct AutoChoice: Codable, Equatable, Sendable {
     /// By subscription. One that is not here takes part whole.
     public private(set) var parts: [Int64: Part]
     public var switching: Switching
+    /// PTLab 3.46 (the owner, 01.01.2027): how often a faster one is looked for, in minutes; only with `.faster`.
+    public var interval: Int
 
-    public init(parts: [Int64: Part] = [:], switching: Switching = .failure) {
+    /// What the owner named; each search asks some ten servers.
+    public static let usualInterval = 10
+    public static let intervals = [5, 10, 15, 30, 60, 120]
+
+    public init(parts: [Int64: Part] = [:], switching: Switching = .failure, interval: Int = usualInterval) {
         self.parts = parts
         self.switching = switching
+        self.interval = interval
     }
 
-    private enum CodingKeys: String, CodingKey { case parts, switching }
+    private enum CodingKeys: String, CodingKey { case parts, switching, interval }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         parts = try container.decodeIfPresent([Int64: Part].self, forKey: .parts) ?? [:]
         // A way of switching a later version knows and this one does not.
         switching = (try? container.decodeIfPresent(Switching.self, forKey: .switching)) ?? .failure
+        // Never more often than can be chosen, whatever a copy of the settings says.
+        interval = max(Self.intervals[0], (try? container.decodeIfPresent(Int.self, forKey: .interval)) ?? Self.usualInterval)
     }
 
     // MARK: Who takes part

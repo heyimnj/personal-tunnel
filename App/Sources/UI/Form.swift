@@ -60,6 +60,9 @@ enum FormRow {
         default: return self
         }
     }
+
+    /// One of several to choose from.
+    var isMark: Bool { if case .check = bare { return true } else { return false } }
 }
 
 /// The long text of `FormRow.text`: grows with what is typed.
@@ -127,6 +130,7 @@ struct FormSection {
 class FormViewController: UITableViewController, UIColorPickerViewControllerDelegate {
     var sections: [FormSection] = [] {
         didSet {
+            guard !drawn else { return }
             (sections, infos) = Self.foldDescriptions(sections)
             (sections, infos) = arrange(sections, infos)
             if look == .cards { (sections, infos) = arrangeInner(sections, infos) }
@@ -135,6 +139,30 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
     }
     private var quietly = false
+    private var drawn = false
+
+    /// What the table shows: the rows, and what a tap on some of them says.
+    private struct Drawn {
+        var sections: [FormSection]
+        var infos: [IndexPath: String]
+    }
+
+    /// The page as it was, and built anew: the table is not told yet.
+    private func redrawn() -> (old: Drawn, new: Drawn) {
+        let old = Drawn(sections: sections, infos: infos)
+        quietly = true
+        sections = build()
+        quietly = false
+        return (old, Drawn(sections: sections, infos: infos))
+    }
+
+    /// PTLab 3.46: as it is. Folded once more it would lose what its rows say as they are tapped.
+    private func put(_ page: Drawn) {
+        drawn = true
+        sections = page.sections
+        infos = page.infos
+        drawn = false
+    }
     /// PTLab 3.20: the page takes the trial look of its rows (`Trial.forms`); the lab's own page does not.
     var arranges = true
     /// PTLab 3.41 (the mock-up the owner approved): what is pressed or typed on the page is in the accent's ink.
@@ -360,11 +388,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     /// 3.8 beta 2: the list without one row, the row (or its emptied section) fading
     /// out in place instead of the whole list being redrawn.
     func rebuild(removingRowAt path: IndexPath) {
-        let old = sections
-        quietly = true
-        sections = build()
-        quietly = false
-        let new = sections
+        let (was, now) = redrawn()
+        let old = was.sections, new = now.sections
         // 3.8 beta 5 (the owner: a jerk once the rule was gone): the row closes up
         // (`.top`: the rows below slide up into its place); a list that changes shape
         // (the last rule gone, «Пока нет правил» in its place) fades to its new rows.
@@ -380,7 +405,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 }
             }
             InnerLook.together(tableView, section: path.section) { done in
-                self.change(from: old, to: new, completion: done) { self.tableView.deleteRows(at: [path], with: .fade) }
+                self.change(from: was, to: now, completion: done) { self.tableView.deleteRows(at: [path], with: .fade) }
             }
             InnerLook.settle(tableView)
         } else if new.count == old.count - 1, old[path.section].rows.count == 1 {
@@ -392,37 +417,25 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     /// 5.0 beta 8: one row drawn anew, and nothing else: a field being typed in keeps the keyboard.
     func rebuild(reloadingRowAt path: IndexPath) {
-        let old = sections
-        quietly = true
-        sections = build()
-        quietly = false
+        let (old, new) = redrawn()
         guard isViewLoaded else { return }
-        if Self.differ(old, sections, only: [], by: 0) { tableView.reloadRows(at: [path], with: .fade) } else { tableView.reloadData() }
+        if Self.differ(old.sections, new.sections, only: [], by: 0) { tableView.reloadRows(at: [path], with: .fade) } else { tableView.reloadData() }
     }
 
     /// The table may have a layout due as it is told of a change, and asks for its old rows then: the list changes with it.
-    private func change(from old: [FormSection], to new: [FormSection], completion: @escaping (Bool) -> Void, _ rows: @escaping () -> Void) {
-        func list(_ list: [FormSection]) {
-            quietly = true
-            sections = list
-            quietly = false
-        }
-        list(old)
+    private func change(from old: Drawn, to new: Drawn, completion: @escaping (Bool) -> Void, _ rows: @escaping () -> Void) {
+        put(old)
         tableView.performBatchUpdates({
-            list(new)
+            put(new)
             rows()
         }, completion: completion)
     }
 
     /// PTLab 3.41: rows that came slide in, and nothing else is redrawn: a field being typed in keeps the keyboard.
     func rebuild(insertingRowsAt paths: [IndexPath]) {
-        let old = sections
-        quietly = true
-        sections = build()
-        quietly = false
-        let new = sections
+        let (old, new) = redrawn()
         guard isViewLoaded else { return }
-        guard Self.differ(old, new, only: paths, by: 1) else {
+        guard Self.differ(old.sections, new.sections, only: paths, by: 1) else {
             // Something else changed as well.
             let typing = FormAdder.first(in: tableView)?.isFirstResponder == true
             tableView.reloadData()
@@ -438,6 +451,38 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // The field below them stays in sight above the keyboard.
         guard let last = paths.last, last.section < sections.count, last.row + 1 < sections[last.section].rows.count else { return }
         tableView.scrollToRow(at: IndexPath(row: last.row + 1, section: last.section), at: .none, animated: true)
+    }
+
+    /// PTLab 3.46: another row of a card of marks is marked, and a row under them comes with that, or goes: it slides, while
+    /// the mark and the note under the card change where they are.
+    func rebuild(markedIn section: Int) {
+        let (old, new) = redrawn()
+        guard isViewLoaded else { return }
+        let was = old.sections.map(\.rows.count), now = new.sections.map(\.rows.count)
+        guard tableView.window != nil, was.count == now.count, was.indices.allSatisfy({ $0 == section || was[$0] == now[$0] }), abs(now[section] - was[section]) == 1 else {
+            return tableView.reloadData()
+        }
+        for (row, item) in new.sections[section].rows.enumerated() {
+            guard case let .check(_, selected, _) = item.bare else { continue }
+            tableView.cellForRow(at: IndexPath(row: row, section: section))?.accessoryType = selected() ? .checkmark : .none
+        }
+        let path = IndexPath(row: min(was[section], now[section]), section: section), comes = now[section] > was[section]
+        if !comes, let cell = tableView.cellForRow(at: path) {
+            // What it says goes first: the note below passes over it.
+            UIView.animate(withDuration: 0.12) {
+                cell.contentView.alpha = 0
+                cell.accessoryView?.alpha = 0
+            }
+        }
+        InnerLook.together(tableView, section: section) { done in
+            self.change(from: old, to: new, completion: done) {
+                if comes { self.tableView.insertRows(at: [path], with: .fade) } else { self.tableView.deleteRows(at: [path], with: .fade) }
+                guard let note = self.tableView.footerView(forSection: section), var content = note.contentConfiguration as? UIListContentConfiguration else { return }
+                content.text = new.sections[section].footer
+                UIView.transition(with: note, duration: 0.25, options: [.transitionCrossDissolve, .allowUserInteraction]) { note.contentConfiguration = content }
+            }
+        }
+        InnerLook.settle(tableView)
     }
 
     /// 3.5.27 (the owner): a switch whose setting redraws the list (AMOLED, the
@@ -543,7 +588,9 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             let described = rows.indices.filter { index in
                 switch rows[index].bare { case .toggle, .picker: return true; default: return false }
             }
-            if let footer = section.footer, described.count == 1, !rows.contains(where: { if case .note = $0.bare { return true }; return false }) {
+            // The one under a card of marks tells of the marked row (PTLab 3.46).
+            if let footer = section.footer, described.count == 1, !rows.contains(where: \.isMark),
+               !rows.contains(where: { if case .note = $0.bare { return true }; return false }) {
                 let path = IndexPath(row: described[0], section: sectionIndex)
                 infos[path] = infos[path].map { $0 + "\n\n" + footer } ?? footer
                 folded.footer = nil
@@ -706,8 +753,11 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             if case let .symbol(name, _) = row {
                 content.image = Self.icon(name, tint: tints[name] ?? Self.signTint(name))
             } else if Self.isSetting(row) {
-                let name = Self.sign(for: title)
-                content.image = Self.icon(name, tint: Self.signTint(name))
+                // PTLab 3.46: none in a card of marks, which have none.
+                if !sections[indexPath.section].rows.contains(where: \.isMark) {
+                    let name = Self.sign(for: title)
+                    content.image = Self.icon(name, tint: Self.signTint(name))
+                }
             } else if InnerLook.on, case let .button(_, destructive, _) = row.bare, let name = Self.buttonSign(for: title) {
                 content.image = Self.icon(name, tint: destructive ? .systemRed : Self.signTint(name))
             }

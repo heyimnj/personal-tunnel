@@ -192,6 +192,7 @@ final class App {
         }
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             self?.core.setInBackground(false)
+            self?.latency.refresh()
             self?.returnedToApp()
         }
         // Not before: the iPhone may be locked as iOS gets the app ready.

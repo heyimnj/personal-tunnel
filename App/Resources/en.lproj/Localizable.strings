@@ -485,7 +485,7 @@
 "дней" = "days";
 "Готово" = "Done";
 "Классика: активный узел проверяется по HTTPS раз в минуту. Список: generate_204 по HTTPS через каждый узел, до 8 одновременно, ожидание до 5 с; без VPN — то же ядром приложения, 4 с, до 10 одновременно. Не уложившийся по времени узел сразу проверяется ещё раз." = "Classic: the active server is checked over HTTPS once a minute. The list: generate_204 over HTTPS through each server, up to 8 at once, waiting up to 5 s; without VPN the same by the app's core, 4 s, up to 10 at once. A server that runs out of time is checked once more at once.";
-"Основной: generate_204 через каждый узел подключённой подписки (4 с), до 20 одновременно. Серверы остальных подписок и все серверы без VPN проверяет ядро приложения: generate_204 через каждый сервер (4 с), до 10 одновременно; с VPN их задержка включает туннель. Не уложившийся по времени узел сразу проверяется ещё раз. Результаты хранятся 2,5 минуты, при открытии списка проверяются только устаревшие." = "Primary: generate_204 through every server of the connected subscription (4 s), up to 20 at once. Servers of other subscriptions, and every server without VPN, are checked by the app's core: generate_204 through each server (4 s), up to 10 at once; with VPN their delay includes the tunnel. A server that runs out of time is checked once more at once. Results are kept for 2.5 minutes; opening the list checks only the outdated ones.";
+"Основной: generate_204 через каждый узел подключённой подписки (4 с), до 20 одновременно. Серверы остальных подписок и все серверы без VPN проверяет ядро приложения: generate_204 через каждый сервер (4 с), до 10 одновременно; с VPN их задержка включает туннель. Не уложившийся по времени узел сразу проверяется ещё раз." = "Primary: generate_204 through every server of the connected subscription (4 s), up to 20 at once. Servers of other subscriptions, and every server without VPN, are checked by the app's core: generate_204 through each server (4 s), up to 10 at once; with VPN their delay includes the tunnel. A server that runs out of time is checked once more at once.";
 
 /* 3.0.6: the packet tunnel's own lines (TunnelText), translated when shown */
 "запуск, ядро %@" = "start, core %@";
@@ -1136,7 +1136,7 @@
 "Когда не отвечает" = "When the server stops answering";
 "Ещё и когда есть быстрее" = "Also when there is a faster one";
 "VPN держится за свой сервер, пока тот отвечает, и после нового подключения тоже. Перестал отвечать — переходит на самый быстрый из остальных. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу." = "The VPN keeps its server as long as it answers, after reconnecting too. If it stops answering, the VPN switches to the fastest of the others. Works with the app closed too, among the 10 best by the last ping.";
-"VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс: сравнивает их после пинга, при смене сети и когда свой стал вдвое медленнее. IP-адрес при этом меняется чаще. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу." = "The VPN also switches when another included server is at least 30% and 50 ms faster: it compares them after a ping, when the network changes, and when its own has become twice as slow. Your IP address changes more often then. Works with the app closed too, among the 10 best by the last ping.";
+"VPN переходит и тогда, когда другой участвующий сервер быстрее хотя бы на 30 % и на 50 мс: сравнивает их раз в выбранное время, после пинга, при смене сети и когда свой стал вдвое медленнее. IP-адрес при этом меняется чаще. Работает и при закрытом приложении: тогда — среди 10 лучших по последнему пингу." = "The VPN also switches when another included server is at least 30% and 50 ms faster: it compares them at the chosen interval, after a ping, when the network changes, and when its own has become twice as slow. Your IP address changes more often then. Works with the app closed too, among the 10 best by the last ping.";
 "Отметить все" = "Select all";
 "Снять все" = "Clear all";
 "Отметить эти" = "Select these";
@@ -1240,3 +1240,11 @@
 "Выбор сильнее общего отпечатка из настроек и остаётся после обновления подписки." = "The choice is stronger than the common fingerprint in the settings and stays after the subscription updates.";
 "Выбор сильнее общего отпечатка из настроек." = "The choice is stronger than the common fingerprint in the settings.";
 "Выбор остаётся после обновления подписки." = "The choice stays after the subscription updates.";
+
+/* PTLab 3.46 */
+"минута" = "minute";
+"минуты" = "minutes";
+"минут" = "minutes";
+"Как часто VPN ищет сервер быстрее. Пока через него почти ничего не идёт, например ночью, не ищет. Чем реже, тем меньше расход батареи." = "How often the VPN looks for a faster server. While next to nothing goes through it, at night for example, it does not look. The less often, the less battery it takes.";
+"Хранить результаты" = "Keep results";
+"Сколько времени после проверки пинг виден в списках серверов, даже если приложение закрывали. Потом результат исчезает, и сервер нужно проверить снова." = "How long after a test a ping stays in the server lists, even if the app was closed. Then the result goes, and the server has to be tested again.";

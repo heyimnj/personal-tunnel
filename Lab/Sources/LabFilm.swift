@@ -1301,6 +1301,67 @@ enum LabFilm {
         for (name, language) in [("light", "ru"), ("dark", "en")] {
             let dark = name == "dark"
             func say(_ text: String) { caption.show("\(name): \(text)", from: CACurrentMediaTime()) }
+            /// PTLab 3.46: «Ещё и когда есть быстрее» is marked and its row slides in; what it says, its menu, another
+            /// interval; the other way is marked, and the row goes; and back.
+            func interval(_ page: AutoSelectViewController, _ place: String) async {
+                let table = page.tableView!
+                guard let section = page.sections.firstIndex(where: { $0.rows.contains(where: \.isMark) }) else { return print("FILM: no marks") }
+                func mark(_ row: Int, _ text: String) async {
+                    say("\(place), \(text)")
+                    page.tableView(table, didSelectRowAt: IndexPath(row: row, section: section))
+                    plate(page)
+                    await pause(0.9)
+                    let marks = (0 ..< table.numberOfRows(inSection: section)).map { table.cellForRow(at: IndexPath(row: $0, section: section))?.accessoryType == .checkmark ? "✓" : "·" }
+                    let shown = (table.footerView(forSection: section)?.contentConfiguration as? UIListContentConfiguration)?.text
+                    print("FILM: \(text): \(app.auto.choice.switching), \(app.auto.choice.interval) min; rows \(marks.joined()); the note is \(shown == page.sections[section].footer ? "its own" : "ANOTHER ONE")")
+                    // The note's place, changed where it is, and then drawn anew: the same.
+                    gaps(page)
+                    page.tableView.reloadData()
+                    await pause(0.3)
+                    gaps(page)
+                    await pause(0.7)
+                }
+                await mark(0, "only when silent")
+                end(page)
+                await pause(0.6)
+                await mark(1, "also when faster")
+                end(page)
+                await pause(0.6)
+                guard let path = row(L("Интервал проверки"), of: page) else { return print("FILM: no interval") }
+                say("\(place), what it does")
+                page.tableView(table, didSelectRowAt: path)
+                await pause(2.4)
+                // It was lost as the row slid in.
+                print("FILM: what it does \(view(InfoBubble.self, in: window) == nil ? "IS NOT SAID" : "is said")")
+                view(InfoBubble.self, in: window)?.close()
+                await pause(0.6)
+                say("\(place), intervals")
+                await menu(path, of: page)
+                pick("30", at: path, of: page)
+                await pause(1.2)
+                gaps(page)
+                await mark(0, "only when silent again")
+                await mark(1, "also when faster again")
+                pick("10", at: path, of: page)
+                await pause(0.6)
+            }
+            /// For how long the pings are shown.
+            func term(_ page: AutoSelectViewController) async {
+                guard let path = row(L("Хранить результаты"), of: page) else { return print("FILM: no term") }
+                end(page)
+                say("how long pings are kept")
+                await pause(1.4)
+                page.tableView(page.tableView, didSelectRowAt: path)
+                await pause(2.4)
+                view(InfoBubble.self, in: window)?.close()
+                await pause(0.6)
+                await menu(path, of: page)
+                pick("15", at: path, of: page)
+                print("FILM: pings are kept \(Prefs.pingTerm) min")
+                await pause(1.2)
+                pick("60", at: path, of: page)
+                await pause(0.6)
+            }
             /// The whole of the page: its top, its end, and the servers of its third subscription.
             func walk(_ menu: AutoSelectViewController, _ place: String) async {
                 say(place)
@@ -1313,6 +1374,8 @@ enum LabFilm {
                 end(menu)
                 say("\(place), the end")
                 await pause(1.8)
+                await interval(menu, place)
+                await term(menu)
                 menu.tableView(menu.tableView, didSelectRowAt: IndexPath(row: 1, section: 3))
                 say("\(place), servers")
                 await pause(2)

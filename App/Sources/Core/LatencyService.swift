@@ -483,7 +483,8 @@ struct LatencyProgress: Equatable {
 
 /// Keeps ping results and runs tests. Results reach the lists in batches.
 final class LatencyService {
-    /// Key: `subscriptionID:tag`. 5.0 beta 9 (the owner): it begins with what the pings of the last hour said (`kept`).
+    /// Key: `subscriptionID:tag`. 5.0 beta 9 (the owner): it begins with what the last pings said (`kept`), for as long as
+    /// `Prefs.pingTerm` says.
     private(set) var results: [String: LatencyEntry] { didSet { edition += 1 } }
     /// Another one with every result that comes or goes.
     private(set) var edition = 0
@@ -500,7 +501,30 @@ final class LatencyService {
         let defaults = Prefs.defaults
         kept = KeptPings(answers: defaults.dictionary(forKey: Self.answersKey) as? [String: [Double]] ?? [:],
                          silences: defaults.dictionary(forKey: Self.silencesKey) as? [String: String] ?? [:])
-        results = kept.last()
+        results = kept.last(Prefs.pingTerm)
+        refreshLater()
+    }
+
+    /// PTLab 3.46: those shown for long enough go; once a longer term is chosen, those not too old for it come back.
+    func refresh() {
+        let next = kept.last(Prefs.pingTerm)
+        let keys = Set(next.keys).symmetricDifference(results.keys)
+        if !keys.isEmpty {
+            results = next
+            changed.value = keys
+        }
+        refreshLater()
+    }
+
+    private var refreshing: DispatchWorkItem?
+
+    /// As the oldest one is due to go. Those of one test go together, not a second apart each.
+    private func refreshLater() {
+        refreshing?.cancel()
+        guard let oldest = results.values.lazy.map(\.date).min() else { return }
+        let work = DispatchWorkItem { [weak self] in self?.refresh() }
+        refreshing = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(30, oldest.timeIntervalSinceNow + TimeInterval(Prefs.pingTerm * 60)), execute: work)
     }
 
     private var storing = false
@@ -513,6 +537,7 @@ final class LatencyService {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.storing = false
             self?.store()
+            self?.refreshLater()
         }
     }
 

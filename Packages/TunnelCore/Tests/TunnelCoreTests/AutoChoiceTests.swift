@@ -192,5 +192,12 @@ final class AutoChoiceTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: Data("{}".utf8)), AutoChoice())
         // Stored by a later version.
         XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: Data(#"{"switching":"weekly","more":1}"#.utf8)), AutoChoice())
+        // PTLab 3.46: how often a faster one is looked for. Kept from before it could be chosen: the usual; never too often.
+        choice.interval = 30
+        XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: JSONEncoder().encode(choice)), choice)
+        XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: Data(#"{"switching":"faster"}"#.utf8)).interval, 10)
+        XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: Data(#"{"interval":1}"#.utf8)).interval, 5)
+        XCTAssertEqual(try JSONDecoder().decode(AutoChoice.self, from: Data(#"{"interval":"soon"}"#.utf8)).interval, 10)
+        XCTAssertTrue(AutoChoice.intervals.contains(AutoChoice.usualInterval))
     }
 }

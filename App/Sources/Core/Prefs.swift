@@ -255,6 +255,12 @@ enum Prefs {
         set { defaults.set(newValue, forKey: "personal.pingMode") }
     }
 
+    /// PTLab 3.46 (the owner, 01.01.2027): for how many minutes after a ping the lists show it.
+    static var pingTerm: Int {
+        get { (defaults.object(forKey: "pt.pingTerm") as? Int).flatMap { KeptPings.terms.contains($0) ? $0 : nil } ?? KeptPings.usualTerm }
+        set { defaults.set(newValue, forKey: "pt.pingTerm") }
+    }
+
     /// Tags each subscription's list is narrowed by (subscription id → tags).
     static var serverFilters: [String: [String]] {
         get { defaults.dictionary(forKey: "pt.serverFilters") as? [String: [String]] ?? [:] }

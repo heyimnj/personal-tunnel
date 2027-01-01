@@ -14,10 +14,11 @@ public struct KeptPings: Equatable, Sendable {
         }
     }
 
-    /// How long after a ping the lists still show what it said, the app having been closed meanwhile.
-    public static let shown: TimeInterval = 3600
-    /// An answer itself is kept for longer: «Analytics» shows it while the connection it was given in lasts, and «Auto
-    /// select» begins with it.
+    /// How long after a ping the lists still show what it said, in minutes. PTLab 3.46 (the owner): as chosen.
+    public static let usualTerm = 60
+    public static let terms = [15, 30, 60, 180, 720, 1440]
+    /// What it said is kept for longer itself: «Analytics» shows an answer while the connection it was given in lasts, and
+    /// «Auto select» begins with it.
     public static let window: TimeInterval = 24 * 3600
 
     /// The last answer of each server, whatever came after it.
@@ -43,10 +44,10 @@ public struct KeptPings: Equatable, Sendable {
         silences[key] = nil
     }
 
-    /// What the lists begin with as the app is opened anew: a server that has fallen silent is not shown by the answer it
-    /// gave before.
-    public func last(now: Date = Date()) -> [String: Ping] {
-        answers.merging(silences) { _, silence in silence }.filter { Self.holds($0.value, Self.shown, now) }
+    /// What the lists show `term` minutes after a ping at most: a server that has fallen silent is not shown by the answer
+    /// it gave before.
+    public func last(_ term: Int = usualTerm, now: Date = Date()) -> [String: Ping] {
+        answers.merging(silences) { _, silence in silence }.filter { Self.holds($0.value, TimeInterval(term * 60), now) }
     }
 
     private static func holds(_ ping: Ping, _ time: TimeInterval, _ now: Date) -> Bool { abs(now.timeIntervalSince(ping.date)) < time }
@@ -60,7 +61,7 @@ public struct KeptPings: Equatable, Sendable {
         for (key, ping) in answers where Self.holds(ping, Self.window, now) {
             if case let .delay(delay) = ping.result { times[key] = [Double(delay), ping.date.timeIntervalSince1970] }
         }
-        for (key, ping) in silences where Self.holds(ping, Self.shown, now) {
+        for (key, ping) in silences where Self.holds(ping, Self.window, now) {
             if case let .failed(reason) = ping.result { reasons[key] = "\(reason.rawValue) \(Int(ping.date.timeIntervalSince1970))" }
         }
         return (times, reasons)
@@ -75,7 +76,7 @@ public struct KeptPings: Equatable, Sendable {
             let words = value.split(separator: " ")
             guard words.count == 2, let reason = ProbeFailure(rawValue: String(words[0])), let time = Double(words[1]) else { continue }
             let ping = Ping(result: .failed(reason), date: Date(timeIntervalSince1970: time))
-            if Self.holds(ping, Self.shown, now) { self.silences[key] = ping }
+            if Self.holds(ping, Self.window, now) { self.silences[key] = ping }
         }
     }
 }

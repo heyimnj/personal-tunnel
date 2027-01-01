@@ -794,7 +794,7 @@ final class NetworkSettingsViewController: FormViewController {
         case "alternative":
             return L("Альтернативный: короткая HTTP-проверка через узел, до 12 одновременно, ожидание до 2,5 с; без VPN — ядром приложения. HTTP-проверка не подтверждает доступность HTTPS-сайтов.")
         default:
-            return L("Основной: generate_204 через каждый узел подключённой подписки (4 с), до 20 одновременно. Серверы остальных подписок и все серверы без VPN проверяет ядро приложения: generate_204 через каждый сервер (4 с), до 10 одновременно; с VPN их задержка включает туннель. Не уложившийся по времени узел сразу проверяется ещё раз. Результаты хранятся 2,5 минуты, при открытии списка проверяются только устаревшие.")
+            return L("Основной: generate_204 через каждый узел подключённой подписки (4 с), до 20 одновременно. Серверы остальных подписок и все серверы без VPN проверяет ядро приложения: generate_204 через каждый сервер (4 с), до 10 одновременно; с VPN их задержка включает туннель. Не уложившийся по времени узел сразу проверяется ещё раз.")
         }
     }
 
@@ -803,7 +803,18 @@ final class NetworkSettingsViewController: FormViewController {
         FormSection(L("Пинг"), [
             .picker(title: L("Режим пинга"), options: [("primary", L("Основной")), ("classic", L("Классика")), ("alternative", L("Альтернативный"))], get: { Prefs.pingMode }, set: { Prefs.pingMode = $0 }),
             .note(modeNote),
+            // PTLab 3.46 (the owner, 01.01.2027): an hour unless another term is chosen.
+            .symbol("clock", .picker(title: L("Хранить результаты"), options: KeptPings.terms.map { ("\($0)", time($0)) }, get: { "\(Prefs.pingTerm)" }, set: {
+                Prefs.pingTerm = Int($0) ?? KeptPings.usualTerm
+                App.shared.latency.refresh()
+            })),
+            .note(L("Сколько времени после проверки пинг виден в списках серверов, даже если приложение закрывали. Потом результат исчезает, и сервер нужно проверить снова.")),
         ])
+    }
+
+    /// «10 минут», «3 часа».
+    static func time(_ minutes: Int) -> String {
+        minutes % 60 == 0 ? Format.plural(minutes / 60, L("час"), L("часа"), L("часов")) : Format.plural(minutes, L("минута"), L("минуты"), L("минут"))
     }
 
     /// What goes past the VPN: for «Правила».
