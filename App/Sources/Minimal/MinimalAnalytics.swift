@@ -1744,8 +1744,9 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     var moving = false {
         didSet {
             guard moving != oldValue else { return }
-            // What came on the way is drawn now, not with the next second.
-            if !moving, visible { soon() }
+            // What came on the way is drawn now, not with the next second. The time comes into view right at once: unseen, it
+            // may have been up to two seconds behind (5.0 beta 10).
+            if moving { tick() } else if visible { soon() }
             guard backdropImage != nil else { return }
             // PTLab 2.12: while Home moves the page, the windows follow it each frame.
             if moving {
