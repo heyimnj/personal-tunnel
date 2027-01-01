@@ -807,17 +807,18 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         guard Trial.pages, var content = cell.contentConfiguration as? UIListContentConfiguration,
               var look = button.configuration, let value = look.title, !value.isEmpty else { return }
         let sign = content.image.map { $0.size.width + content.imageToTextPadding } ?? 0
-        // The arrows after the value, the «?» after the name, and what iOS leaves around it all.
-        let arrows: CGFloat = 16, mark: CGFloat = info ? 21 : 0
+        // The arrows after the value, and what iOS leaves around it all.
+        let arrows: CGFloat = 18
         let room = tableView.bounds.width - tableView.layoutMargins.left - tableView.layoutMargins.right - sign - arrows - 48
         func width(_ text: String, _ size: CGFloat) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: Theme.font(size)]).width) }
-        let name = width(title, 17) + mark, said = width(value, 17)
+        // PTLab 3.46: the «?» after the name is no smaller beside a smaller name: where the two just fitted it went to a second line.
+        func named(_ size: CGFloat) -> CGFloat { width(title, size) + (info ? width(" ", size) + 16 : 0) }
+        let name = named(17), said = width(value, 17)
         var size: CGFloat = 17, limit: CGSize?, lines: NSParagraphStyle?
         look.titleLineBreakMode = .byTruncatingTail
         if name + said > room {
-            let scale = room / (name + said)
-            if scale >= 0.91 {
-                size = (34 * scale).rounded(.down) / 2
+            if let smaller = [16.5, 16, 15.5].first(where: { named($0) + width(value, $0) <= room }) {
+                size = smaller
             } else {
                 let font = Theme.font(17), wide = max(room - name, room * 0.4)
                 let box = (value as NSString).boundingRect(with: CGSize(width: wide, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -1220,7 +1221,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     /// 3.5.23 (the owner): a small ⓘ after the title of a setting that has a description.
     static func titleWithInfo(_ title: String, mark name: String = "info.circle", size: CGFloat = 17) -> NSAttributedString {
-        let text = NSMutableAttributedString(string: title + " ", attributes: [.font: Theme.font(size), .foregroundColor: Theme.text])
+        // The space does not break: where a name takes two lines, its mark goes with the last word and not alone.
+        let text = NSMutableAttributedString(string: title + "\u{00A0}", attributes: [.font: Theme.font(size), .foregroundColor: Theme.text])
         if let mark = UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .regular))?
             .withTintColor(.tertiaryLabel, renderingMode: .alwaysOriginal) {
             let attachment = NSTextAttachment(image: mark)
