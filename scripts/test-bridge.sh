@@ -29,6 +29,9 @@ fetch_xray
 # longer leaves one more whole core in memory (0016).
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'AddressKindLX|SessionLimitThroughVPNLX' ./route/)
 (cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'LimitedDestinationsLX|GVisorCloseEndsItsQueueLX' github.com/sagernet/sing-tun)
+# A web page's QUIC connection begun before a reload in place is refused after it, as TCP's
+# are: a site no longer goes on with the address it saw first (0017; scripts/e2e-switch.py).
+(cd "$CORE_CHECKOUT" && go test -count=1 -trimpath -tags "$CHECK_TAGS" -ldflags "-checklinkname=0" -run 'QUIC.*LX' ./protocol/tun/)
 cd "$BRIDGE_DIR"
 go vet -tags "$CHECK_TAGS" ./...
 # Конфигурации проверки серверов из tunnelcore-fixtures, если они уже записаны.

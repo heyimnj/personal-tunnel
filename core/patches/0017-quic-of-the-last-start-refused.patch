@@ -1,0 +1,280 @@
+diff --git a/protocol/tun/inbound.go b/protocol/tun/inbound.go
+index 9b295b2..cf46e1c 100644
+--- a/protocol/tun/inbound.go
++++ b/protocol/tun/inbound.go
+@@ -492,6 +492,7 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+ 		}
+ 		scope.Add(tunStack.Close)
+ 		t.tunStack = tunStack
++		quicLx.startAgain(time.Now()) // lx (Personal Tunnel)
+ 		t.logger.Info("started at ", t.tunOptions.Name)
+ 	case adapter.StartStatePostStart:
+ 		monitor := taskmonitor.New(t.logger, C.StartTimeout)
+@@ -558,7 +559,18 @@ func (t *Inbound) JudgeFlow(network uint8, source netip.AddrPort, destination ne
+ 		}
+ 		return tun.FlowVerdict{Action: tun.ActionAccept}
+ 	}
+-	return adapter.JudgeFlow(t.router, t.tag, C.TypeTun, network, source, destination, firstPacket)
++	// lx:begin a QUIC connection begun with the configuration before this one (Personal Tunnel)
++	isQUIC := network == uint8(header.UDPProtocolNumber) && destination.Port() == quicPortLx
++	if isQUIC && quicLx.isBefore(source, destination, firstPacket, time.Now()) {
++		t.logger.Info("refused a QUIC connection opened before the last start, to ", destination)
++		return tun.FlowVerdict{Action: tun.ActionReject}
++	}
++	verdict := adapter.JudgeFlow(t.router, t.tag, C.TypeTun, network, source, destination, firstPacket)
++	if isQUIC && verdict.Action == tun.ActionAccept {
++		quicLx.opened(source, destination, firstPacket, time.Now())
++	}
++	return verdict
++	// lx:end
+ }
+ 
+ func (t *Inbound) NewDNSPacket(payload []byte, source M.Socksaddr, destination M.Socksaddr, writer N.PacketWriter) {
+diff --git a/protocol/tun/quic_reload_lx.go b/protocol/tun/quic_reload_lx.go
+new file mode 100644
+index 0000000..a92fce0
+--- /dev/null
++++ b/protocol/tun/quic_reload_lx.go
+@@ -0,0 +1,137 @@
++package tun
++
++import (
++	"encoding/binary"
++	"net/netip"
++	"sync"
++	"time"
++)
++
++// quicConnectionsLx (Personal Tunnel): the web's QUIC connections over a start with
++// another configuration in the same process.
++//
++// Such a start ends every TCP connection: the stack that knew it is gone, and the app's
++// next packet is answered with a reset. Nobody ends a QUIC one. The app's socket stays,
++// its next packet opens a session here, and only a connection's first packets say what
++// they are and which site they are for: this one goes where the rules send an unknown
++// site's address, and the connection lives on. The site, meanwhile, may go by the address
++// it saw when the connection began. One opened past the VPN ("all traffic directly") kept
++// showing the real address after the rules had been switched on again, although its
++// packets went through the VPN by then.
++//
++// So what belongs to a connection begun before the last start is refused, and the app
++// opens a new one, which the rules see from its beginning.
++type quicConnectionsLx struct {
++	access sync.Mutex
++	// Begun since the last start: the app's socket, the site, and when.
++	begun map[quicFlowLx]time.Time
++	// The sites connections had been begun to before it, and when it was.
++	before map[netip.AddrPort]time.Time
++}
++
++type quicFlowLx struct {
++	source, site netip.AddrPort
++}
++
++const (
++	quicPortLx = 443
++	// More than that many are not remembered: the oldest is forgotten, and goes on as it did.
++	quicFlowsLx = 512
++	// Longer than a site keeps a connection nothing comes over.
++	quicBeforeLx = 10 * time.Minute
++)
++
++// One for the process: the inbounds of two configurations know nothing of each other.
++var quicLx quicConnectionsLx
++
++// startAgain: whatever has been begun so far was begun before this start.
++func (c *quicConnectionsLx) startAgain(now time.Time) {
++	c.access.Lock()
++	defer c.access.Unlock()
++	for site, started := range c.before {
++		if now.Sub(started) > quicBeforeLx {
++			delete(c.before, site)
++		}
++	}
++	if len(c.begun) == 0 {
++		return
++	}
++	if c.before == nil {
++		c.before = make(map[netip.AddrPort]time.Time)
++	}
++	for flow := range c.begun {
++		c.before[flow.site] = now
++	}
++	c.begun = nil
++}
++
++// opened remembers a connection by the first packet of its session, if that begins one.
++func (c *quicConnectionsLx) opened(source netip.AddrPort, site netip.AddrPort, firstPacket []byte, now time.Time) {
++	if quicPacketLx(firstPacket) != quicOpeningLx {
++		return
++	}
++	c.access.Lock()
++	defer c.access.Unlock()
++	flow := quicFlowLx{source, site}
++	if _, isKnown := c.begun[flow]; !isKnown && len(c.begun) >= quicFlowsLx {
++		var oldest quicFlowLx
++		oldestTime := now
++		for it, begun := range c.begun {
++			if !begun.After(oldestTime) {
++				oldest, oldestTime = it, begun
++			}
++		}
++		delete(c.begun, oldest)
++	}
++	if c.begun == nil {
++		c.begun = make(map[quicFlowLx]time.Time)
++	}
++	c.begun[flow] = now
++}
++
++// isBefore tells by the first packet of a session that it belongs to a connection begun
++// before the last start. By the site and not by the socket: the app may have moved the
++// connection to another one when the tunnel's interface went away for a moment.
++func (c *quicConnectionsLx) isBefore(source netip.AddrPort, site netip.AddrPort, firstPacket []byte, now time.Time) bool {
++	if quicPacketLx(firstPacket) != quicGoingOnLx {
++		return false
++	}
++	c.access.Lock()
++	defer c.access.Unlock()
++	started, isKnown := c.before[site]
++	if !isKnown || now.Sub(started) > quicBeforeLx {
++		return false
++	}
++	// A connection begun since, whose session was forgotten while it was silent.
++	_, isNew := c.begun[quicFlowLx{source, site}]
++	return !isNew
++}
++
++const (
++	quicNoneLx = iota
++	quicOpeningLx
++	quicGoingOnLx
++)
++
++// quicPacketLx: what a packet can be told to be without the connection's keys (RFC 9000,
++// section 17; RFC 9369 for version 2).
++func quicPacketLx(packet []byte) int {
++	if len(packet) < 5 || packet[0]&0x40 == 0 {
++		return quicNoneLx
++	}
++	if packet[0]&0x80 == 0 {
++		return quicGoingOnLx
++	}
++	initial := byte(0)
++	switch binary.BigEndian.Uint32(packet[1:]) {
++	case 1, 0xff00001d:
++	case 0x6b3343cf:
++		initial = 1
++	default:
++		return quicNoneLx
++	}
++	if packet[0]&0x30>>4 == initial {
++		return quicOpeningLx
++	}
++	return quicGoingOnLx
++}
+diff --git a/protocol/tun/quic_reload_lx_test.go b/protocol/tun/quic_reload_lx_test.go
+new file mode 100644
+index 0000000..d2130ce
+--- /dev/null
++++ b/protocol/tun/quic_reload_lx_test.go
+@@ -0,0 +1,99 @@
++package tun
++
++import (
++	"net/netip"
++	"testing"
++	"time"
++
++	"github.com/stretchr/testify/require"
++)
++
++var (
++	quicInitialTestLx  = []byte{0xc3, 0, 0, 0, 1, 8, 1, 2, 3, 4, 5, 6, 7, 8}
++	quicGoingOnTestLx  = []byte{0x5a, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
++	stunRequestTestLx  = []byte{0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42, 1, 2, 3, 4}
++	dtlsGreetingTestLx = []byte{22, 0xfe, 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0}
++)
++
++func TestQUICPacketLX(t *testing.T) {
++	t.Parallel()
++	for _, it := range []struct {
++		name   string
++		packet []byte
++		kind   int
++	}{
++		{"initial, version 1", quicInitialTestLx, quicOpeningLx},
++		{"handshake, version 1", []byte{0xe3, 0, 0, 0, 1, 8}, quicGoingOnLx},
++		{"initial, version 2", []byte{0xd3, 0x6b, 0x33, 0x43, 0xcf, 8}, quicOpeningLx},
++		{"retry, version 2", []byte{0xc3, 0x6b, 0x33, 0x43, 0xcf, 8}, quicGoingOnLx},
++		{"initial, draft 29", []byte{0xc3, 0xff, 0, 0, 0x1d, 8}, quicOpeningLx},
++		{"another version", []byte{0xc3, 1, 2, 3, 4, 8}, quicNoneLx},
++		{"short header", quicGoingOnTestLx, quicGoingOnLx},
++		{"STUN", stunRequestTestLx, quicNoneLx},
++		{"DTLS", dtlsGreetingTestLx, quicNoneLx},
++		{"RTP", []byte{0x80, 0x6f, 0, 1, 2, 3}, quicNoneLx},
++		{"too short", []byte{0x5a, 1}, quicNoneLx},
++		{"empty", nil, quicNoneLx},
++	} {
++		require.Equal(t, it.kind, quicPacketLx(it.packet), it.name)
++	}
++}
++
++func TestQUICBegunBeforeLastStartLX(t *testing.T) {
++	t.Parallel()
++	var (
++		memory   quicConnectionsLx
++		now      = time.Now()
++		socket   = netip.MustParseAddrPort("172.19.0.1:50000")
++		other    = netip.MustParseAddrPort("172.19.0.1:50001")
++		site     = netip.MustParseAddrPort("198.51.100.1:443")
++		stranger = netip.MustParseAddrPort("198.51.100.2:443")
++	)
++	memory.startAgain(now)
++	memory.opened(socket, site, quicInitialTestLx, now)
++	// Its session was forgotten after a silent minute: the connection goes on.
++	now = now.Add(2 * time.Minute)
++	require.False(t, memory.isBefore(socket, site, quicGoingOnTestLx, now))
++
++	now = now.Add(time.Hour)
++	memory.startAgain(now)
++	now = now.Add(5 * time.Second)
++	require.True(t, memory.isBefore(socket, site, quicGoingOnTestLx, now), "the same socket")
++	require.True(t, memory.isBefore(other, site, quicGoingOnTestLx, now), "the connection moved to another socket")
++	require.False(t, memory.isBefore(other, stranger, quicGoingOnTestLx, now), "no QUIC was seen to that address")
++	require.False(t, memory.isBefore(other, site, quicInitialTestLx, now), "a new connection")
++	require.False(t, memory.isBefore(other, site, stunRequestTestLx, now), "a call")
++	require.False(t, memory.isBefore(other, site, dtlsGreetingTestLx, now), "a call")
++
++	// The app opened a new one: it lives on through a silent minute, the old one stays refused.
++	memory.opened(other, site, quicInitialTestLx, now)
++	now = now.Add(2 * time.Minute)
++	require.False(t, memory.isBefore(other, site, quicGoingOnTestLx, now))
++	require.True(t, memory.isBefore(socket, site, quicGoingOnTestLx, now))
++
++	// One more start soon after: now the new one is old as well.
++	memory.startAgain(now)
++	require.True(t, memory.isBefore(other, site, quicGoingOnTestLx, now))
++
++	now = now.Add(quicBeforeLx + time.Second)
++	require.False(t, memory.isBefore(socket, site, quicGoingOnTestLx, now), "sites have forgotten it long ago")
++	memory.startAgain(now)
++	require.Empty(t, memory.before)
++}
++
++func TestQUICFlowsLimitLX(t *testing.T) {
++	t.Parallel()
++	var memory quicConnectionsLx
++	now := time.Now()
++	site := netip.MustParseAddrPort("198.51.100.1:443")
++	socket := func(index int) netip.AddrPort {
++		return netip.AddrPortFrom(netip.MustParseAddr("172.19.0.1"), uint16(10000+index))
++	}
++	for index := range quicFlowsLx + 10 {
++		now = now.Add(time.Second)
++		memory.opened(socket(index), site, quicInitialTestLx, now)
++	}
++	require.Len(t, memory.begun, quicFlowsLx)
++	require.NotContains(t, memory.begun, quicFlowLx{socket(9), site})
++	require.Contains(t, memory.begun, quicFlowLx{socket(10), site})
++}
