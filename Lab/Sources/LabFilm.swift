@@ -1907,6 +1907,7 @@ enum LabFilm {
     }
 
     /// The same, and the page must stay where it is: where the row stands before and after.
+    @MainActor
     private static func pick(_ value: String, at path: IndexPath, of page: FormViewController, staying: Bool) async {
         let table = page.tableView!
         func top() -> CGFloat { table.cellForRow(at: path).map { $0.convert($0.bounds, to: nil).minY } ?? .nan }
@@ -1917,6 +1918,7 @@ enum LabFilm {
     }
 
     /// Down the page as a finger goes: every row comes on the screen.
+    @MainActor
     private static func through(_ page: UITableViewController) async {
         let table = page.tableView!
         var y = -table.adjustedContentInset.top
