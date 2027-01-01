@@ -19,7 +19,7 @@ on:
         description: "Машина macOS (macos-26 или macos-26-intel)"
         default: macos-26
       film:
-        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; checks — «Куда уходит трафик» и «Диагностика»; look — «Внешний вид», свой шрифт, маркер и поднятая строка в «Изменить»; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем; networks — «Сервер для каждой сети», правило «Заблокировать» и проверка сайта в правилах; chains — «Режим трафика», «Цепочка серверов», «Общий отпечаток TLS»; compare — тот же путь у двух версий по очереди на одной машине; stun — только спросить серверы звонков из base (scripts/stun-probe.py)"
+        description: "yes — не собирать IPA, а снять сцены в симуляторе и замерить главный поток (Lab/Sources/LabFilm.swift); scenes, profile — только одно из двух; parts — только вид: свайп, пинг, порядок, меню; checks — «Куда уходит трафик» и «Диагностика»; look — «Внешний вид», свой шрифт, маркер и поднятая строка в «Изменить»; ways — замер одной панели серверов в нескольких вариантах; log — путь владельца для журнала, каждый долгий заход со своим временем; networks — «Сервер для каждой сети», правило «Заблокировать» и проверка сайта в правилах; chains — «Режим трафика», «Цепочка серверов», «Общий отпечаток TLS»; cards — размеры карточек «Аналитики» до и после подключения, нажатие по пути на главную и пинг с карточки; compare — тот же путь у двух версий по очереди на одной машине; stun — только спросить серверы звонков из base (scripts/stun-probe.py)"
         default: "no"
       base:
         description: "Для compare: коммит, с которым сравнить; для stun: адреса с портами через пробел"
@@ -32,13 +32,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","profile","ways","log","compare","stun"]'), inputs.film) && inputs.film || 'ipa' }}
+  group: lab-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}-${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","cards","profile","ways","log","compare","stun"]'), inputs.film) && inputs.film || 'ipa' }}
   cancel-in-progress: true
 
 jobs:
   lab:
     name: Неподписанный IPA PTLab
-    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","profile","ways","log","compare","stun"]'), inputs.film) }}
+    if: ${{ !contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","cards","profile","ways","log","compare","stun"]'), inputs.film) }}
     # 14.12: три раза подряд задание 15 минут ждало машину macOS на Intel и снималось без неё;
     # PTLab собирается без ядра — от процессора машины не зависит.
     # 14.12 вечером: и на Apple silicon пять попыток подряд без машины — запуск вручную может
@@ -135,7 +135,7 @@ jobs:
   # закрывает подписки во время перелива обводки, экран симулятора записывается. Только вручную.
   film:
     name: Запись обводки в симуляторе
-    if: ${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","profile","ways","log","compare"]'), inputs.film) }}
+    if: ${{ contains(fromJSON('["yes","scenes","parts","checks","look","pages","diagnostics","auto","automenu","networks","opened","chains","autolog","cards","profile","ways","log","compare"]'), inputs.film) }}
     runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 60
     steps:
@@ -252,7 +252,7 @@ jobs:
           set -euo pipefail
           UDID="${{ steps.phone.outputs.udid }}"
           xcrun simctl launch --console-pty "$UDID" com.personaltunnelapp.lab \
-            -personal.appearance modern -personal.language ru -film ${{ (inputs.film == 'ways' || inputs.film == 'log' || inputs.film == 'autolog') && inputs.film || 'profile' }} > build/profile.log 2>&1 &
+            -personal.appearance modern -personal.language ${{ inputs.film == 'cards' && 'en' || 'ru' }} -film ${{ (inputs.film == 'ways' || inputs.film == 'log' || inputs.film == 'autolog' || inputs.film == 'cards') && inputs.film || 'profile' }} > build/profile.log 2>&1 &
           LAUNCH=$!
           for _ in $(seq 1 200); do
             if grep -q 'FILM: done' build/profile.log || ! kill -0 "$LAUNCH" 2>/dev/null; then break; fi

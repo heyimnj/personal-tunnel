@@ -74,6 +74,7 @@ enum LabFilm {
                 await opened(window)
                 await networks(window)
             case "chains": await chains(window)
+            case "cards": await cards(window)
             default: await run(window)
             }
         }
@@ -503,6 +504,125 @@ enum LabFilm {
         }
         for line in profile.report() { print("PROFILE:", line) }
         for line in app.core.logs where line.text.contains("[lab]") { print("FILM:", line.text) }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// PTBeta 5.0 beta 9 (the owner, 01.01): the cards, the symbols and the charts of «Analytics» have one size before
+    /// connecting and another after it, and two lags came once each: at a tap on the way from there to Home, and at a ping
+    /// from its card. What the main thread does at such a tap and such a ping, the first ones after the start by
+    /// themselves; then how large everything stands with the VPN off and on, and whether it stays so once a square is
+    /// wished for less than the full height of the texts.
+    @MainActor
+    private static func cards(_ window: UIWindow) async {
+        await pause(1.5)
+        // As wide as the owner's phone.
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        guard let root = window.rootViewController, let home = page("MinimalHomeViewController", in: root) as? MinimalHomeViewController,
+              let shown = page("MinimalAnalyticsViewController", in: root)?.view, let big = subscription(100),
+              let pager = views(UIScrollView.self, in: home.view).first(where: { $0.delegate === home }),
+              let delay = views(TapControl.self, in: shown).first(where: { $0.accessibilityHint == L("Проверить пинг") }) else {
+            print("FILM: no analytics")
+            exit(1)
+        }
+        let app = App.shared
+        TunnelController.connectTime = 0.6
+        TunnelController.stopTime = 0.3
+        app.select(node: big.nodes[1].id, in: big.id)
+        let profile = LabProfile()
+        @MainActor func part(_ name: String, _ time: Double, _ act: () -> Void = {}) async {
+            profile.part(name, listing: 0.006)
+            act()
+            await pause(time)
+        }
+        /// As a swipe lets the page go.
+        @MainActor func leave() {
+            var target = pager.contentOffset
+            withUnsafeMutablePointer(to: &target) { home.scrollViewWillEndDragging(pager, withVelocity: CGPoint(x: 0, y: -1.6), targetContentOffset: $0) }
+        }
+        @MainActor func tap(after time: Double) {
+            let press = LabPress()
+            for (moment, state) in [(time, UIGestureRecognizer.State.began), (time + 0.08, .ended)] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + moment) {
+                    press.now = state
+                    home.perform(NSSelectorFromString("touchDown:"), with: press)
+                }
+            }
+        }
+        for round in 0 ... 6 {
+            let moment = round == 0 ? 0.18 : 0.08 * Double(round)
+            if round == 0 { await part("0: connects", 1.6) { app.connect() } }
+            await part("\(round): analytics comes", 1.4) { home.labShow(1) }
+            await part("\(round): a ping from the card", 2.2) { delay.onTap?() }
+            await part(String(format: "%d: the way home, a tap after %.2f s", round, moment), 0.8) {
+                leave()
+                tap(after: moment)
+            }
+            await part("\(round): Home stands", 1.8)
+        }
+        for line in profile.report() { print("PROFILE:", line) }
+
+        home.labShow(1)
+        await pause(1.5)
+        let cards = views(AnalyticsCard.self, in: shown)
+        let tiles = cards.filter { !views(RingChart.self, in: $0).isEmpty || !views(GaugeView.self, in: $0).isEmpty }
+        let rings = views(RouteRingsView.self, in: shown).first
+        func heights() -> String {
+            let heights = tiles.map { String(format: "%.1f", $0.bounds.height) }.joined(separator: " and ")
+            return heights + ", the routes' ring " + String(format: "%.1f", rings?.bounds.height ?? 0)
+        }
+        func size(_ view: UIView) -> String { String(format: "%.1f×%.1f", view.bounds.width, view.bounds.height) }
+        func say(_ when: String) {
+            for (index, card) in cards.enumerated() {
+                var charts: [String] = [], words: [String] = []
+                for part in views(UIView.self, in: card) where part is RingChart || part is GaugeView || part is RouteRingsView { charts.append(size(part)) }
+                for label in views(UILabel.self, in: card) where label.bounds.height > 0 {
+                    guard let text = label.text, !text.isEmpty else { continue }
+                    words.append("«\(text)» " + String(format: "%.1f of %.1f", label.bounds.height, label.intrinsicContentSize.height))
+                }
+                print("CARDS: \(when): \(index): \(size(card)), charts \(charts.joined(separator: " ")), \(words.joined(separator: ", "))")
+            }
+        }
+        /// Each change of the heights, and when.
+        @MainActor func watch(_ name: String, _ time: Double, _ act: () -> Void = {}) async {
+            act()
+            let start = CACurrentMediaTime()
+            var last = heights(), changes = [last]
+            while CACurrentMediaTime() - start < time {
+                await pause(0.02)
+                let now = heights()
+                if now != last { changes.append(String(format: "%.2f s: ", CACurrentMediaTime() - start) + now) }
+                last = now
+            }
+            print("CARDS: \(name): \(changes.joined(separator: "; "))")
+        }
+        if let font = tiles.first.flatMap({ views(UILabel.self, in: $0).first?.font }) {
+            print("CARDS: \(tiles.count) tiles, \(cards.count) cards, font \(font.fontName) \(font.pointSize), a line \(font.lineHeight)")
+        }
+        for steady in [false, true] {
+            if steady {
+                for card in tiles {
+                    for wish in card.constraints {
+                        let square = wish.firstAttribute == .height && wish.secondAttribute == .width
+                        guard square, wish.priority == UILayoutPriority.defaultHigh else { continue }
+                        wish.priority = UILayoutPriority(700)
+                        print("CARDS: a weaker wish for a square")
+                    }
+                    for label in views(UILabel.self, in: card) { label.setContentCompressionResistancePriority(.required, for: .vertical) }
+                }
+            }
+            let way = steady ? "steady" : "as it is"
+            for round in 1 ... 3 {
+                await watch("\(way) \(round): goes off", 2) { app.tunnel.stop() }
+                say("\(way) \(round): off")
+                await watch("\(way) \(round): comes up", 4) { app.connect() }
+                say("\(way) \(round): on")
+                for ping in 1 ... 4 { await watch("\(way) \(round): ping \(ping)", 1.5) { delay.onTap?() } }
+                home.labShow(0)
+                await pause(1)
+                await watch("\(way) \(round): come back to", 1.5) { home.labShow(1) }
+            }
+        }
         print("FILM: done")
         exit(0)
     }
@@ -2162,6 +2282,10 @@ enum LabFilm {
         try? await Task.sleep(nanoseconds: UInt64(time * 1_000_000_000))
     }
 
+    private static func views<Kind: UIView>(_ kind: Kind.Type, in root: UIView) -> [Kind] {
+        root.subviews.flatMap { part in (part as? Kind).map { [$0] + views(kind, in: part) } ?? views(kind, in: part) }
+    }
+
     fileprivate static func view<Kind: UIView>(_ kind: Kind.Type, in root: UIView) -> Kind? {
         if let found = root as? Kind { return found }
         for next in root.subviews {
@@ -2169,6 +2293,17 @@ enum LabFilm {
         }
         return nil
     }
+}
+
+/// A finger that comes down somewhere on Home and goes up again.
+private final class LabPress: UILongPressGestureRecognizer {
+    var now = UIGestureRecognizer.State.possible
+    override var state: UIGestureRecognizer.State {
+        get { now }
+        set { now = newValue }
+    }
+
+    override func location(in _: UIView?) -> CGPoint { CGPoint(x: 60, y: 200) }
 }
 
 /// PTLab 3.39: what iOS does to the panel's views, and to Home's under it, as the panel comes and goes: whether what
