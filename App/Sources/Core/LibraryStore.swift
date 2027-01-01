@@ -8,7 +8,8 @@ final class LibraryStore {
     let library: Observable<Library>
     let paths: SharedPaths?
     private let queue = DispatchQueue(label: "personaltunnel.library", qos: .utility)
-    private var labelCache: [Int64: (stamp: Int, labels: [String: ServerLabels.Label])] = [:]
+    private typealias Labels = (stamp: Int, labels: [String: ServerLabels.Label])
+    private var labelCache: [Int64: Labels] = [:]
     private var toldCache: [Int64: Told] = [:]
 
     /// 3.13.1 (the owner: «subscriptions vanish»): the file is there but could not be
@@ -205,22 +206,61 @@ final class LibraryStore {
     }
 
     private func told(of subscription: Subscription) -> Told {
-        let nodes = subscription.nodes
-        if let told = toldCache[subscription.id], told.language == Language.code {
-            func start(_ nodes: [ServerNode]) -> UnsafePointer<ServerNode>? { nodes.withUnsafeBufferPointer(\.baseAddress) }
-            if told.nodes.count == nodes.count, start(told.nodes) == start(nodes) { return told }
-            // An update may bring the same servers once more.
-            if told.nodes == nodes {
-                toldCache[subscription.id]?.nodes = nodes
-                return told
-            }
-        }
-        let badges = Dictionary(nodes.map { ($0.id, $0.facts.badges) }, uniquingKeysWith: { first, _ in first })
-        let told = Told(nodes: nodes, language: Language.code, labels: makeLabels(for: subscription), badges: badges,
-                        tags: subscription.isStandalone || nodes.count < 2 ? [] : Self.tags(nodes.map { badges[$0.id] ?? [] }))
+        if let known = known(subscription) { return known }
+        let (told, labels) = Self.tell(subscription, Language.code, labelCache[subscription.id])
+        labelCache[subscription.id] = labels
         toldCache[subscription.id] = told
         return told
     }
+
+    /// What has been told already, if it is of these very servers.
+    private func known(_ subscription: Subscription) -> Told? {
+        guard let told = toldCache[subscription.id], told.language == Language.code else { return nil }
+        let nodes = subscription.nodes
+        func start(_ nodes: [ServerNode]) -> UnsafePointer<ServerNode>? { nodes.withUnsafeBufferPointer(\.baseAddress) }
+        if told.nodes.count == nodes.count, start(told.nodes) == start(nodes) { return told }
+        // An update may bring the same servers once more.
+        guard told.nodes == nodes else { return nil }
+        toldCache[subscription.id]?.nodes = nodes
+        return told
+    }
+
+    /// Worked out from nothing but what it is given: on any thread. The labels stay while the servers and their names do.
+    private static func tell(_ subscription: Subscription, _ language: String, _ kept: Labels?) -> (Told, Labels) {
+        let nodes = subscription.nodes
+        var hasher = Hasher()
+        for node in nodes { hasher.combine(node.id); hasher.combine(node.name) }
+        let stamp = hasher.finalize()
+        let labels = kept.flatMap { $0.stamp == stamp ? $0.labels : nil } ?? ServerLabels.make(for: nodes)
+        let badges = Dictionary(nodes.map { ($0.id, $0.facts.badges) }, uniquingKeysWith: { first, _ in first })
+        let told = Told(nodes: nodes, language: language, labels: labels, badges: badges,
+                        tags: subscription.isStandalone || nodes.count < 2 ? [] : tags(nodes.map { badges[$0.id] ?? [] }))
+        return (told, (stamp, labels))
+    }
+
+    /// 5.0 beta 10 (the owner: a lag once, at a tap on the way from analytics to Home): the same before anyone asks, for the
+    /// servers' panel that is got ready meanwhile. A long subscription took some 30 ms of the main thread at once; here another
+    /// one works it out, a subscription at a time. False: all of them are told.
+    func tellAhead(_ subscriptions: [Subscription]) -> Bool {
+        if telling { return true }
+        guard let next = subscriptions.first(where: { known($0) == nil }) else { return false }
+        telling = true
+        let language = Language.code, kept = labelCache[next.id]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let (told, labels) = Self.tell(next, language, kept)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.telling = false
+                // Its servers are others by now, or somebody could not wait.
+                guard self.library.value.subscription(next.id)?.nodes == next.nodes, self.known(next) == nil else { return }
+                self.labelCache[next.id] = labels
+                self.toldCache[next.id] = told
+            }
+        }
+        return true
+    }
+
+    private var telling = false
 
     /// List labels and flags of a subscription, cached until its servers change.
     func labels(for subscription: Subscription) -> [String: ServerLabels.Label] { told(of: subscription).labels }
@@ -244,16 +284,6 @@ final class LibraryStore {
         let useful = order.filter { counts[$0] ?? 0 < servers.count }
         guard !useful.isEmpty else { return [] }
         return useful.enumerated().sorted { (counts[$0.element] ?? 0, -$0.offset) > (counts[$1.element] ?? 0, -$1.offset) }.map(\.element)
-    }
-
-    private func makeLabels(for subscription: Subscription) -> [String: ServerLabels.Label] {
-        var hasher = Hasher()
-        for node in subscription.nodes { hasher.combine(node.id); hasher.combine(node.name) }
-        let stamp = hasher.finalize()
-        if let cached = labelCache[subscription.id], cached.stamp == stamp { return cached.labels }
-        let labels = ServerLabels.make(for: subscription.nodes)
-        labelCache[subscription.id] = (stamp, labels)
-        return labels
     }
 
     func label(of node: ServerNode, in subscription: Subscription) -> ServerLabels.Label {

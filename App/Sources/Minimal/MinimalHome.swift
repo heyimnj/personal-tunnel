@@ -238,7 +238,9 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     }
 
     /// PTLab 3.39: it is what the screen shows, and nothing on it moves: there is time for something else (`ServersPanel`).
+    /// 5.0 beta 10: nor is a finger on it, or has only just left it: what comes next may be a tap or a swipe.
     var isCalm: Bool {
+        guard !touched, CACurrentMediaTime() - untouched > 0.5 else { return false }
         guard let window = viewIfLoaded?.window, presentedViewController == nil, page == 0, !pageMoving, meter == nil,
               pageAnimator == nil, !pageSpring.isRunning, !connection.isBusy else { return false }
         // Beside the settings: all of it is there.
@@ -457,6 +459,11 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     /// A finger came down anywhere on the pages: a tap's move stops under it
     /// before any drag reads the page's place.
     @objc private func touchDown(_ press: UILongPressGestureRecognizer) {
+        touched = press.state == .began || press.state == .changed
+        if !touched {
+            untouched = CACurrentMediaTime()
+            if page == 0 { ServersPanel.shared.wake(after: 0.55) }
+        }
         switch press.state {
         case .began:
             if page == 0 { analytics.aboutToShow(onControl: connection.hasControl(at: press.location(in: connection))) }
@@ -484,6 +491,8 @@ final class MinimalHomeViewController: UIViewController, UIScrollViewDelegate, U
     }
 
     private var caughtPage = false
+    /// A finger is on one of the two pages; when the last one left.
+    private var touched = false, untouched: CFTimeInterval = 0
 
     // MARK: 3.5.10 — a page change: analytics holds still until the page stands
 

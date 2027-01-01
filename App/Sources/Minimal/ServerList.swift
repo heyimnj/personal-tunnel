@@ -3943,6 +3943,9 @@ final class ServerListView: UIScrollView {
         return true
     }
 
+    /// What it is to be laid out from, the rows before what they stand in (`LaidAhead`).
+    var parts: [UIView] { Array(rows.values) + Array(surfaces.values) }
+
     /// PTLab 3.39: the panel is away and Home is at rest: a piece of what the panel, once up, would see to
     /// itself (`lookAhead`). False: there is nothing left to do.
     func prepareAway() -> Bool {

@@ -75,6 +75,7 @@ enum LabFilm {
                 await networks(window)
             case "chains": await chains(window)
             case "cards": await cards(window)
+            case "pieces": await pieces(window)
             default: await run(window)
             }
         }
@@ -627,6 +628,100 @@ enum LabFilm {
             await pause(1)
             await watch("\(round): come back to", 1.5) { home.labShow(1) }
         }
+        print("FILM: done")
+        exit(0)
+    }
+
+    /// 5.0 beta 10: the servers' panel is got ready in small pieces, and may be asked for between any two of them. After so many
+    /// it opens, and has to look to a point as the one that was ready: in each of its layouts, with the VPN off and on.
+    @MainActor
+    private static func pieces(_ window: UIWindow) async {
+        await pause(2.5)
+        guard let root = window.rootViewController, let big = subscription(100) else { exit(1) }
+        let app = App.shared, keeper = ServersPanel.shared
+        TunnelController.connectTime = 0.6
+        TunnelController.stopTime = 0.3
+        app.select(node: big.nodes[1].id, in: big.id)
+        /// Drawn a point to a pixel.
+        func picture(_ view: UIView) -> (bytes: [UInt8], width: Int) {
+            let width = Int(view.bounds.width), height = Int(view.bounds.height)
+            var bytes = [UInt8](repeating: 0, count: width * height * 4)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+                view.drawHierarchy(in: CGRect(x: 0, y: 0, width: width, height: height), afterScreenUpdates: false)
+            }
+            bytes.withUnsafeMutableBytes { room in
+                let context = CGContext(data: room.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                if let drawn = image.cgImage { context?.draw(drawn, in: CGRect(x: 0, y: 0, width: width, height: height)) }
+            }
+            return (bytes, width)
+        }
+        func difference(_ one: (bytes: [UInt8], width: Int), _ other: (bytes: [UInt8], width: Int)) -> String? {
+            guard one.bytes.count == other.bytes.count, one.width == other.width else { return "another size" }
+            var count = 0, left = Int.max, right = 0, top = Int.max, bottom = 0
+            for point in 0 ..< one.bytes.count / 4 {
+                let differs = (0 ..< 3).contains { abs(Int(one.bytes[point * 4 + $0]) - Int(other.bytes[point * 4 + $0])) > 10 }
+                guard differs else { continue }
+                let x = point % one.width, y = point / one.width
+                count += 1
+                left = min(left, x)
+                right = max(right, x)
+                top = min(top, y)
+                bottom = max(bottom, y)
+            }
+            return count == 0 ? nil : "\(count) points, x \(left)…\(right), y \(top)…\(bottom)"
+        }
+        /// The panel opens, stands, and goes.
+        @MainActor func opened() async -> (picture: (bytes: [UInt8], width: Int), state: String) {
+            guard let panel = MinimalServersViewController.wrapped() as? MinimalServersViewController else { exit(1) }
+            root.present(panel, animated: true)
+            await pause(1.1)
+            let shown = (picture(panel.view), panel.labState)
+            panel.dismiss(animated: false)
+            await pause(0.25)
+            return shown
+        }
+        var wrong = 0, tried = 0
+        for layout in ["bottom", "header", "search"] {
+            Prefs.serversLayout = layout
+            for on in [false, true] {
+                Prefs.expandedSubscriptions = on ? [big.id] : []
+                if on {
+                    app.connect()
+                    // The accent runs round it once, and never again for this connection.
+                    await pause(2)
+                    _ = await opened()
+                    await pause(1)
+                } else {
+                    app.tunnel.stop()
+                    await pause(1)
+                }
+                let before = keeper.labPieces
+                keeper.labAnew()
+                await pause(0.5)
+                await ready()
+                let all = keeper.labPieces - before
+                let wanted = await opened()
+                await ready()
+                if let noise = difference(wanted.picture, await opened().picture) { print("PIECES: \(layout), on \(on): opened twice it differs by itself: \(noise)") }
+                print("PIECES: \(layout), on \(on): \(all) pieces; \(wanted.state)")
+                let few = layout == "bottom" && on ? Array(0 ... 60) : Array(stride(from: 0, through: 60, by: 6))
+                for count in few + Array(stride(from: 75, to: all, by: 30)) where count < all {
+                    keeper.labAnew(pieces: count)
+                    await pause(0.45)
+                    if count > 0 { while !keeper.isReady { await pause(0.02) } }
+                    let step = keeper.waiting?.labStep ?? "none made yet"
+                    let now = await opened(), other = difference(wanted.picture, now.picture)
+                    tried += 1
+                    guard other != nil || now.state != wanted.state else { continue }
+                    wrong += 1
+                    print("PIECES: \(layout), on \(on), after \(count) (\(step)): \(other ?? "looks the same"); \(now.state)")
+                }
+            }
+        }
+        print("PIECES: \(tried) openings before it was ready, \(wrong) of them unlike the one that was")
         print("FILM: done")
         exit(0)
     }

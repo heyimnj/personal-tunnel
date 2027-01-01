@@ -115,6 +115,14 @@ final class ServersPanel: NSObject {
     var isReady: Bool { ready != nil && !looking }
     /// All that has been done for it, a piece at a time.
     private(set) var labPieces = 0
+    private var labMost = Int.max
+    /// Another one is made, and left as it is after so many pieces.
+    func labAnew(pieces: Int = .max) {
+        labMost = pieces == .max ? .max : labPieces + pieces
+        look += 1
+        drop()
+        wake()
+    }
     /// To the background and back.
     func labSleep() {
         asleep()
@@ -154,13 +162,42 @@ final class ServersPanel: NSObject {
             if looking { look(after: min(1.5, 0.15 * Double(tries))) }
             return
         }
+        #if LAB
+        guard labPieces < labMost else {
+            looking = false
+            return
+        }
+        #endif
         let panel = ready ?? MinimalServersViewController()
         ready = panel
+        guard panel.getReady(for: home.view) else {
+            looking = false
+            return
+        }
         pieces += 1
         #if LAB
         labPieces += 1
         #endif
-        if panel.getReady(for: home.view) { look(after: 0.012) } else { looking = false }
+        look(after: 0.012)
+    }
+}
+
+/// 5.0 beta 10: what is on no screen is laid out the same way, part after part: the constraints of a whole panel took the
+/// main thread for 40 ms at once.
+final class LaidAhead {
+    private var views: [UIView]
+
+    /// Those that stand in others before these.
+    init(_ views: [UIView]) { self.views = views.reversed() }
+
+    /// As many of them as go unnoticed. False: all of them are laid out.
+    func next(for time: CFTimeInterval = 0.002) -> Bool {
+        let end = CACurrentMediaTime() + time
+        while let view = views.popLast() {
+            view.layoutIfNeeded()
+            if CACurrentMediaTime() > end { break }
+        }
+        return !views.isEmpty
     }
 }
 

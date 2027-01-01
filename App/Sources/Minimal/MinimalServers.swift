@@ -223,15 +223,42 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         view.tintColor = Theme.accentInk
         // PTLab 3.40: as `TrialRootViewController` has it for the pages under it.
         view.tintAdjustmentMode = .normal
-        // 3.1.6: the swipe's symbols are ready before the first swipe.
-        PlateButton.warmUp()
-        buildList()
-        buildHeader()
-        buildSearch()
-        buildAuto()
-        buildEdgeClose()
-        // Made ahead, it is filled in a piece of its own.
-        if !away { catchUp() }
+        // Made ahead, it is put together and filled in pieces of their own (`getReady`).
+        guard !away else { return }
+        putTogether()
+        catchUp()
+    }
+
+    /// 5.0 beta 10: what the panel is put together from. All of it at once took the main thread for 50 ms.
+    private enum Part: CaseIterable { case list, header, search, auto, rest }
+    /// What is not there yet.
+    private var missing = Part.allCases
+
+    private func putTogether() { while putNext() {} }
+
+    /// One part more. False: it was there already, with all the others.
+    private func putNext() -> Bool {
+        guard !missing.isEmpty else { return false }
+        switch missing.removeFirst() {
+        case .list:
+            // 3.1.6: the swipe's symbols are ready before the first swipe.
+            PlateButton.warmUp()
+            buildList()
+        case .header:
+            buildHeader()
+        case .search:
+            buildSearch()
+        case .auto:
+            buildAuto()
+        case .rest:
+            buildEdgeClose()
+            follow()
+        }
+        return true
+    }
+
+    /// From now on it shows what changes, as it changes.
+    private func follow() {
         App.shared.store.library.observe(self, fireNow: false) { [weak self] _ in self?.changed { self?.catchUp() } }
         App.shared.latency.changed.observe(self, fireNow: false) { [weak self] keys in self?.changed { self?.refresh(keys); self?.showAuto() } }
         App.shared.latency.progress.observe(self, fireNow: false) { [weak self] progress in self?.changed { self?.show(progress) } }
@@ -259,8 +286,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// On no screen, and not on its way there: it waits for its next opening.
     private var away = false
     /// What is still to be done for that.
-    private enum Ahead: CaseIterable { case symbols, rows, view, content, layout, picture, rest }
+    private enum Ahead: CaseIterable { case symbols, rows, view, parts, names, order, content, layout, picture, rest }
     private var ahead = Ahead.allCases
+    private var unordered: [Int64]?
+    private var laying: LaidAhead?
     private var drawing: DrawnAhead?
 
     /// What it shows has changed: that shows now, or, while it waits, as it is got ready or opens.
@@ -270,6 +299,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
 
     func startAgain() {
         ahead = Ahead.allCases
+        unordered = nil
+        laying = nil
         drawing = nil
     }
 
@@ -297,7 +328,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         case .symbols:
             PlateButton.warmUp()
         case .rows:
-            more = list.stock(App.shared.library.subscriptions.filter { !$0.nodes.isEmpty }.map(\.id))
+            more = list.stock(shownSubscriptions.map(\.id))
         case .view:
             // Drawn in the colours it is to be shown in: iOS has its own shades of them for a sheet.
             overrideUserInterfaceStyle = home.traitCollection.userInterfaceStyle
@@ -310,10 +341,18 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 view.frame = CGRect(x: 0, y: 0, width: home.bounds.width, height: home.bounds.height - top)
             }
             if #available(iOS 17.0, *) { view.updateTraitsIfNeeded() }
+        case .parts:
+            more = putNext()
+        case .names:
+            more = App.shared.store.tellAhead(shownSubscriptions)
+        case .order:
+            more = orderNext()
         case .content:
             catchUp()
         case .layout:
-            view.layoutIfNeeded()
+            let laying = laying ?? LaidAhead(list.parts + view.subviews.filter { $0 !== list } + [view])
+            self.laying = laying
+            more = laying.next()
         case .picture:
             let drawing = drawing ?? DrawnAhead(view)
             self.drawing = drawing
@@ -323,6 +362,16 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         if !more { ahead.removeFirst() }
         return true
+    }
+
+    private var shownSubscriptions: [Subscription] { App.shared.library.subscriptions.filter { !$0.nodes.isEmpty } }
+
+    /// The servers of one subscription more are put in order (`sortedNodes` keeps it). False: those of all of them are.
+    private func orderNext() -> Bool {
+        var left = unordered ?? shownSubscriptions.map(\.id)
+        if let id = left.popLast(), let subscription = App.shared.library.subscription(id) { _ = sortedNodes(subscription) }
+        unordered = left
+        return !left.isEmpty
     }
 
     /// Closed: it is as it was made, for the next time. False: it is still on the screen, or on it again.
@@ -375,6 +424,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     func labEdit(_ tag: String, in id: Int64) { edit(node: tag, in: id) }
     func labInspect(_ tag: String, in id: Int64) { inspect(tag, in: id) }
     var labList: ServerListView { list }
+    /// What is to be done next of what an opening takes.
+    var labStep: String { ahead.first.map { "\($0)" } ?? "nothing" }
     var labState: String {
         let typing = search.isFirstResponder ? " (being typed in)" : ""
         let menus = view.subviews.filter { $0 is HoldMenuView }.count
@@ -979,7 +1030,10 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         Haptics.prepare()
         guard away else { return }
         away = false
+        laying = nil
         drawing = nil
+        // Asked for before it was ready: what is missing comes now.
+        putTogether()
         // Always: some of what it shows changes without a word (the time, a setting).
         catchUp()
         // At its top, the search tucked away.
@@ -1724,6 +1778,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// The order a subscription's servers were put in last, and what that was told by.
     private struct Placed {
         let nodes: [ServerNode], arrangement: Arrangement, lifted: String?, byRecent: Bool
+        /// By the delay: of which results (`LatencyService.edition`).
+        let pings: Int?
         let result: [ServerNode]
     }
 
@@ -1734,16 +1790,16 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // PTLab 3.30: not in «Порядок серверов» — carried anywhere, it went back up when let go.
         let own = Arrangement.server(subscription.id, "")
         let lifted = ordering ? nil : App.shared.liftedServer.flatMap { $0.hasPrefix(own) ? $0 : nil }
-        guard Prefs.sortByRecent || !Prefs.sortByLatency else { return sortNodes(subscription, lifted: lifted) }
         // PTLab 3.38: nothing of it changed, as a rule: all the servers were sorted again at each change of anything.
         let arrangement = Prefs.arrangement, byRecent = Prefs.sortByRecent
-        if let placed = placed[subscription.id], placed.lifted == lifted, placed.byRecent == byRecent, placed.nodes == subscription.nodes,
+        let pings = !byRecent && Prefs.sortByLatency ? App.shared.latency.edition : nil
+        if let placed = placed[subscription.id], placed.lifted == lifted, placed.byRecent == byRecent, placed.pings == pings, placed.nodes == subscription.nodes,
            placed.arrangement.pinned == arrangement.pinned, placed.arrangement.manual == arrangement.manual, placed.arrangement.byName == arrangement.byName,
            !byRecent || placed.arrangement.recent == arrangement.recent {
             return placed.result
         }
         let result = sortNodes(subscription, lifted: lifted)
-        placed[subscription.id] = Placed(nodes: subscription.nodes, arrangement: arrangement, lifted: lifted, byRecent: byRecent, result: result)
+        placed[subscription.id] = Placed(nodes: subscription.nodes, arrangement: arrangement, lifted: lifted, byRecent: byRecent, pings: pings, result: result)
         return result
     }
 
