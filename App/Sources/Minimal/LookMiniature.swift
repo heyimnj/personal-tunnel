@@ -206,8 +206,10 @@ private final class LookPicture: UIView {
         dot(x: 207.5 - session / 2 - 9.5, y: 155, 7, .systemGreen)
         more(context, accentInk(draft, ink))
 
-        line(L("Трафик по времени") + " · " + Lf("%@ мин", "15"), small, .secondaryLabel, x: 32, y: 190)
-        line(Lf("больше всего %@", "18:45 · 225.0 MB"), tiny, .secondaryLabel, x: 370, y: 190, .right)
+        // As on the page, the note beside the title is set smaller where the two don't fit into the line.
+        let room = 338 - 16 - line(L("Трафик по времени") + " · " + Lf("%@ мин", "15"), small, .secondaryLabel, x: 32, y: 190)
+        let most = Lf("больше всего %@", "18:45 · 225.0 MB"), wide = NSAttributedString(string: most, attributes: [.font: tiny]).size().width
+        line(most, tiny.withSize(11 * min(1, max(0.7, room / wide))), .secondaryLabel, x: 370, y: 190, .right, width: room)
         chart(hours, context)
         UIColor.separator.setFill()
         UIRectFill(CGRect(x: 32, y: 329.5, width: 338, height: 1))
@@ -298,7 +300,8 @@ private final class LookPicture: UIView {
         context.restoreGState()
         UIColor.white.withAlphaComponent(dark ? 0.16 : 0.5).setStroke()
         button.stroke()
-        sign("ellipsis", .systemFont(ofSize: 17, weight: .bold), ink, x: 363.5, y: 132.5)
+        // A button sets its symbol in the large scale.
+        sign("ellipsis", .systemFont(ofSize: 17, weight: .bold), ink, x: 363.5, y: 132.5, .large)
     }
 
     /// As `Theme.accentInk`: the accent, or the text's colour where the accent would not be seen on the background.
@@ -344,8 +347,8 @@ private final class LookPicture: UIView {
         return wide
     }
 
-    private func sign(_ name: String, _ font: UIFont, _ color: UIColor, x: CGFloat, y: CGFloat) {
-        image(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(font: font)), color, x: x, y: y)
+    private func sign(_ name: String, _ font: UIFont, _ color: UIColor, x: CGFloat, y: CGFloat, _ scale: UIImage.SymbolScale = .default) {
+        image(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(font: font, scale: scale)), color, x: x, y: y)
     }
 
     private func image(_ image: UIImage?, _ color: UIColor, x: CGFloat, y: CGFloat) {
