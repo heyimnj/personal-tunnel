@@ -134,12 +134,31 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             (sections, infos) = Self.foldDescriptions(sections)
             (sections, infos) = arrange(sections, infos)
             if look == .cards { (sections, infos) = arrangeInner(sections, infos) }
+            if oldValue.count != sections.count {
+                heights.keep(zip(oldValue, sections).prefix { $0.header == $1.header && $0.rows.count == $1.rows.count }.count)
+            }
             updateDock()
             if !quietly { reloadAfterToggle() }
         }
     }
     private var quietly = false
     private var drawn = false
+
+    /// PTLab 3.46: how tall the rows, the groups' names and the notes were as they were last shown. A list drawn anew took every row
+    /// over the screen for 52 pt, and a page scrolled down jumped (95 pt at the end of «Автовыбор сервера») at a choice in a menu.
+    private struct Heights {
+        var rows: [IndexPath: CGFloat] = [:]
+        var names: [Int: CGFloat] = [:]
+        var notes: [Int: CGFloat] = [:]
+
+        /// A group has come or gone: only the first ones, over it, are still where they were.
+        mutating func keep(_ groups: Int) {
+            rows = rows.filter { $0.key.section < groups }
+            names = names.filter { $0.key < groups }
+            notes = notes.filter { $0.key < groups }
+        }
+    }
+    private var heights = Heights()
 
     /// What the table shows: the rows, and what a tap on some of them says.
     private struct Drawn {
@@ -643,12 +662,26 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
 
     /// PTLab 3.21 (the owner: the imported font did not reach the new info and settings
     /// rows): the groups' names and the notes under them take it too.
-    override func tableView(_: UITableView, willDisplayHeaderView view: UIView, forSection _: Int) {
+    override func tableView(_: UITableView, willDisplayHeaderView view: UIView, forSection section: Int) {
         Self.applyFont(to: view)
+        heights.names[section] = view.frame.height
     }
 
-    override func tableView(_: UITableView, willDisplayFooterView view: UIView, forSection _: Int) {
+    override func tableView(_: UITableView, willDisplayFooterView view: UIView, forSection section: Int) {
         Self.applyFont(to: view)
+        heights.notes[section] = view.frame.height
+    }
+
+    override func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
+        heights.rows[indexPath] ?? tableView.estimatedRowHeight
+    }
+
+    override func tableView(_: UITableView, estimatedHeightForHeaderInSection section: Int) -> CGFloat {
+        heights.names[section] ?? UITableView.automaticDimension
+    }
+
+    override func tableView(_: UITableView, estimatedHeightForFooterInSection section: Int) -> CGFloat {
+        heights.notes[section] ?? UITableView.automaticDimension
     }
 
     /// PTLab 3.41: iOS makes a note as tall as it would be in the system's font, and ours stood 8 to 22 pt under its card, on
@@ -1217,6 +1250,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
         if infos[indexPath] != nil, look != .single, look != .summary { cell.selectionStyle = .default }
         if dressed { InnerLook.dress(cell, at: indexPath, in: tableView) }
+        heights.rows[indexPath] = cell.frame.height
     }
 
     /// 3.5.23 (the owner): a small ⓘ after the title of a setting that has a description.

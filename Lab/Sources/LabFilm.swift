@@ -1336,13 +1336,15 @@ enum LabFilm {
                 view(InfoBubble.self, in: window)?.close()
                 await pause(0.6)
                 say("\(place), intervals")
+                await through(page)
+                await pause(0.6)
                 await menu(path, of: page)
-                pick("30", at: path, of: page)
+                await pick("30", at: path, of: page, staying: true)
                 await pause(1.2)
                 gaps(page)
                 await mark(0, "only when silent again")
                 await mark(1, "also when faster again")
-                pick("10", at: path, of: page)
+                await pick("10", at: path, of: page, staying: true)
                 await pause(0.6)
             }
             /// For how long the pings are shown.
@@ -1356,10 +1358,11 @@ enum LabFilm {
                 view(InfoBubble.self, in: window)?.close()
                 await pause(0.6)
                 await menu(path, of: page)
-                pick("15", at: path, of: page)
+                await through(page)
+                await pick("15", at: path, of: page, staying: true)
                 print("FILM: pings are kept \(Prefs.pingTerm) min")
                 await pause(1.2)
-                pick("60", at: path, of: page)
+                await pick("60", at: path, of: page, staying: true)
                 await pause(0.6)
             }
             /// The whole of the page: its top, its end, and the servers of its third subscription.
@@ -1901,6 +1904,31 @@ enum LabFilm {
         guard case let .picker(_, _, _, set) = page.sections[path.section].rows[path.row].bare else { return print("FILM: no choice at \(path)") }
         set(value)
         page.rebuild()
+    }
+
+    /// The same, and the page must stay where it is: where the row stands before and after.
+    private static func pick(_ value: String, at path: IndexPath, of page: FormViewController, staying: Bool) async {
+        let table = page.tableView!
+        func top() -> CGFloat { table.cellForRow(at: path).map { $0.convert($0.bounds, to: nil).minY } ?? .nan }
+        let before = top(), end = table.contentSize.height
+        pick(value, at: path, of: page)
+        await pause(0.2)
+        print("FILM: \(value) chosen: the row stood at \(Int(before.isNaN ? -1 : before)), now at \(Int(top().isNaN ? -1 : top())); the page was \(Int(end)) pt, now \(Int(table.contentSize.height))")
+    }
+
+    /// Down the page as a finger goes: every row comes on the screen.
+    private static func through(_ page: UITableViewController) async {
+        let table = page.tableView!
+        var y = -table.adjustedContentInset.top
+        while y < table.contentSize.height - table.bounds.height + table.adjustedContentInset.bottom {
+            table.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            table.layoutIfNeeded()
+            await pause(0.05)
+            y += 250
+        }
+        end(page)
+        table.layoutIfNeeded()
+        end(page)
     }
 
     private static func row(_ title: String, of page: FormViewController) -> IndexPath? {
