@@ -684,6 +684,8 @@ enum LabFilm {
             return shown
         }
         var wrong = 0, tried = 0
+        /// The last one's picture: another panel must be seen to be another, or nothing below says anything.
+        var last: (bytes: [UInt8], width: Int)?
         for layout in ["bottom", "header", "search"] {
             Prefs.serversLayout = layout
             for on in [false, true] {
@@ -707,6 +709,8 @@ enum LabFilm {
                 await ready()
                 if let noise = difference(wanted.picture, await opened().picture) { print("PIECES: \(layout), on \(on): opened twice it differs by itself: \(noise)") }
                 print("PIECES: \(layout), on \(on): \(all) pieces; \(wanted.state)")
+                if let last { print("PIECES: \(layout), on \(on): against the one before: \(difference(last, wanted.picture) ?? "NO DIFFERENCE SEEN")") }
+                last = wanted.picture
                 let few = layout == "bottom" && on ? Array(0 ... 60) : Array(stride(from: 0, through: 60, by: 6))
                 for count in few + Array(stride(from: 75, to: all, by: 30)) where count < all {
                     keeper.labAnew(pieces: count)
