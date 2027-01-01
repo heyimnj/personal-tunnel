@@ -312,6 +312,15 @@ final class TunnelGlyph: UIView {
     private static func strokeShown(_ t: CGFloat) -> CGFloat { 1 - max(0, min(1, t * 1.4)) }
 
     private static func width(_ scale: CGFloat) -> CGFloat { line * (0.6 + 0.3 * min(scale, 1)) }
+
+    /// The mark as it stands once connected, for a picture of it (`LookMiniature`).
+    static func connected(_ side: CGFloat) -> [(path: CGPath, width: CGFloat, shown: CGFloat)] {
+        let unit = side / 100
+        return [(mark(1, unit), line * unit, 1)] + [CGFloat(2), 1].map { place in
+            let scale = Motion.scale(place)
+            return (arch(scale, unit), width(scale) * unit, Motion.shown(place, echo: false))
+        }
+    }
 }
 
 extension TunnelGlyph {

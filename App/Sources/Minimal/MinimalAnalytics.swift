@@ -1828,7 +1828,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // Half way between Home and analytics it is seen too.
         if visible || moving {
             // The session's time goes by this clock, the rest by the core's seconds (`arrived`), while they come.
-            if CACurrentMediaTime() - cameAt > 1.5 { flush(force: true) } else if !onItsWay { tick() }
+            // 5.0 beta 10 (the owner, 01.01.2027: that nothing else changes during a swipe is fine, but the time standing
+            // still looks odd): on the page's way, too. It is one line of text; the rest waits until the page is there.
+            tick()
+            if CACurrentMediaTime() - cameAt > 1.5 { flush(force: true) }
             return
         }
         // Unseen, never under a finger on another page: its frames are that page's.

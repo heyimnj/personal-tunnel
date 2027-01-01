@@ -537,9 +537,9 @@ enum LabFilm {
             await pause(time)
         }
         /// As a swipe lets the page go.
-        @MainActor func leave() {
+        @MainActor func leave(_ speed: CGFloat = -1.6) {
             var target = pager.contentOffset
-            withUnsafeMutablePointer(to: &target) { home.scrollViewWillEndDragging(pager, withVelocity: CGPoint(x: 0, y: -1.6), targetContentOffset: $0) }
+            withUnsafeMutablePointer(to: &target) { home.scrollViewWillEndDragging(pager, withVelocity: CGPoint(x: 0, y: speed), targetContentOffset: $0) }
         }
         @MainActor func tap(after time: Double) {
             let press = LabPress()
@@ -560,6 +560,15 @@ enum LabFilm {
                 tap(after: moment)
             }
             await part("\(round): Home stands", 1.8)
+        }
+        await time(on: shown) { way in
+            // There and back, by a swipe and by a tap.
+            switch way % 4 {
+            case 0: leave(1.6)
+            case 1: leave()
+            case 2: home.labShow(1)
+            default: home.labShow(0)
+            }
         }
         let panel = ServersPanel.shared, touch = NSSelectorFromString("touchDown:"), finger = LabPress()
         for layout in ["bottom", "search", "header"] {
@@ -630,6 +639,36 @@ enum LabFilm {
         }
         print("FILM: done")
         exit(0)
+    }
+
+    /// 5.0 beta 10 (the owner: the connection's time stood still during a swipe): the line on analytics beside the real time, all
+    /// the while the page is on its way.
+    @MainActor
+    private static func time(on page: UIView, _ go: (Int) -> Void) async {
+        guard let line = views(UILabel.self, in: page).first(where: { $0.text?.hasPrefix(L("Сеанс") + " ") == true }) else {
+            print("TIME: no line")
+            return
+        }
+        var looks = 0, late = 0, turns = 0, ways = 0
+        for way in 0 ..< 24 {
+            go(way)
+            let start = CACurrentMediaTime()
+            var last = line.text, turned = false
+            while CACurrentMediaTime() - start < 0.55 {
+                await pause(0.005)
+                guard let since = App.shared.tunnel.connectedSince.value else { continue }
+                let now = Date().timeIntervalSince(since)
+                // The clock goes 0.02 s after each second of the session, and this simulator is slow.
+                let right = [now, now - 0.15].map { L("Сеанс") + " " + Format.duration(Int($0)) }
+                looks += 1
+                if !right.contains(line.text ?? "") { late += 1 }
+                if line.text != last { turns += 1; turned = true }
+                last = line.text
+            }
+            if turned { ways += 1 }
+            await pause(0.52)
+        }
+        print("TIME: 24 ways, looked \(looks) times, the time went on \(turns) times in \(ways) ways, was behind \(late) times")
     }
 
     /// 5.0 beta 10: the servers' panel is got ready in small pieces, and may be asked for between any two of them. After so many
@@ -1077,6 +1116,22 @@ enum LabFilm {
             let pages = UINavigationController(rootViewController: page)
             root.present(pages, animated: false)
             await pause(2)
+            // 5.0 beta 10: what drawing them takes, and that «Плотность» draws nothing anew.
+            for (index, miniature) in views(LookMiniature.self, in: page.view).enumerated() {
+                guard let picture = miniature.subviews.last else { continue }
+                var times: [Double] = []
+                for _ in 0 ..< 10 {
+                    picture.setNeedsDisplay()
+                    let start = CACurrentMediaTime()
+                    picture.layer.displayIfNeeded()
+                    times.append((CACurrentMediaTime() - start) * 1000)
+                }
+                page.show(density: 0.9)
+                print("FILM: \(name): miniature \(index), \(Int(miniature.bounds.width))×\(Int(miniature.bounds.height)): "
+                    + String(format: "%.1f ms, the longest %.1f ms, ", times.sorted()[5], times.max() ?? 0)
+                    + (picture.layer.needsDisplay() ? "DRAWN AGAIN for the density" : "not drawn again for the density"))
+                page.show(density: Prefs.cardFill)
+            }
             page.draft.set(.accent, "5B5BD6", dark: name == "dark")
             page.draft.setBackground(name == "dark" ? ["39829A", "000000"] : ["9C98D8", "E9E7F8"], dark: name == "dark")
             page.rebuild()

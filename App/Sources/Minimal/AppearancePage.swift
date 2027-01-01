@@ -99,161 +99,6 @@ final class LookDraft {
     }
 }
 
-/// Home or analytics, small: drawn from the draft, not from what is saved.
-final class LookMiniature: UIView {
-    enum Page { case home, analytics }
-    static let size = CGSize(width: 132, height: 264)
-
-    private let page: Page
-    var draft: LookDraft?
-    var dark = false
-    var density = Prefs.cardFill
-
-    init(_ page: Page) {
-        self.page = page
-        super.init(frame: .zero)
-        isOpaque = false
-        contentMode = .redraw
-        clipsToBounds = true
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 1
-        layer.borderColor = UIColor(white: 0.5, alpha: 0.45).cgColor
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        layer.cornerRadius = 24 * bounds.width / Self.size.width
-    }
-
-    override func draw(_: CGRect) {
-        guard let draft, let context = UIGraphicsGetCurrentContext() else { return }
-        context.scaleBy(x: bounds.width / Self.size.width, y: bounds.width / Self.size.width)
-        let frame = CGRect(origin: .zero, size: Self.size)
-        let hexes = draft.background(dark: dark)
-        if hexes.isEmpty {
-            LookDraft.plain(dark: dark).setFill()
-            UIRectFill(frame)
-        } else {
-            Wallpaper.image(hexes).draw(in: frame)
-        }
-        // As `Theme.text`: a colour that all but matches the background gives way.
-        let ground = draft.top(dark: dark)
-        var ink = draft.color(.text, dark: dark)
-        if Theme.contrast(ink, ground) < 3 { ink = LookDraft.ink(on: ground) }
-
-        let words = [L("Главная"), L("Настройки")].enumerated().map { index, word in
-            Self.text(word, 8.5, .semibold, index == 0 ? draft.color(.topBar, dark: dark) : LookDraft.ink(on: ground).withAlphaComponent(0.5))
-        }
-        let widths = words.map { ceil($0.size().width) }
-        let start = (frame.width - widths[0] - 14 - widths[1]) / 2
-        words[0].draw(at: CGPoint(x: start, y: 10))
-        words[1].draw(at: CGPoint(x: start + widths[0] + 14, y: 10))
-        draft.color(.topBar, dark: dark).setFill()
-        UIBezierPath(roundedRect: CGRect(x: start + widths[0] / 2 - 5.5, y: 24, width: 11, height: 2), cornerRadius: 1).fill()
-
-        switch page {
-        case .home: home(frame, ink)
-        case .analytics: analytics(frame, ink, draft)
-        }
-    }
-
-    private func home(_ frame: CGRect, _ ink: UIColor) {
-        let glass = UIColor.white.withAlphaComponent(dark ? 0.07 : 0.22)
-        let edge = UIColor(white: dark ? 1 : 0, alpha: 0.16)
-        func surface(_ rect: CGRect) {
-            let path = UIBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), cornerRadius: rect.height / 2 - 0.5)
-            glass.setFill()
-            path.fill()
-            edge.setStroke()
-            path.stroke()
-        }
-        let button = CGRect(x: frame.midX - 31, y: 79, width: 62, height: 62)
-        surface(button)
-        UIColor.systemGreen.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).withAlphaComponent(0.26).setFill()
-        UIBezierPath(ovalIn: button).fill()
-        // The tunnel's three arches, in a field of 100.
-        let side: CGFloat = 34, unit = side / 100
-        let origin = CGPoint(x: button.midX - side / 2, y: button.midY - side / 2)
-        for (radius, foot, alpha) in [(22, 74, 1), (14, 70, 0.75), (7, 67, 0.5)] as [(CGFloat, CGFloat, CGFloat)] {
-            let centre = CGPoint(x: origin.x + 50 * unit, y: origin.y + (50 + (22 - radius) * 0.45) * unit)
-            let arch = UIBezierPath()
-            arch.move(to: CGPoint(x: centre.x - radius * unit, y: origin.y + foot * unit))
-            arch.addArc(withCenter: centre, radius: radius * unit, startAngle: .pi, endAngle: 2 * .pi, clockwise: true)
-            arch.addLine(to: CGPoint(x: centre.x + radius * unit, y: origin.y + foot * unit))
-            arch.lineWidth = 1.4
-            arch.lineCapStyle = .round
-            ink.withAlphaComponent(alpha).setStroke()
-            arch.stroke()
-        }
-        centred(Self.text(L("Подключено"), 8, .semibold, ink.withAlphaComponent(0.6)), y: button.maxY + 8, in: frame)
-
-        let capsule = CGRect(x: 9, y: 216, width: frame.width - 18, height: 26)
-        surface(capsule)
-        var name = L("Выбрать сервер")
-        if let subscription = App.shared.library.activeSubscription, let node = App.shared.library.activeNode {
-            let label = App.shared.store.label(of: node, in: subscription)
-            name = [Theme.flag(label.countryCode), label.text].compactMap { $0 }.joined(separator: " ")
-        }
-        let line = Self.text(name, 8.5, .medium, ink)
-        let height = ceil(line.size().height)
-        line.draw(with: CGRect(x: capsule.minX + 10, y: capsule.midY - height / 2, width: capsule.width - 34, height: height),
-                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-        let opener = UIBezierPath()
-        opener.move(to: CGPoint(x: capsule.maxX - 16, y: capsule.midY + 1.5))
-        opener.addLine(to: CGPoint(x: capsule.maxX - 13, y: capsule.midY - 1.5))
-        opener.addLine(to: CGPoint(x: capsule.maxX - 10, y: capsule.midY + 1.5))
-        ink.withAlphaComponent(0.4).setStroke()
-        opener.stroke()
-    }
-
-    private func analytics(_ frame: CGRect, _ ink: UIColor, _ draft: LookDraft) {
-        let accent = draft.color(.accent, dark: dark)
-        let fill = draft.color(.cards, dark: dark).withAlphaComponent(UIAccessibility.isReduceTransparencyEnabled ? 1 : CGFloat(density))
-        func card(_ rect: CGRect, _ title: String) {
-            fill.setFill()
-            UIBezierPath(roundedRect: rect, cornerRadius: 10).fill()
-            Self.text(title, 7, .regular, ink.withAlphaComponent(0.65)).draw(with: CGRect(x: rect.minX + 8, y: rect.minY + 8, width: rect.width - 12, height: 9),
-                                                                            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-        }
-        centred(Self.text(L("Аналитика"), 9, .semibold, ink), y: 34, in: frame)
-        let width = frame.width - 18
-        let traffic = CGRect(x: 9, y: 52, width: width, height: 77)
-        card(traffic, L("Трафик по времени"))
-        let hours: [CGFloat] = [46, 42, 25, 24, 15, 8, 8, 8, 20, 14, 16, 35, 89, 54, 27, 48, 30]
-        let step = (width - 16 + 1.5) / CGFloat(hours.count)
-        accent.withAlphaComponent(0.7).setFill()
-        for (index, hour) in hours.enumerated() {
-            let height = 46 * hour / 100
-            UIBezierPath(roundedRect: CGRect(x: traffic.minX + 8 + CGFloat(index) * step, y: traffic.maxY - 8 - height, width: step - 1.5, height: height), cornerRadius: 1.5).fill()
-        }
-        let half = (width - 6) / 2
-        for (index, (title, value)) in [(L("Сеанс"), "1.4 GB"), (L("Задержка"), "42 ms")].enumerated() {
-            let rect = CGRect(x: 9 + CGFloat(index) * (half + 6), y: 135, width: half, height: 58)
-            card(rect, title)
-            centred(Self.text(value, 11, .bold, ink), y: rect.minY + 29, in: rect)
-        }
-        let routes = CGRect(x: 9, y: 199, width: width, height: 37)
-        card(routes, L("Маршруты"))
-        let bar = CGRect(x: routes.minX + 8, y: routes.minY + 23, width: width - 16, height: 6)
-        // The other way's in a paler accent, as the analytics' own shades.
-        accent.withAlphaComponent(0.35).setFill()
-        UIBezierPath(roundedRect: bar, cornerRadius: 3).fill()
-        accent.setFill()
-        UIBezierPath(roundedRect: CGRect(x: bar.minX, y: bar.minY, width: bar.width * 0.68, height: bar.height), cornerRadius: 3).fill()
-    }
-
-    private func centred(_ text: NSAttributedString, y: CGFloat, in rect: CGRect) {
-        text.draw(at: CGPoint(x: rect.midX - text.size().width / 2, y: y))
-    }
-
-    private static func text(_ string: String, _ size: CGFloat, _ weight: UIFont.Weight, _ color: UIColor) -> NSAttributedString {
-        NSAttributedString(string: string, attributes: [.font: Theme.fixed(size, weight), .foregroundColor: color])
-    }
-}
-
 /// «Светлая · Тёмная»: whose colours the page shows and changes.
 final class LookThemeSwitch: UIView {
     static let height: CGFloat = 44
@@ -377,7 +222,7 @@ class LookPage: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let height = (width * LookMiniature.size.height / LookMiniature.size.width).rounded()
+        let height = (width * LookMiniature.screen.height / LookMiniature.screen.width).rounded()
         let header = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 4 + height + 18 + LookThemeSwitch.height + 4))
         let pair = UIStackView(.horizontal, spacing: 14, alignment: .fill, miniatures)
         pair.isAccessibilityElement = true
@@ -416,17 +261,11 @@ class LookPage: FormViewController {
 
     /// While the slider moves: the picture alone.
     func show(density: Double) {
-        for miniature in miniatures {
-            miniature.density = density
-            miniature.setNeedsDisplay()
-        }
+        for miniature in miniatures { miniature.density = density }
     }
 
     func refresh() {
-        for miniature in miniatures {
-            miniature.draft = draft
-            miniature.dark = dark
-        }
+        for miniature in miniatures { miniature.show(draft, dark: dark) }
         show(density: Prefs.cardFill)
         if themes.dark != dark { themes.dark = dark } else { themes.paint() }
         if let button = saveItem.customView as? UIButton, var config = button.configuration {
