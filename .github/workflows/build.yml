@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           sw_vers; uname -v; sysctl -n machdep.cpu.brand_string
-          swift build --build-tests --package-path Packages/TunnelCore 2>&1 | grep -E 'error|Compiling|Build' | tail -20
+          swift build --build-tests --package-path Packages/TunnelCore > build.log 2>&1 || { grep -A3 'error:' build.log | head -60; exit 1; }
           # Свой интерфейс, как у туннеля, создаёт только root.
           sudo swift test --skip-build --package-path Packages/TunnelCore --filter 'WakeWatch|WakeLook' 2>&1 | tail -60
 
