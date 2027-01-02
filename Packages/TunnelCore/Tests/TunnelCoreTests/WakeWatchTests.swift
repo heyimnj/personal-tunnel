@@ -275,13 +275,18 @@ private final class FarServer {
         packet[at + 1] = UInt8(value & 0xFF)
     }
 
-    /// The phone's next TCP packet to this server: what it is and how long; nil: none within a second.
-    @discardableResult
-    func hear() -> (flags: UInt8, length: Int)? {
+    /// Everything that waits is read. An interface lets one packet at a time through to its reader: the next ones are neither
+    /// handed over nor counted before that.
+    func hearAll() {
+        while hear(within: 0) != nil {}
+    }
+
+    /// The phone's next TCP packet to this server: what it is and how long; nil: none came in time (milliseconds).
+    func hear(within wait: Int32 = 1_000) -> (flags: UInt8, length: Int)? {
         var buffer = [UInt8](repeating: 0, count: 2_048)
         for _ in 0 ..< 100 {
             var waiting = pollfd(fd: tunnel, events: Int16(POLLIN), revents: 0)
-            guard poll(&waiting, 1, 1_000) == 1 else { return nil }
+            guard poll(&waiting, 1, wait) == 1 else { return nil }
             let got = Darwin.read(tunnel, &buffer, buffer.count)
             // The family, 4 bytes; then the packet: IPv4 with TCP in it.
             guard got >= 44, buffer[4] >> 4 == 4, buffer[13] == 6, Array(buffer[20 ..< 24]) == server else { continue }
@@ -502,7 +507,9 @@ final class WakeLookOnAMacTests: XCTestCase {
 
             /// What one step changes, and what it is taken for when it is all there is after a wake. `asked`: does the phone's
             /// system send a packet by then; nil: it may put it off.
-            func step(_ what: String, _ number: Int32, _ expected: WakeLook.First?, asked: Bool?, answered: Bool, _ act: () -> Void) {
+            func step(_ what: String, _ server: FarServer, _ number: Int32, _ expected: WakeLook.First?, asked: Bool?, answered: Bool,
+                      _ act: () -> Void) {
+                server.hearAll()
                 let before = look(number), counts = WakeLook.counts(interface)
                 act()
                 usleep(60_000)
@@ -521,7 +528,7 @@ final class WakeLookOnAMacTests: XCTestCase {
             func connect(_ server: FarServer) -> Int32 {
                 let phone = Darwin.socket(AF_INET, SOCK_STREAM, 0)
                 XCTAssertEqual(fcntl(phone, F_SETFL, O_NONBLOCK), 0)
-                step("a connection opens", phone, nil, asked: true, answered: false) {
+                step("a connection opens", server, phone, nil, asked: true, answered: false) {
                     var there = name(address("172.31.\(net).2"), port: 443)
                     _ = withUnsafePointer(to: &there) {
                         $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(phone, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
@@ -529,26 +536,22 @@ final class WakeLookOnAMacTests: XCTestCase {
                 }
                 XCTAssertEqual(look(phone).connections.first?.state, .opening)
                 while let heard = server.hear() { if heard.flags & FarServer.syn != 0 { break } }
-                step("it is open", phone, nil, asked: true, answered: true) { server.send(FarServer.syn | FarServer.ack) }
+                step("it is open", server, phone, nil, asked: true, answered: true) { server.send(FarServer.syn | FarServer.ack) }
                 XCTAssertEqual(look(phone).connections.first?.state, .open)
-                server.hear()
                 return phone
             }
 
             let server = FarServer(tunnel: tunnel, phone: [172, 31, UInt8(net), 1], server: [172, 31, UInt8(net), 2])
             let phone = connect(server)
-            step("data", phone, .data, asked: nil, answered: true) { server.send(FarServer.push | FarServer.ack, Array("hello".utf8)) }
-            server.hear()
-            step("still there?", phone, .empty, asked: true, answered: true) { server.send(FarServer.ack, back: 1) }
-            server.hear()
-            step("the phone asks", phone, nil, asked: true, answered: false) { XCTAssertEqual(Darwin.send(phone, "hi", 2, 0), 2) }
-            server.hear()
-            step("a receipt", phone, nil, asked: false, answered: true) { server.send(FarServer.ack) }
-            step("the end", phone, .closed, asked: nil, answered: true) { server.send(FarServer.fin | FarServer.ack) }
+            step("data", server, phone, .data, asked: nil, answered: true) { server.send(FarServer.push | FarServer.ack, Array("hello".utf8)) }
+            step("still there?", server, phone, .empty, asked: true, answered: true) { server.send(FarServer.ack, back: 1) }
+            step("the phone asks", server, phone, nil, asked: true, answered: false) { XCTAssertEqual(Darwin.send(phone, "hi", 2, 0), 2) }
+            step("a receipt", server, phone, nil, asked: false, answered: true) { server.send(FarServer.ack) }
+            step("the end", server, phone, .closed, asked: nil, answered: true) { server.send(FarServer.fin | FarServer.ack) }
             Darwin.close(phone)
             let rude = FarServer(tunnel: tunnel, phone: [172, 31, UInt8(net), 1], server: [172, 31, UInt8(net), 2])
             let other = connect(rude)
-            step("a reset", other, .ended, asked: false, answered: true) { rude.send(FarServer.reset | FarServer.ack) }
+            step("a reset", rude, other, .ended, asked: false, answered: true) { rude.send(FarServer.reset | FarServer.ack) }
             Darwin.close(other)
         }
     }
