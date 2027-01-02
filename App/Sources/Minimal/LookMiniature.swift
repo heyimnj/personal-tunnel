@@ -70,11 +70,11 @@ final class LookMiniature: UIView {
 private final class LookPicture: UIView {
     enum Card {
         static let time = CGRect(x: 16, y: 167, width: 370, height: 250)
-        static let traffic = CGRect(x: 16, y: 429, width: 179, height: 195)
-        static let delay = CGRect(x: 207, y: 429, width: 179, height: 195)
-        static let routes = CGRect(x: 16, y: 636, width: 370, height: 195)
+        static let traffic = CGRect(x: 16, y: 429, width: 179, height: 183)
+        static let delay = CGRect(x: 207, y: 429, width: 179, height: 183)
+        static let routes = CGRect(x: 16, y: 624, width: 370, height: 183)
         /// The next one only begins on the screen.
-        static let connections = CGRect(x: 16, y: 843, width: 370, height: 130)
+        static let connections = CGRect(x: 16, y: 819, width: 370, height: 130)
         static let all = [time, traffic, delay, routes, connections]
     }
 
@@ -82,9 +82,9 @@ private final class LookPicture: UIView {
     private var draft: LookDraft?
     private var dark = false
     private let hours = HourBarsView(frame: CGRect(x: 32, y: 208, width: 338, height: 110))
-    private let ring = RingChart(frame: CGRect(x: 67.5, y: 473, width: 76, height: 76))
-    private let gauge = GaugeView(frame: CGRect(x: 241.5, y: 469, width: 110, height: 58))
-    private let routes = RouteRingsView(frame: CGRect(x: 30, y: 677, width: 141, height: 141))
+    private let ring = RingChart(frame: CGRect(x: 67.5, y: 469, width: 76, height: 76))
+    private let gauge = GaugeView(frame: CGRect(x: 241.5, y: 466.5, width: 110, height: 58))
+    private let routes = RouteRingsView(frame: CGRect(x: 30, y: 665, width: 129, height: 129))
     private static let delay = 96
 
     init(_ page: LookMiniature.Page) {
@@ -222,26 +222,27 @@ private final class LookPicture: UIView {
         line("1.2 GB", Theme.digits(13, .semibold), .label, x: ring.center.x, y: ring.center.y, .center)
         figures()
 
-        line(L("Задержка"), small, .secondaryLabel, x: 221, y: 450.5, width: 130)
-        sign("arrow.clockwise", .systemFont(ofSize: 12, weight: .semibold), .tertiaryLabel, x: 364.5, y: 450.5)
+        line(L("Задержка"), small, .secondaryLabel, x: 221, y: 449, width: 130)
+        sign("arrow.clockwise", .systemFont(ofSize: 12, weight: .semibold), .tertiaryLabel, x: 364.5, y: 449)
         chart(gauge, context)
-        line("\(Self.delay) ms", Theme.digits(22, .semibold), .systemGreen, x: gauge.center.x, y: 546.5, .center)
+        // On the page its line is two thirds of the font's own, and the label sets it smaller.
+        line("\(Self.delay) ms", Theme.digits(15, .semibold), .systemGreen, x: gauge.center.x, y: 539, .center)
         let name = server?.name ?? L("Сервер"), style = NSMutableParagraphStyle()
         style.alignment = .center
         NSAttributedString(string: Lf("%@ до «%@»", "HTTPS", name), attributes: [.font: Theme.fixed(12), .foregroundColor: UIColor.secondaryLabel, .paragraphStyle: style])
-            .draw(with: CGRect(x: 221, y: 566, width: 151, height: 34), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            .draw(with: CGRect(x: 221, y: 554, width: 151, height: 34), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
 
-        line(L("Маршруты за сеанс"), small, .secondaryLabel, x: 30, y: 658.5)
-        sign("chevron.right", .systemFont(ofSize: 12, weight: .semibold), .tertiaryLabel, x: 367, y: 658.5)
+        line(L("Маршруты за сеанс"), small, .secondaryLabel, x: 30, y: 646.5)
+        sign("chevron.right", .systemFont(ofSize: 12, weight: .semibold), .tertiaryLabel, x: 367, y: 646.5)
         chart(routes, context)
         for (index, way) in Self.ways.enumerated() {
-            let y = 724.5 + 23 * CGFloat(index)
-            dot(x: 190.5, y: y, 8, way.color)
+            let y = 706.5 + 23 * CGFloat(index)
+            dot(x: 178.5, y: y, 8, way.color)
             let amount = line(way.amount, Theme.digits(13), .secondaryLabel, x: 372, y: y, .right)
-            line([name, L("Напрямую"), "DNS"][index], Theme.fixed(13), ink, x: 201, y: y, width: 163 - amount)
+            line([name, L("Напрямую"), "DNS"][index], Theme.fixed(13), ink, x: 189, y: y, width: 175 - amount)
         }
-        line(L("Соединения"), small, .secondaryLabel, x: 30, y: 866)
-        line(Lf("пик %@", "9"), tiny, .secondaryLabel, x: 372, y: 866, .right)
+        line(L("Соединения"), small, .secondaryLabel, x: 30, y: 842)
+        line(Lf("пик %@", "9"), tiny, .secondaryLabel, x: 372, y: 842, .right)
     }
 
     /// The speed now and its last two minutes, as `SpeedGraphView` draws them.
@@ -284,8 +285,8 @@ private final class LookPicture: UIView {
         let width: CGFloat = widths[0] + widths[1] + 40
         var x = ring.center.x - width / 2
         for (part, width) in zip(parts, widths) {
-            self.sign(part.0, sign, part.2.withAlphaComponent(0.82), x: x + 6, y: 571.5)
-            line(part.1, font, .label, x: x + 15, y: 571.5)
+            self.sign(part.0, sign, part.2.withAlphaComponent(0.82), x: x + 6, y: 563.5)
+            line(part.1, font, .label, x: x + 15, y: 563.5)
             x += 15 + width + 10
         }
     }

@@ -1495,8 +1495,11 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // «⚡ …»» (an emoji makes a taller line) moved the gauge; the caption keeps the
         // height of its two lines.
         delayCaption.heightAnchor.constraint(equalToConstant: ceil(delayCaption.font.lineHeight * 2.3)).isActive = true
-        // 5.0 beta 10: as the traffic's texts beside them, these are never squeezed.
-        for label in [delayTitle, delayValue, delayCaption] { label.setContentCompressionResistancePriority(.required, for: .vertical) }
+        // 5.0 beta 11 (the owner, 02.01.2027: of one size with the VPN on and off, and that size is the one the cards and the
+        // figure had with it on in beta 9): the traffic's texts beside them set the tiles' height, and these make room in it:
+        // the title first, down to its arrow's height, the figure for the rest.
+        delayTitle.setContentCompressionResistancePriority(UILayoutPriority(500), for: .vertical)
+        delayValue.setContentCompressionResistancePriority(UILayoutPriority(600), for: .vertical)
         let delayButton = pressable(delay, label: L("Задержка")) { [weak self] in self?.testConnected() }
         delayButton.accessibilityHint = L("Проверить пинг")
 
@@ -1506,11 +1509,10 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
         // than the system's: «Session traffic» still cut at the top): square only as
         // a wish — when the title, ring, figures and note need more, both tiles grow
         // (a required square squeezed the stack out over the tile's top edge).
-        // 5.0 beta 10 (the owner, 01.01.2027: the cards were of one size before the VPN was on and of another with it): as
-        // strong as a text's own height, the wish was even with it, and the tiles and the routes' card with them took now one
-        // size and now the other. It is weaker than any text now.
+        // 5.0 beta 11: stronger than the delay's texts. Even with them, it let the tiles and the routes' card with them take
+        // one size before the VPN was on and another with it (up to beta 9); weaker than they are, it made them grow (beta 10).
         let square = traffic.heightAnchor.constraint(equalTo: traffic.widthAnchor)
-        square.priority = UILayoutPriority(700)
+        square.priority = .defaultHigh
         square.isActive = true
         traffic.heightAnchor.constraint(greaterThanOrEqualTo: traffic.widthAnchor).isActive = true
 
