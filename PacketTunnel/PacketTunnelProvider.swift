@@ -5,6 +5,7 @@ import Libbox
 import Network
 import NetworkExtension
 import TunnelCore
+import UIKit
 
 /// Runs the sing-box core inside the Network Extension.
 ///
@@ -62,6 +63,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private var networkKind: NetworkUse.Kind?
     private var networkUse: NetworkUse?
     private var sleeps = 0
+    /// 5.0 beta 11: what came first after each wake of the phone, and the battery (`WakeWatch`).
+    private var wakes = WakeWatch()
+    private var wakeTimer: DispatchSourceTimer?
+    private var battery = BatteryNote()
     /// 3.13.1 (battery): the last ten minutes of samples (every two minutes), for `idleBurn`.
     private var recentUsage: [(date: Date, cpu: Double, collecting: Double, bytes: Int64)] = []
     private var burnRestartedAt: Date?
@@ -223,14 +228,51 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func sleep(completionHandler: @escaping () -> Void) {
-        queue.async { self.sleeps += 1 }
+        queue.async {
+            self.sleeps += 1
+            guard !self.stopping else { return }
+            self.lookAgain(in: self.wakes.begin(WakeLook.now(interface: self.platform.interface)))
+            self.noteBattery()
+        }
         commandServer?.pause()
         completionHandler()
     }
 
     override func wake() {
+        queue.async { self.lookForWake() }
         commandServer?.wake()
         queue.async { if !self.stopping { self.networks?.woke() } }
+    }
+
+    /// 5.0 beta 11: who was first after the phone's sleep, by the system's own counts (`WakeWatch`).
+    private func lookForWake() {
+        guard !stopping else { return }
+        lookAgain(in: wakes.look(WakeLook.now(interface: platform.interface)))
+    }
+
+    /// By the clock that stands still while the phone sleeps: the timer neither wakes it nor keeps it awake.
+    private func lookAgain(in seconds: Double?) {
+        guard let seconds else { return }
+        let timer = wakeTimer ?? DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + seconds, leeway: .milliseconds(Int(seconds * 200)))
+        guard wakeTimer == nil else { return }
+        timer.setEventHandler { [weak self] in self?.lookForWake() }
+        timer.resume()
+        wakeTimer = timer
+    }
+
+    /// UIKit tells the battery on the main thread; `then` runs on the tunnel's queue.
+    private func noteBattery(then: (() -> Void)? = nil) {
+        DispatchQueue.main.async { [weak self] in
+            let device = UIDevice.current
+            if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+            let level = Double(device.batteryLevel), charging = device.batteryState == .charging || device.batteryState == .full
+            guard let self else { return }
+            self.queue.async {
+                self.battery.note(level: level, charging: charging, now: Date())
+                then?()
+            }
+        }
     }
 
     // MARK: Core
@@ -615,6 +657,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         networks?.stop()
         memoryTimer?.cancel()
         memoryTimer = nil
+        wakeTimer?.cancel()
+        wakeTimer = nil
         earlyTrafficTimer?.cancel()
         earlyTrafficTimer = nil
         closeService()
@@ -707,6 +751,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             usageMark = (now, use, slept, down, up)
             networkUse = NetworkUse(kind: networkKind, now: now, down: down, up: up)
             sleeps = 0
+            wakes = WakeWatch()
+            noteBattery()
             return
         }
         if !last {
@@ -730,7 +776,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         event(PowerSpan(minutes: minutes, slept: slept - mark.slept, sleeps: sleeps, use: spent).line)
         sleeps = 0
         usageMark = (now, use, slept, down, up)
+        if last { return noteWakes(minutes) }
+        noteBattery { [weak self] in if self?.stopping == false { self?.noteWakes(minutes) } }
     }
+
+    private func noteWakes(_ minutes: Double) { event(wakes.take(minutes: minutes, battery: battery.take(now: Date()))) }
 
     /// The session's traffic so far: what the earlier core instances counted and what the running one has.
     private var sessionTotals: (down: Int64, up: Int64) {

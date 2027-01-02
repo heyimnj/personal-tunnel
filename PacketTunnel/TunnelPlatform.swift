@@ -11,6 +11,14 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
     private let lock = NSLock()
     private var appliedSettings: NEPacketTunnelNetworkSettings?
     private var pathMonitor: NWPathMonitor?
+    /// 5.0 beta 11: the number of the tunnel's interface, whose packets `WakeWatch` counts; zero: none yet.
+    private var interfaceNumber: UInt32 = 0
+
+    var interface: UInt32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return interfaceNumber
+    }
 
     init(provider: PacketTunnelProvider) {
         self.provider = provider
@@ -19,6 +27,7 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
     func reset() {
         lock.lock()
         appliedSettings = nil
+        interfaceNumber = 0
         let monitor = pathMonitor
         pathMonitor = nil
         lock.unlock()
@@ -31,14 +40,11 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
         guard let options, let ret0_ else { throw failure("ядро не передало параметры TUN") }
         let settings = try networkSettings(from: options)
         try apply(settings)
+        let descriptor = provider.packetFlow.value(forKeyPath: "socket.fileDescriptor") as? Int32 ?? LibboxGetTunnelFileDescriptor()
         lock.lock()
         appliedSettings = settings
+        interfaceNumber = WakeLook.interface(ofTunnel: descriptor)
         lock.unlock()
-        if let descriptor = provider.packetFlow.value(forKeyPath: "socket.fileDescriptor") as? Int32 {
-            ret0_.pointee = descriptor
-            return
-        }
-        let descriptor = LibboxGetTunnelFileDescriptor()
         guard descriptor != -1 else { throw failure("не найден файловый дескриптор TUN") }
         ret0_.pointee = descriptor
     }
