@@ -227,6 +227,8 @@ final class WakeWatchTests: XCTestCase {
 }
 
 #if os(macOS)
+import Darwin
+
 /// The counts of the system itself: Apple's kernel is the same on a Mac.
 final class WakeLookOnAMacTests: XCTestCase {
     /// An address of this Mac that is not 127.0.0.1: connections to it are as those to a server.
@@ -244,23 +246,23 @@ final class WakeLookOnAMacTests: XCTestCase {
     }
 
     private func pair(_ address: in_addr) -> (phone: Int32, server: Int32) {
-        let listener = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(listener) }
+        let listener = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(listener) }
         var name = sockaddr_in()
         name.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         name.sin_family = sa_family_t(AF_INET)
         name.sin_addr = address
         var size = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let phone = socket(AF_INET, SOCK_STREAM, 0)
+        let phone = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         withUnsafeMutablePointer(to: &name) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                XCTAssertEqual(bind(listener, $0, size), 0)
-                XCTAssertEqual(listen(listener, 8), 0)
-                XCTAssertEqual(getsockname(listener, $0, &size), 0)
-                XCTAssertEqual(connect(phone, $0, size), 0)
+                XCTAssertEqual(Darwin.bind(listener, $0, size), 0)
+                XCTAssertEqual(Darwin.listen(listener, 8), 0)
+                XCTAssertEqual(Darwin.getsockname(listener, $0, &size), 0)
+                XCTAssertEqual(Darwin.connect(phone, $0, size), 0)
             }
         }
-        return (phone, accept(listener, nil, nil))
+        return (phone, Darwin.accept(listener, nil, nil))
     }
 
     /// A look at one connection alone.
@@ -272,7 +274,7 @@ final class WakeLookOnAMacTests: XCTestCase {
 
     func testWhatTheServerSends() throws {
         let (phone, server) = pair(try ownAddress())
-        defer { close(phone) }
+        defer { Darwin.close(phone) }
         usleep(50_000)
         let start = look(phone)
         XCTAssertEqual(start.connections.count, 1)
@@ -280,11 +282,11 @@ final class WakeLookOnAMacTests: XCTestCase {
         XCTAssertNil(start.first(before: look(phone)))
 
         // The phone's own data and the server's receipt for it are no news from outside.
-        XCTAssertEqual(send(phone, "hello", 5, 0), 5)
+        XCTAssertEqual(Darwin.send(phone, "hello", 5, 0), 5)
         usleep(50_000)
         XCTAssertNil(start.first(before: look(phone)))
 
-        XCTAssertEqual(send(server, "hello", 5, 0), 5)
+        XCTAssertEqual(Darwin.send(server, "hello", 5, 0), 5)
         usleep(50_000)
         let data = look(phone)
         XCTAssertEqual(start.first(before: data), .data)
@@ -292,15 +294,15 @@ final class WakeLookOnAMacTests: XCTestCase {
         // «Still there?» after a second of silence, every second.
         var on: Int32 = 1
         let size = socklen_t(MemoryLayout<Int32>.size)
-        XCTAssertEqual(setsockopt(server, IPPROTO_TCP, TCP_KEEPALIVE, &on, size), 0)
-        XCTAssertEqual(setsockopt(server, IPPROTO_TCP, TCP_KEEPINTVL, &on, size), 0)
-        XCTAssertEqual(setsockopt(server, SOL_SOCKET, SO_KEEPALIVE, &on, size), 0)
+        XCTAssertEqual(Darwin.setsockopt(server, IPPROTO_TCP, TCP_KEEPALIVE, &on, size), 0)
+        XCTAssertEqual(Darwin.setsockopt(server, IPPROTO_TCP, TCP_KEEPINTVL, &on, size), 0)
+        XCTAssertEqual(Darwin.setsockopt(server, SOL_SOCKET, SO_KEEPALIVE, &on, size), 0)
         sleep(4)
         let asked = look(phone)
         print("WAKE: empty packets in 4 s:", asked.connections[0].packets - data.connections[0].packets, "bytes:", asked.connections[0].bytes - data.connections[0].bytes)
         XCTAssertEqual(data.first(before: asked), .empty)
 
-        close(server)
+        Darwin.close(server)
         usleep(50_000)
         let ended = look(phone)
         print("WAKE: closed by the server:", ended.connections.map { "\($0.state) \($0.packets) \($0.bytes)" })
@@ -311,21 +313,21 @@ final class WakeLookOnAMacTests: XCTestCase {
         let address = try ownAddress()
         let (phone, server) = pair(address)
         let start = look(phone)
-        XCTAssertEqual(shutdown(phone, SHUT_WR), 0)
+        XCTAssertEqual(Darwin.shutdown(phone, SHUT_WR), 0)
         usleep(50_000)
         XCTAssertEqual(look(phone).connections.first?.state, .endedHere)
         XCTAssertEqual(start.first(before: look(phone)), .ended)
-        close(server)
-        close(phone)
+        Darwin.close(server)
+        Darwin.close(phone)
         XCTAssertEqual(start.first(before: look(phone)), .ended)
 
         // Thrown off by the server.
         let (other, rude) = pair(address)
-        defer { close(other) }
+        defer { Darwin.close(other) }
         let before = look(other)
         var now = linger(l_onoff: 1, l_linger: 0)
-        XCTAssertEqual(setsockopt(rude, SOL_SOCKET, SO_LINGER, &now, socklen_t(MemoryLayout<linger>.size)), 0)
-        close(rude)
+        XCTAssertEqual(Darwin.setsockopt(rude, SOL_SOCKET, SO_LINGER, &now, socklen_t(MemoryLayout<linger>.size)), 0)
+        Darwin.close(rude)
         usleep(50_000)
         print("WAKE: reset by the server:", look(other).connections.map { "\($0.state)" }, before.first(before: look(other)).map { "\($0)" } ?? "nothing")
         XCTAssertNotNil(before.first(before: look(other)))
@@ -335,15 +337,15 @@ final class WakeLookOnAMacTests: XCTestCase {
         var loopback = in_addr()
         loopback.s_addr = inet_addr("127.0.0.1")
         let (phone, server) = pair(loopback)
-        defer { close(phone); close(server) }
+        defer { Darwin.close(phone); Darwin.close(server) }
         XCTAssertEqual(look(phone).connections, [])
         XCTAssertEqual(look(server).connections, [])
     }
 
     func testUDPToTheOutside() throws {
         XCTAssertFalse(WakeLook.now(interface: 0).datagrams)
-        let number = socket(AF_INET, SOCK_DGRAM, 0)
-        defer { close(number) }
+        let number = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        defer { Darwin.close(number) }
         XCTAssertFalse(WakeLook.now(interface: 0).datagrams)
         var there = sockaddr_in()
         there.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -351,7 +353,7 @@ final class WakeLookOnAMacTests: XCTestCase {
         there.sin_port = UInt16(9).bigEndian
         there.sin_addr = try ownAddress()
         let connected = withUnsafePointer(to: &there) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(number, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(number, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         XCTAssertEqual(connected, 0)
         XCTAssertTrue(WakeLook.now(interface: 0).datagrams)
@@ -360,8 +362,8 @@ final class WakeLookOnAMacTests: XCTestCase {
     /// The same, as root, for an interface like the tunnel's: which way each count goes, and how long its packets are.
     func testTheTunnelsInterface() throws {
         guard geteuid() == 0 else { throw XCTSkip("needs root") }
-        let tunnel = socket(PF_SYSTEM, SOCK_DGRAM, 2)
-        defer { close(tunnel) }
+        let tunnel = Darwin.socket(PF_SYSTEM, SOCK_DGRAM, 2)
+        defer { Darwin.close(tunnel) }
         var info = ctl_info()
         withUnsafeMutableBytes(of: &info.ctl_name) { $0.copyBytes(from: Array("com.apple.net.utun_control".utf8)) }
         XCTAssertEqual(ioctl(tunnel, 0xC064_4E03, &info), 0)
@@ -371,7 +373,7 @@ final class WakeLookOnAMacTests: XCTestCase {
         control.ss_sysaddr = UInt16(AF_SYS_CONTROL)
         control.sc_id = info.ctl_id
         let opened = withUnsafeMutablePointer(to: &control) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(tunnel, $0, socklen_t(MemoryLayout<sockaddr_ctl>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(tunnel, $0, socklen_t(MemoryLayout<sockaddr_ctl>.size)) }
         }
         XCTAssertEqual(opened, 0)
         let interface = WakeLook.interface(ofTunnel: tunnel)
@@ -387,15 +389,15 @@ final class WakeLookOnAMacTests: XCTestCase {
         let start = WakeLook.counts(interface)
 
         // From the phone into the tunnel: 20 bytes of question, 28 of headers.
-        let asking = socket(AF_INET, SOCK_DGRAM, 0)
-        defer { close(asking) }
+        let asking = Darwin.socket(AF_INET, SOCK_DGRAM, 0)
+        defer { Darwin.close(asking) }
         var there = sockaddr_in()
         there.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         there.sin_family = sa_family_t(AF_INET)
         there.sin_port = UInt16(53).bigEndian
         there.sin_addr.s_addr = inet_addr("172.31.77.2")
         let sent = withUnsafePointer(to: &there) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(asking, [UInt8](repeating: 1, count: 20), 20, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.sendto(asking, [UInt8](repeating: 1, count: 20), 20, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         XCTAssertEqual(sent, 20)
         usleep(50_000)
@@ -405,12 +407,12 @@ final class WakeLookOnAMacTests: XCTestCase {
         XCTAssertEqual(after.received, start.received)
 
         // An opening packet of a connection, as an app's.
-        let app = socket(AF_INET, SOCK_STREAM, 0)
-        defer { close(app) }
+        let app = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        defer { Darwin.close(app) }
         XCTAssertEqual(fcntl(app, F_SETFL, O_NONBLOCK), 0)
         there.sin_port = UInt16(443).bigEndian
         _ = withUnsafePointer(to: &there) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(app, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(app, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
         usleep(50_000)
         let opening = WakeLook.counts(interface)
@@ -438,7 +440,7 @@ final class WakeLookOnAMacTests: XCTestCase {
         let address = try ownAddress()
         let interface = if_nametoindex("en0")
         var pairs: [(phone: Int32, server: Int32)] = []
-        defer { for pair in pairs { close(pair.phone); close(pair.server) } }
+        defer { for pair in pairs { Darwin.close(pair.phone); Darwin.close(pair.server) } }
         for count in [0, 60, 200] {
             while pairs.count * 2 < count { pairs.append(pair(address)) }
             XCTAssertEqual(WakeLook.now(interface: interface).connections.count, count)
