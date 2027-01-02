@@ -1197,13 +1197,15 @@ final class CardPlate: UIView {
     /// Changes under way.
     fileprivate var moves = 0
 
-    init(section: Int, frame: CGRect) {
+    /// `plain`: as the rows of such a page draw their card (`InnerCellBack.plain`). 5.0 beta 12 (the owner: the card blinked
+    /// on the auto-select's page over the servers' panel): it was the settings' thin veil there too, next to nothing on white.
+    init(section: Int, frame: CGRect, plain: Bool) {
         self.section = section
         super.init(frame: frame)
         isUserInteractionEnabled = false
-        backgroundColor = TrialGroup.fill
+        backgroundColor = plain ? SurfaceView.card : TrialGroup.fill
         layer.cornerRadius = min(InnerLook.radius, frame.height / 2)
-        layer.borderWidth = 1 / UIScreen.main.scale
+        layer.borderWidth = plain ? 0 : 1 / UIScreen.main.scale
         // Behind the rows wherever the table puts the new ones; the page's background behind that.
         layer.zPosition = -1
     }
@@ -1244,7 +1246,7 @@ extension InnerLook {
     static func together(_ tableView: UITableView, section: Int, _ change: (@escaping (Bool) -> Void) -> Void) {
         guard Trial.pages, let table = tableView as? FormTableView, table.window != nil, let from = plate(of: section, in: table) else { return change { _ in } }
         if table.card?.section != section { table.partCard() }
-        let card = table.card ?? CardPlate(section: section, frame: from)
+        let card = table.card ?? CardPlate(section: section, frame: from, plain: plain(table))
         if table.card == nil {
             table.card = card
             if let back = table.backgroundView {

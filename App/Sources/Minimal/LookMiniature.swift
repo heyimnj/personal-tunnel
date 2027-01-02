@@ -168,7 +168,13 @@ private final class LookPicture: UIView {
     }
 
     private func home(_ context: CGContext, _ ink: UIColor) {
-        let button = CGRect(x: 131, y: 305, width: 140, height: 140)
+        // 5.0 beta 12 (the owner: it looked smaller than the real one): 140 points on every screen, so on one narrower than
+        // the picture's (393) it takes up more of the width.
+        let button = CGRect(x: 131, y: 305, width: 140, height: 140), size = LookMiniature.screen.width / UIScreen.main.bounds.width
+        context.saveGState()
+        context.translateBy(x: button.midX, y: button.midY)
+        context.scaleBy(x: size, y: size)
+        context.translateBy(x: -button.midX, y: -button.midY)
         plate(UIBezierPath(ovalIn: button.insetBy(dx: 0.5, dy: 0.5)))
         // The water, and the mark, as they stand with the VPN on.
         UIColor.systemGreen.withAlphaComponent(dark ? 0.26 : 0.22).setFill()
@@ -184,6 +190,7 @@ private final class LookPicture: UIView {
             context.addPath(part.path)
             context.strokePath()
         }
+        context.restoreGState()
         context.restoreGState()
         line(L("Подключено"), Theme.fixed(17, .semibold), .secondaryLabel, x: button.midX, y: 476.5, .center)
 
