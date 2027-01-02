@@ -228,13 +228,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     }
 
     override func sleep(completionHandler: @escaping () -> Void) {
+        commandServer?.pause()
+        // After the pause: it closes the idle connections, and the look is at what stays open.
         queue.async {
             self.sleeps += 1
             guard !self.stopping else { return }
             self.lookAgain(in: self.wakes.begin(WakeLook.now(interface: self.platform.interface)))
             self.noteBattery()
         }
-        commandServer?.pause()
         completionHandler()
     }
 

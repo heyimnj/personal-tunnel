@@ -16,30 +16,22 @@ public struct WakeLook: Equatable, Sendable {
     /// one of `packets` and adds no `bytes`. The number of a closed connection goes to the next one: `port` tells them apart.
     public struct Connection: Equatable, Sendable {
         public enum State: Equatable, Sendable {
-            case open
+            case opening, open
             /// The other end closed it, and nobody here has yet; the other way round.
             case endedOutside, endedHere
         }
 
         public var number: Int32
         public var port: UInt16
+        /// What came over it from outside.
         public var packets: UInt64
         public var bytes: UInt64
+        /// Bytes the tunnel has sent over it.
+        public var sent: UInt64
         public var state: State
 
-        public init(number: Int32, port: UInt16, packets: UInt64, bytes: UInt64, state: State = .open) {
-            self.number = number; self.port = port; self.packets = packets; self.bytes = bytes; self.state = state
-        }
-    }
-
-    public struct Count: Equatable, Sendable {
-        public var packets: UInt64
-        public var bytes: UInt64
-
-        public init(packets: UInt64 = 0, bytes: UInt64 = 0) { self.packets = packets; self.bytes = bytes }
-
-        fileprivate func since(_ earlier: Count) -> Count {
-            Count(packets: packets > earlier.packets ? packets - earlier.packets : 0, bytes: bytes > earlier.bytes ? bytes - earlier.bytes : 0)
+        public init(number: Int32, port: UInt16, packets: UInt64, bytes: UInt64, sent: UInt64 = 0, state: State = .open) {
+            self.number = number; self.port = port; self.packets = packets; self.bytes = bytes; self.sent = sent; self.state = state
         }
     }
 
@@ -48,15 +40,16 @@ public struct WakeLook: Equatable, Sendable {
     public var awake: Double
     /// By number.
     public var connections: [Connection]
-    /// What the phone has sent into the tunnel's interface, and what the tunnel has handed to the phone.
-    public var sent: Count
-    public var received: Count
+    /// Packets the phone has put into the tunnel's interface, and those the tunnel has handed to the phone. Not their bytes:
+    /// the system rounds them for an app, down to 1024.
+    public var asked: UInt64
+    public var answered: UInt64
     /// UDP is open to the outside (Hysteria 2, TUIC, a direct call): the system tells nothing about its packets.
     public var datagrams: Bool
 
-    public init(slept: Double, awake: Double, connections: [Connection] = [], sent: Count = Count(), received: Count = Count(), datagrams: Bool = false) {
+    public init(slept: Double, awake: Double, connections: [Connection] = [], asked: UInt64 = 0, answered: UInt64 = 0, datagrams: Bool = false) {
         self.slept = slept; self.awake = awake; self.connections = connections
-        self.sent = sent; self.received = received; self.datagrams = datagrams
+        self.asked = asked; self.answered = answered; self.datagrams = datagrams
     }
 
     enum First: Equatable {
@@ -64,42 +57,41 @@ public struct WakeLook: Equatable, Sendable {
         case data, empty, closed
         /// The phone asked for something: an app or iOS itself.
         case phone
-        /// A connection ended, and who ended it is not to be seen; the outside and the phone, both before the look.
+        /// A connection ended, and who ended it is not to be seen; something came and something went out, both before the look.
         case ended, both
     }
 
-    /// The phone's system acknowledges what the tunnel hands it with packets of 52 bytes, 56 with the interface's header.
-    /// An opening one has 64 (68), a question to DNS as a rule more.
-    private static let receipt: UInt64 = 56
-
-    /// What came between this look, the last before the phone slept, and `next`; nil: nothing.
+    /// What came between this look, the last before the phone slept, and `next`; nil: nothing that tells who was first.
     func first(before next: WakeLook) -> First? {
         var data = false, empty = false, closed = false, ended = false
+        /// The tunnel sent something out or opened a connection: for the phone or, rarely, for itself.
+        var went = false
         var index = 0
-        for old in connections where old.state == .open {
-            while index < next.connections.count, next.connections[index].number < old.number { index += 1 }
+        for old in connections {
+            while index < next.connections.count, next.connections[index].number < old.number { went = true; index += 1 }
             guard index < next.connections.count, next.connections[index].number == old.number, next.connections[index].port == old.port else {
-                ended = true
+                if old.state == .open { ended = true }
                 continue
             }
             let new = next.connections[index]
+            index += 1
+            if new.sent != old.sent { went = true }
+            guard old.state == .open else { continue }
             switch new.state {
             case .endedOutside: closed = true
             case .endedHere: ended = true
-            case .open:
+            case .opening, .open:
                 if new.bytes != old.bytes { data = true } else if new.packets != old.packets { empty = true }
             }
         }
-        let sent = next.sent.since(sent), received = next.received.since(received)
-        // More than receipts for what the tunnel handed it.
-        let asked = sent.packets > 0 && (received.packets == 0 || sent.bytes > WakeLook.receipt * sent.packets)
-        if data || empty || closed || ended {
-            return asked ? .both : data ? .data : empty ? .empty : closed ? .closed : .ended
-        }
-        // No TCP connection brought it: UDP did, if there is any. The tunnel's own part of opening a connection has 64.
-        if asked { return next.datagrams && received.bytes > 64 * received.packets + 300 ? .both : .phone }
-        if next.datagrams, received.bytes > WakeLook.receipt * received.packets { return .data }
-        return sent.packets > 0 ? .phone : nil
+        if index < next.connections.count { went = true }
+        // Handing data to an app and the phone's receipts for it do not leave the phone: only what went out makes it unclear.
+        if data || empty || closed { return went ? .both : data ? .data : empty ? .empty : .closed }
+        if ended { return .ended }
+        let asked = next.asked > asked, answered = next.answered > answered
+        // No TCP connection brought it: UDP did, if there is any.
+        if asked { return next.datagrams && answered && !went ? .both : .phone }
+        return answered && next.datagrams ? .data : nil
     }
 }
 
@@ -117,15 +109,17 @@ extension WakeLook {
             if getsockopt(number, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &size) == 0 {
                 free = 0
                 let state: Connection.State
-                // The states of TCP: 4 open, 5 and 8 the other end has closed, 6, 7, 9 and 10 this one has.
+                // The states of TCP: 2 opening, 4 open, 5 and 8 the other end has closed, 6, 7, 9 and 10 this one has.
                 switch info.tcpi_state {
+                case 2: state = .opening
                 case 4: state = .open
                 case 5, 8: state = .endedOutside
                 case 6, 7, 9, 10: state = .endedHere
                 default: continue
                 }
                 guard let port = outsidePort(number) else { continue }
-                look.connections.append(Connection(number: number, port: port, packets: info.tcpi_rxpackets, bytes: info.tcpi_rxbytes, state: state))
+                look.connections.append(Connection(number: number, port: port, packets: info.tcpi_rxpackets, bytes: info.tcpi_rxbytes,
+                                                    sent: info.tcpi_txbytes, state: state))
                 continue
             }
             let error = errno
@@ -138,7 +132,7 @@ extension WakeLook {
                 look.datagrams = true
             }
         }
-        (look.sent, look.received) = counts(interface)
+        (look.asked, look.answered) = counts(interface)
         return look
     }
 
@@ -179,15 +173,15 @@ extension WakeLook {
         return if_nametoindex(name)
     }
 
-    /// What one interface has counted: out of the phone into it, and back.
-    static func counts(_ interface: UInt32) -> (sent: Count, received: Count) {
+    /// Packets one interface has counted: out of the phone into it, and back.
+    static func counts(_ interface: UInt32) -> (asked: UInt64, answered: UInt64) {
         var request: [Int32] = [CTL_NET, PF_ROUTE, 0, AF_LINK, NET_RT_IFLIST2, Int32(bitPattern: interface)]
         return withUnsafeTemporaryAllocation(byteCount: 4_096, alignment: 8) { buffer in
             var size = buffer.count
             guard interface != 0, sysctl(&request, UInt32(request.count), buffer.baseAddress, &size, nil, 0) == 0,
-                  size >= MemoryLayout<if_msghdr2>.size else { return (Count(), Count()) }
+                  size >= MemoryLayout<if_msghdr2>.size else { return (0, 0) }
             let data = buffer.loadUnaligned(as: if_msghdr2.self).ifm_data
-            return (Count(packets: data.ifi_opackets, bytes: data.ifi_obytes), Count(packets: data.ifi_ipackets, bytes: data.ifi_ibytes))
+            return (data.ifi_opackets, data.ifi_ipackets)
         }
     }
 }
