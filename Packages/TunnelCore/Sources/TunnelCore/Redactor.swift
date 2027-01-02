@@ -41,8 +41,31 @@ public enum Redactor {
     /// report. Secrets go (`redact`), the user's servers go (`hideServers`), the
     /// destinations of connections become `<назначение>` (their port stays: it tells a call
     /// from a site), and every IP address but the tunnel's own becomes `<адрес>`.
-    public static func forSharing(_ text: String, hosts: Set<String>) -> String {
-        hideAddresses(hideDestinations(hideServers(redact(text), hosts: hosts)), keeping: tunnelAddresses)
+    /// 5.0 beta 13: `names`, the subscriptions' and the servers', go too (`SharedNames`).
+    public static func forSharing(_ text: String, hosts: Set<String>, names: SharedNames? = nil) -> String {
+        var text = redact(text)
+        if let names { text = hideStrayNames(names.hide(text)) }
+        return hideAddresses(hideDestinations(hideServers(text, hosts: hosts)), keeping: tunnelAddresses)
+    }
+
+    /// Names the library does not have, or has no more: a server an update skipped, a subscription deleted since, the tag of a
+    /// server of an earlier session. Known by where they stand.
+    private static let strayNames: [(NSRegularExpression, String)] = [
+        (#"(outbound/[\w-]+\[)(?!(?:proxy|auto|direct|select|block|(?:probe|pt|dns)-[\w-]+)\])[^\]<\n]+(?=\])"#, "$1<сервер>"),
+        (#"(fallback via )[^:<\n]+(?=: )"#, "$1<сервер>"),
+        (#"((?:Пропущен «|Skipped “))[^»”<\n]+(?=[»”]: )"#, "$1<сервер>"),
+        (#"((?:Подписка «|Subscription “))[^»”<\n]+(?=[»”]: )"#, "$1<подписка>"),
+        // The app's own line begins with it: «[app] «Ромашка»: сервер подписки не ответил…».
+        (#"(^(?:\[app\] )?[«“])[^»”<\n]+(?=[»”]: )"#, "$1<подписка>"),
+    ].map { (try! NSRegularExpression(pattern: $0, options: .anchorsMatchLines), $1) }
+
+    private static func hideStrayNames(_ text: String) -> String {
+        var result = text
+        for (expression, template) in strayNames {
+            let shown = ["<сервер>", "<подписка>"].reduce(template) { $0.replacingOccurrences(of: $1, with: NSRegularExpression.escapedTemplate(for: CoreText.t($1))) }
+            result = expression.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: shown)
+        }
+        return result
     }
 
     /// The tunnel's own addresses (`ConfigBuilder`'s TUN): they say nothing about anyone.

@@ -63,12 +63,25 @@ public enum Format {
 
     /// A subscription's traffic (3.2.4): two decimals, the zeros at the end left
     /// out — `101.98 GB`, `1.5 TB`, `500 GB`, `415 KB`.
-    public static func traffic(_ value: Int64) -> String {
+    ///
+    /// 5.0 beta 13 (the audit of 02.01): a limit as the provider sells it. 1000 GB was shown as «0.98 TB» and 2000 GB as
+    /// «1.95 TB»: units changed at 1000 and were counted by 1024, as the panels count them.
+    public static func traffic(_ value: Int64) -> String { traffic(value, inGigabytes: soldInGigabytes(value)) }
+
+    /// «1400.25 GB» of «2000 GB»: what is used of a limit, in the limit's unit.
+    public static func traffic(_ used: Int64, of limit: Int64) -> (used: String, limit: String) {
+        (traffic(used, inGigabytes: soldInGigabytes(limit)), traffic(limit))
+    }
+
+    /// Whole gigabytes, and no round number of terabytes (a quarter counts as one).
+    private static func soldInGigabytes(_ value: Int64) -> Bool { value % (1 << 30) == 0 && value % (1 << 38) != 0 }
+
+    private static func traffic(_ value: Int64, inGigabytes: Bool) -> String {
         if value <= 0 { return "0 GB" }
-        let units = ["KB", "MB", "GB", "TB"]
+        let units = inGigabytes ? ["KB", "MB", "GB"] : ["KB", "MB", "GB", "TB"]
         var amount = Double(value) / 1024
         var index = 0
-        while amount >= 1000, index < units.count - 1 { amount /= 1024; index += 1 }
+        while amount >= 1024, index < units.count - 1 { amount /= 1024; index += 1 }
         if index == 0 { return "\(Int(amount.rounded())) \(units[index])" }
         var text = String(format: "%.2f", amount)
         while text.hasSuffix("0") { text.removeLast() }

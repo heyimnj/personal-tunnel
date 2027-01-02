@@ -18,6 +18,14 @@ enum SubscriptionService {
         var added = 0
     }
 
+    /// 5.0 beta 13 (the audit of 02.01): the provider answered, and with no servers: the subscription is over, its traffic is
+    /// spent, there are too many devices. `info`: what came with the answer, the traffic and the date first of all; it was lost.
+    struct Refusal: LocalizedError {
+        let reason: String
+        let info: SubscriptionInfo
+        var errorDescription: String? { reason }
+    }
+
     /// 3.3 (PT-13): the device data a panel gets: the HWID (`hwid`: the
     /// subscription's own, see `Subscription.hwid(device:)`), model, iOS version
     /// and language. The last two go only when a panel gave no servers without them.
@@ -61,9 +69,16 @@ enum SubscriptionService {
                 for (key, value) in http.allHeaderFields { headers["\(key)"] = "\(value)" }
                 var info = SubscriptionInfo()
                 let title = SubscriptionHeaders.parse(headers, into: &info)
-                let result = try ContentImporter.parse(String(decoding: data, as: UTF8.self))
+                let result: ImportResult
+                do {
+                    result = try ContentImporter.parse(String(decoding: data, as: UTF8.self))
+                } catch {
+                    // The provider's own words, or no servers beside the subscription's figures. The sign-in page of a Wi-Fi is neither.
+                    guard (error as? ImportError)?.fromProvider == true || info.hasUsage else { throw error }
+                    throw Refusal(reason: error.localizedDescription, info: info)
+                }
                 if SubscriptionStub.isStub(result.nodes.map(\.name)) {
-                    throw ImportError(Lf("Панель подписки не отдала серверы клиенту «%@»: %@", agent, result.nodes.map(\.name).joined(separator: " / ")))
+                    throw Refusal(reason: Lf("Панель подписки не отдала серверы клиенту «%@»: %@", agent, result.nodes.map(\.name).joined(separator: " / ")), info: info)
                 }
                 var nodes = result.nodes
                 var added = 0

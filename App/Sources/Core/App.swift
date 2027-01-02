@@ -382,11 +382,26 @@ final class App {
                 self.store.update { library in
                     guard var current = library.subscription(id) else { return }
                     current.info = fetched.info.keepingUsage(of: current.info)
+                    current.refusal = nil
                     library.replace(current)
                 }
+            } catch let refusal as SubscriptionService.Refusal {
+                self.keep(refusal, of: id)
+                self.core.note("«\(subscription.name)»: \(refusal.reason)", level: 3)
             } catch {
                 self.core.note(Lf("«%@»: данные подписки (трафик, срок) не обновились: %@", subscription.name, error.localizedDescription), level: 4)
             }
+        }
+    }
+
+    /// 5.0 beta 13 (the audit of 02.01): a message instead of servers. Its figures and its reason stay with the subscription,
+    /// where it is looked at: an automatic update says nothing on screen. The servers are as they were.
+    private func keep(_ refusal: SubscriptionService.Refusal, of id: Int64) {
+        store.update { library in
+            guard var current = library.subscription(id) else { return }
+            current.info = refusal.info.over(current.info)
+            current.refusal = refusal.reason
+            library.replace(current)
         }
     }
 
@@ -757,6 +772,7 @@ final class App {
                     current.info = fetched.info.keepingUsage(of: current.info)
                     current.updatedAt = Date()
                     current.warnings = fetched.summary.map { [$0] } ?? []
+                    current.refusal = nil
                     library.replace(current)
                 }
                 if running { self.activeSubscriptionUpdated(id, previous: previous) } else { self.storeForNextStart() }
@@ -780,6 +796,7 @@ final class App {
                 // expected on a network that blocks the panel, and taken care of.
                 say(Lf("«%@»: сервер подписки не ответил (%@). Без VPN он может быть недоступен: подписка обновится сама после подключения.", subscription.name, error.localizedDescription), 4)
             } catch {
+                if let refusal = error as? SubscriptionService.Refusal { self.keep(refusal, of: id) }
                 // 3.2.5: with the device's data off, a panel's refusal most often asks
                 // for exactly that: the way to turn it on is named.
                 let hint = subscription.sendsDeviceIdentity ? "" : " " + L("Передача данных устройства для этой подписки выключена: многие панели без HWID не дают серверы. Включить: Конфиденциальность → «Передавать данные устройства провайдеру».")

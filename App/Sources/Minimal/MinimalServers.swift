@@ -1885,7 +1885,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             var section = ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
                                                  tags: tags, selected: selected,
                                                  traffic: inHead ? nil : Self.trafficText(subscription.info), expiry: inHead ? nil : Self.expiryText(subscription.info),
-                                                 note: subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines))
+                                                 note: subscription.providerNote)
             // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
             if Trial.ring { section.share = Self.trafficShare(subscription.info) }
             // 2.92: the head as tall as it needs.
@@ -1903,8 +1903,9 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
     /// reports no traffic.
     static func trafficText(_ info: SubscriptionInfo) -> String? {
         guard let used = info.usedBytes else { return nil }
-        let limit = info.isLimited ? amount(info.totalBytes ?? 0) : "∞"
-        return Lf("%@ из %@", amount(used), limit)
+        guard info.isLimited else { return Lf("%@ из %@", Format.traffic(used), "∞") }
+        let amount = Format.traffic(used, of: info.totalBytes ?? 0)
+        return Lf("%@ из %@", amount.used, amount.limit)
     }
 
     /// The share of the limit used, only for a limited subscription that reports its traffic.
@@ -1923,11 +1924,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: expires)).day ?? 0
         let left = days <= 0 ? L("сегодня") : Format.plural(days, L("день"), L("дня"), L("дней"))
         return Lf("Активна до %@ (%@)", date, left)
-    }
-
-    /// Bytes to two decimals without needless zeros: «101.98 GB», «65 GB», «1.5 TB».
-    private static func amount(_ bytes: Int64) -> String {
-        Format.traffic(bytes)
     }
 
     private func pickFilter(_ id: Int64, _ tag: String?) {
@@ -2020,7 +2016,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         // a held subscription alike.
         let keep: [UIView] = layout == .bottom ? [animatedBar, plusButton as UIView].compactMap { $0 } : []
         // PTLab 2.80 (the owner): a held subscription shows its description under its lifted card.
-        let detail = tag == nil ? subscription.info.announcement?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let detail = tag == nil ? subscription.providerNote : nil
         HoldMenuView.show(in: view, at: list.convert(point, to: view), title: title, items: items, source: source, keep: keep, detail: detail, onDismiss: release)
     }
 

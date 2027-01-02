@@ -2,9 +2,12 @@ import Foundation
 
 public struct ImportError: LocalizedError, Equatable, Sendable {
     public let message: String
+    /// The provider's own words in place of servers (5.0 beta 13).
+    public let fromProvider: Bool
 
-    public init(_ message: String) {
+    public init(_ message: String, fromProvider: Bool = false) {
         self.message = message
+        self.fromProvider = fromProvider
     }
 
     public var errorDescription: String? { message }

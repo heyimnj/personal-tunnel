@@ -23,8 +23,7 @@ final class CrashReportViewController: UIViewController {
 
     /// Everything that leaves the app goes through the redactor.
     private var shareText: String {
-        Redactor.forSharing("\(TunnelController.appName) \(AboutViewController.version)\n\n\(crash.cause)\n\n\(crash.details)",
-                            hosts: App.shared.library.serverHosts)
+        App.shared.store.forSharing()("\(TunnelController.appName) \(AboutViewController.version)\n\n\(crash.cause)\n\n\(crash.details)")
     }
 
     override func viewDidLoad() {

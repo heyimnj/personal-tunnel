@@ -286,6 +286,14 @@ final class LibraryStore {
         return useful.enumerated().sorted { (counts[$0.element] ?? 0, -$0.offset) > (counts[$1.element] ?? 0, -$1.offset) }.map(\.element)
     }
 
+    /// 5.0 beta 13 (the audit of 02.01): what hides the servers' addresses and the names, the provider's, in a text on its way
+    /// out of the app. Made once for a whole log.
+    func forSharing() -> (String) -> String {
+        let library = library.value
+        let hosts = library.serverHosts, names = SharedNames(library) { labels(for: $0) }
+        return { Redactor.forSharing($0, hosts: hosts, names: names) }
+    }
+
     func label(of node: ServerNode, in subscription: Subscription) -> ServerLabels.Label {
         labels(for: subscription)[node.id] ?? ServerLabels.Label(text: node.name, countryCode: nil)
     }

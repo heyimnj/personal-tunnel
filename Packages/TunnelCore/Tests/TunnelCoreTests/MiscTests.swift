@@ -35,6 +35,21 @@ final class MiscTests: XCTestCase {
         XCTAssertEqual(Format.traffic(Int64(1.5 * 1024 * 1024 * 1024 * 1024)), "1.5 TB")
         XCTAssertEqual(Format.traffic(415 * 1024), "415 KB")
         XCTAssertEqual(Format.traffic(0), "0 GB")
+        // 5.0 beta 13 (the audit of 02.01): limits as they are sold; 1000 GB was «0.98 TB».
+        let gigabyte: Int64 = 1024 * 1024 * 1024
+        for (limit, text) in [(100, "100 GB"), (1000, "1000 GB"), (1024, "1 TB"), (1280, "1.25 TB"), (1500, "1500 GB"), (1536, "1.5 TB"), (2000, "2000 GB"), (2048, "2 TB"),
+                              (3000, "3000 GB"), (5000, "5000 GB"), (10000, "10000 GB")] as [(Int64, String)] {
+            XCTAssertEqual(Format.traffic(limit * gigabyte), text)
+        }
+        // What is used of it is in the same unit.
+        let used = Format.traffic(1400 * gigabyte + gigabyte / 4, of: 2000 * gigabyte)
+        XCTAssertEqual([used.used, used.limit], ["1400.25 GB", "2000 GB"])
+        let round = Format.traffic(1229 * gigabyte, of: 2048 * gigabyte)
+        XCTAssertEqual([round.used, round.limit], ["1.2 TB", "2 TB"])
+        XCTAssertEqual(Format.traffic(20 * gigabyte / 1024, of: 1000 * gigabyte).used, "20 MB")
+        // With no limit: terabytes from 1024 GB on.
+        XCTAssertEqual(Format.traffic(1013 * gigabyte + 5), "1013 GB")
+        XCTAssertEqual(Format.traffic(1434 * gigabyte + 5), "1.4 TB")
         XCTAssertEqual(Format.duration(118_370), "32:52:50")
         XCTAssertEqual(Format.plural(36, "сервер", "сервера", "серверов"), "36 серверов")
         XCTAssertEqual(Format.plural(21, "сервер", "сервера", "серверов"), "21 сервер")

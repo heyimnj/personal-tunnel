@@ -151,6 +151,19 @@ public struct SubscriptionInfo: Codable, Hashable, Sendable {
         merged.expiresAt = previous.expiresAt
         return merged
     }
+
+    /// 5.0 beta 13 (the audit of 02.01): what came with an answer that had no servers in it, over what was known: a field it
+    /// leaves out stays.
+    public func over(_ previous: SubscriptionInfo) -> SubscriptionInfo {
+        var merged = keepingUsage(of: previous)
+        merged.deviceLimit = deviceLimit ?? previous.deviceLimit
+        merged.devicesUsed = devicesUsed ?? previous.devicesUsed
+        merged.supportURL = supportURL ?? previous.supportURL
+        merged.webPageURL = webPageURL ?? previous.webPageURL
+        merged.updateIntervalHours = updateIntervalHours ?? previous.updateIntervalHours
+        merged.announcement = announcement ?? previous.announcement
+        return merged
+    }
 }
 
 public struct Subscription: Codable, Hashable, Identifiable, Sendable {
@@ -162,6 +175,9 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     public var updatedAt: Date?
     public var info: SubscriptionInfo
     public var warnings: [String]
+    /// 5.0 beta 13 (the audit of 02.01): what the provider said instead of servers at the last update (the subscription is
+    /// over, its traffic is spent, too many devices); nil once it gave them. The servers stay as they were.
+    public var refusal: String?
     public var isDisabled: Bool
     /// Device headers (HWID, OS, model) are sent when refreshing.
     public var sendsDeviceIdentity: Bool
@@ -187,7 +203,7 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, url, nodes, updatedAt, info, warnings, isDisabled, sendsDeviceIdentity, hwidPerHost
+        case id, name, url, nodes, updatedAt, info, warnings, refusal, isDisabled, sendsDeviceIdentity, hwidPerHost
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +215,7 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
         info = try container.decodeIfPresent(SubscriptionInfo.self, forKey: .info) ?? SubscriptionInfo()
         warnings = try container.decodeIfPresent([String].self, forKey: .warnings) ?? []
+        refusal = try container.decodeIfPresent(String.self, forKey: .refusal)
         isDisabled = try container.decodeIfPresent(Bool.self, forKey: .isDisabled) ?? false
         sendsDeviceIdentity = try container.decodeIfPresent(Bool.self, forKey: .sendsDeviceIdentity) ?? true
         hwidPerHost = try container.decodeIfPresent(Bool.self, forKey: .hwidPerHost) ?? false
@@ -215,6 +232,12 @@ public struct Subscription: Codable, Hashable, Identifiable, Sendable {
     public var isRemote: Bool {
         let text = (url ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return text.hasPrefix("https://") || text.hasPrefix("http://")
+    }
+
+    /// What the provider says: why it gave no servers the last time, and its description of the subscription.
+    public var providerNote: String? {
+        let parts = [refusal, info.announcement].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
     /// A one-server entry is listed as that server, not as a folder.

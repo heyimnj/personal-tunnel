@@ -600,7 +600,7 @@ final class ModernDiagnosticsViewController: UIViewController {
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore,
             MemorySample.decode(AppGroup.defaults.data(forKey: SharedKey.tunnelMemory)).map { $0.line } ?? "",
         ].joined(separator: "\n")
-        UIPasteboard.general.string = Redactor.forSharing(report, hosts: library.serverHosts)
+        UIPasteboard.general.string = App.shared.store.forSharing()(report)
         Haptics.result(true)
         App.shared.notice.value = L("Отчёт скопирован")
     }

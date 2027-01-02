@@ -28,7 +28,7 @@ final class SubscriptionInfoViewController: FormViewController {
         }
         let info = subscription.info
         var sections: [FormSection] = []
-        let note = (info.announcement ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = subscription.providerNote ?? ""
         var facts: [FormRow] = [.value(title: L("Серверов"), detail: { "\(subscription.nodes.count)" })]
         if let traffic = MinimalServersViewController.trafficText(info) { facts.append(.value(title: L("Трафик"), detail: { traffic })) }
         if let expiry = MinimalServersViewController.expiryText(info) { facts.append(.value(title: L("Срок"), detail: { expiry })) }
@@ -82,7 +82,7 @@ final class SubscriptionInfoViewController: FormViewController {
     }
 
     private func description(_ subscription: Subscription) -> [FormSection] {
-        let note = (subscription.info.announcement ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let note = subscription.providerNote ?? ""
         return note.isEmpty ? [] : [FormSection(L("Описание"), [.note(note)])]
     }
 
@@ -115,7 +115,7 @@ final class SubscriptionInfoViewController: FormViewController {
             if let days { list.append(InfoLook.Tile(symbol: "calendar", title: L("Осталось"), value: Format.plural(days, L("день"), L("дня"), L("дней")), tint: days < 4 ? .systemRed : .systemGreen)) }
             if let used = info.usedBytes {
                 list.append(InfoLook.Tile(symbol: "arrow.up.arrow.down", title: L("Трафик"),
-                                          value: info.isLimited ? Lf("%@ из %@", Format.traffic(used), Format.traffic(info.totalBytes ?? 0)) : Format.traffic(used),
+                                          value: info.isLimited ? MinimalServersViewController.trafficText(info) ?? "" : Format.traffic(used),
                                           share: share, tint: (share ?? 0) > 0.85 ? .systemRed : .systemBlue))
             }
             if let devices = devices(info) { list.append(InfoLook.Tile(symbol: "iphone", title: L("Устройства"), value: devices, tint: .systemOrange)) }
@@ -131,7 +131,8 @@ final class SubscriptionInfoViewController: FormViewController {
         let unit: String?
         let caption: String
         if let used = info.usedBytes {
-            let parts = Format.traffic(used).split(separator: " ", maxSplits: 1).map(String.init)
+            let amount = info.isLimited ? Format.traffic(used, of: info.totalBytes ?? 0).used : Format.traffic(used)
+            let parts = amount.split(separator: " ", maxSplits: 1).map(String.init)
             big = parts.first ?? ""
             unit = parts.count > 1 ? parts[1] : nil
             caption = info.isLimited ? Lf("из %@", Format.traffic(info.totalBytes ?? 0)) : L("без ограничения трафика")

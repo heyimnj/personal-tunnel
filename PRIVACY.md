@@ -36,9 +36,9 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 | Куда | Когда | Что видит адресат |
 |------|-------|-------------------|
 | Адрес подписки, который вы добавили (только `https://`) | после «Добавить» на экране подтверждения; по кнопке «Обновить»; по расписанию «Автообновления подписок» (по умолчанию включено: раз в сутки или раз в день после выбранного часа) — при запуске приложения, при возвращении в него, каждые 30 минут, пока оно открыто, и в фоне, когда iOS разбудит приложение (время выбирает iOS); при включённом «Автообновлении подписок» ещё при возвращении в приложение и каждые 30 минут, пока оно открыто, — за свежими цифрами трафика и срока, если они старше 30 минут (серверы при этом не меняются); один раз после обновления приложения (все подписки); после подключения VPN — если перед этим подписка не загрузилась без VPN | ваш IP-адрес (или IP VPN-сервера, если VPN включён) и HTTP-запрос, заголовки — в разделе 3 |
-| Ваши VPN-серверы | когда VPN включён; при «Автовыборе», и при закрытом приложении тоже, — ещё до 10 других участвующих серверов, когда выбранный перестал отвечать (а с «Ещё и когда есть быстрее» — и раз в «Интервал проверки», пока VPN пользуются, и когда выбранный стал медленнее или сменилась сеть) | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
+| Ваши VPN-серверы | когда VPN включён; при «Автовыборе», и при закрытом приложении тоже, — ещё до 10 других участвующих серверов, когда выбранный перестал отвечать (а с «Ещё и когда есть быстрее» — и раз в «Интервал проверки», пока VPN пользуются, и когда выбранный стал медленнее или сменилась сеть); если сервер — группа провайдера, — ко всем её серверам (см. «Группы провайдера» ниже) | ваш IP-адрес и трафик устройства по протоколу сервера (подробно — в разделе 7) |
 | Адреса ваших серверов напрямую | при проверке задержки (пинг) — по вашей команде; при «Автовыборе» — и без неё, пока приложение открыто: до 10 серверов за раз, когда выбранный перестал отвечать. TCP-подключение, иногда TLS-рукопожатие с именем сервера | ваш IP-адрес и само подключение |
-| `www.gstatic.com/generate_204` через сервер | при проверке задержки; раз в 45 секунд, пока VPN включён и приложение на экране, — отвечает ли сервер (кольцо кнопки подключения); при «Автовыборе» — ещё после подключения, не чаще раза в 10 минут (или раза в «Интервал проверки», если он меньше), пока VPN пользуются (и при закрытом приложении), и при поиске другого сервера: когда выбранный перестал отвечать, а с «Ещё и когда есть быстрее» — раз в «Интервал проверки» | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
+| `www.gstatic.com/generate_204` через сервер | при проверке задержки; раз в 45 секунд, пока VPN включён и приложение на экране, — отвечает ли сервер (кольцо кнопки подключения); при «Автовыборе» — ещё после подключения, не чаще раза в 10 минут (или раза в «Интервал проверки», если он меньше), пока VPN пользуются (и при закрытом приложении), и при поиске другого сервера: когда выбранный перестал отвечать, а с «Ещё и когда есть быстрее» — раз в «Интервал проверки»; у группы провайдера — через каждый её сервер, не чаще раза в 10 минут (см. «Группы провайдера» ниже) | IP VPN-сервера и пустой запрос; режим «Альтернативный» использует `http://`, остальные `https://` |
 | DNS-резолверы | пока VPN включён и при пинге | см. ниже |
 
 ### Только по вашему нажатию в «Диагностике»
@@ -65,6 +65,12 @@ Personal Tunnel — VPN-клиент для iPhone. Серверы и подпи
 10 минут, пока VPN пользуются, а когда он перестал отвечать — до 10 других за раз, пока один из них не ответит. С «Ещё и
 когда есть быстрее» выбранный и до 10 других проверяются ещё и раз в «Интервал проверки» (5 минут – 2 часа), пока VPN
 пользуются. Внутри туннеля так и при закрытом приложении.
+
+**Группы провайдера.** Некоторые серверы в списке — это группа: несколько серверов провайдера под одним именем, из
+которых VPN сам выбирает самый быстрый. Пока вы подключены к такой группе, VPN сам проверяет все её серверы: при
+подключении, при смене сети и не чаще раза в 10 минут, пока через группу идёт трафик. Так и при закрытом приложении, и
+с выключенным «Автовыбором». Проверка — пустой запрос через каждый сервер группы к `www.gstatic.com/generate_204`, а
+если группа пришла в подписке формата sing-box — к адресу, который указал в ней провайдер.
 
 **DNS.** Имена сайтов, когда VPN включён, разрешаются **через VPN-сервер** резолвером из настройки «DNS» (по
 умолчанию Cloudflare 1.1.1.1; можно выбрать Google, Quad9, AdGuard или свой адрес): сначала обычным DNS по TCP, а если
@@ -128,7 +134,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 
 | Что | Где | Защита | В бэкапе |
 |-----|-----|--------|----------|
-| Подписки (их адреса, цифры трафика и срока от панели), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
+| Подписки (их адреса, цифры трафика и срока от панели, описание и сообщения провайдера), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
 | Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; с «Сервером для каждой сети» — ещё `PersonalTunnel/networks/`: по одной на каждый выбор и список, в какой сети какая нужна | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
 | Журнал расширения: до 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час и при остановке время процессора и трафик (`[cpu]`), память среды Go (`[go]`), сколько минут и трафика пришлось на Wi-Fi и на сотовую сеть (`[net]`), сколько телефон спал, пробуждения и энергия процессора (`[power]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
 | Журнал Xray-core, отчёты о падениях ядра (хранятся 7 дней) | `Library/Caches/…` в App Group | то же | нет |
@@ -184,7 +190,8 @@ HWID, блокировки приложения, своего шрифта, па
   - адреса подписок с путём или параметрами, токены после `Bearer`;
   - значения полей `uuid`, `password`, `username`, `token`, `auth`, ключи, `short_id`, `pbk`, `sid`, `psk`, `hwid`,
     `id` и подобные, в том числе внутри экранированного JSON; все UUID;
-  - имена ваших серверов;
+  - названия ваших подписок и серверов (вместо них номера: `<подписка 2>`, `<сервер 2.137>`) и адреса серверов
+    (`<сервер>`);
   - адреса сайтов, к которым шли соединения (`<назначение>`; остаётся номер порта), и имена сайтов в строках DNS. Имена
     остаются только у служб самого iPhone (Siri и её серверы, push-уведомления, проверка связи iCloud);
   - все IP-адреса, кроме адресов самого туннеля (`<адрес>`).
@@ -234,7 +241,7 @@ VPN прячет ваш трафик от провайдера интернет�
 
 ---
 
-Действует для **Personal Tunnel 5.0**. Дата: **29 декабря 2026 г.** При изменении
+Действует для **Personal Tunnel 5.0**. Дата: **2 января 2027 г.** При изменении
 поведения приложения политика обновляется вместе с ним.
 
 ---
@@ -275,9 +282,9 @@ app actually does with data. It is taken from the source code of this repository
 | Where | When | What it sees |
 |-------|------|--------------|
 | A subscription address you added (`https://` only) | after “Add” on the confirmation screen; on “Update”; on the “Update subscriptions automatically” schedule (on by default: once in 24 hours, or once a day after the chosen hour) — at launch, on return to the app, every 30 minutes while it is open, and in the background when iOS wakes the app (iOS picks the time); with “Update subscriptions automatically” on, also on return to the app and every 30 minutes while it is open, for fresh traffic and expiry figures when they are older than 30 minutes (the servers stay as they are); once after an app update (every subscription); after the VPN connects, if the subscription failed to load without it | your IP address (or the VPN server's, with the VPN on) and an HTTP request; headers in section 3 |
-| Your VPN servers | while the VPN is on; with “Auto select”, with the app closed too, also up to 10 other included servers when the chosen one has stopped answering (and with “Also when there is a faster one”, also once per “Test interval” while the VPN is in use, and when the chosen one has become slower or the network has changed) | your IP address and the device's traffic, over the server's protocol (details in section 7) |
+| Your VPN servers | while the VPN is on; with “Auto select”, with the app closed too, also up to 10 other included servers when the chosen one has stopped answering (and with “Also when there is a faster one”, also once per “Test interval” while the VPN is in use, and when the chosen one has become slower or the network has changed); if the server is a provider's group, all of the group's servers (see “Provider's groups” below) | your IP address and the device's traffic, over the server's protocol (details in section 7) |
 | Your servers' addresses directly | during a latency check (ping), on your command; with “Auto select” also without it, while the app is open: up to 10 servers at a time, when the chosen one has stopped answering. A TCP connection, sometimes a TLS handshake with the server's name | your IP address and the connection itself |
-| `www.gstatic.com/generate_204` through a server | during a latency check; every 45 seconds while the VPN is on and the app is on screen, to see whether the server answers (the connect button's ring); with “Auto select”, also after the VPN connects, at most once in 10 minutes (or once per “Test interval” if that is shorter) while the VPN is in use (with the app closed too), and while it looks for another server: because the chosen one has stopped answering, and with “Also when there is a faster one” once per “Test interval” | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
+| `www.gstatic.com/generate_204` through a server | during a latency check; every 45 seconds while the VPN is on and the app is on screen, to see whether the server answers (the connect button's ring); with “Auto select”, also after the VPN connects, at most once in 10 minutes (or once per “Test interval” if that is shorter) while the VPN is in use (with the app closed too), and while it looks for another server: because the chosen one has stopped answering, and with “Also when there is a faster one” once per “Test interval”; for a provider's group, through each of its servers, at most once in 10 minutes (see “Provider's groups” below) | the VPN server's IP and an empty request; the “Alternative” mode uses `http://`, the others `https://` |
 | DNS resolvers | while the VPN is on, and during ping | see below |
 
 ### Only when you tap it in “Diagnostics”
@@ -304,6 +311,13 @@ exception is “Auto select”, if you turned it on: the chosen server is tested
 10 minutes while the VPN is in use, and when it has stopped answering, up to 10 others at a time until one of them
 answers. With “Also when there is a faster one” the chosen one and up to 10 others are also tested once per “Test
 interval” (5 minutes to 2 hours) while the VPN is in use. Inside the tunnel that goes on with the app closed too.
+
+**Provider's groups.** Some servers of the list are a group: several of the provider's servers under one name, of which
+the VPN picks the fastest by itself. While you are connected to such a group, the VPN tests all of its servers by itself:
+when it connects, when the network changes, and at most once in 10 minutes while traffic goes through the group. That
+goes on with the app closed too, and with “Auto select” off. A test is an empty request through each server of the group
+to `www.gstatic.com/generate_204` or, if the group came in a subscription of the sing-box format, to the address the
+provider set in it.
 
 **DNS.** With the VPN on, site names are resolved **through the VPN server** by the resolver of the “DNS” setting
 (Cloudflare 1.1.1.1 by default; Google, Quad9, AdGuard or an address of your own can be chosen): over plain DNS on TCP
@@ -368,7 +382,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 
 | What | Where | Protection | In backups |
 |------|-------|------------|------------|
-| Subscriptions (their addresses, the panel's traffic and expiry figures), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
+| Subscriptions (their addresses, the panel's traffic and expiry figures, the provider's description and messages), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
 | The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; with “Server for each network” also `PersonalTunnel/networks/`: one for each choice, and the list of which network needs which | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
 | The extension's log: up to 200 lines — starts, stops, core reloads, memory (`[mem]`), and hourly and at a stop: processor time and traffic (`[cpu]`), Go runtime memory (`[go]`), the minutes and traffic on Wi-Fi and on the cellular network (`[net]`), how long the phone slept, processor wake-ups and energy (`[power]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
 | Xray-core's log, core crash reports (kept 7 days) | `Library/Caches/…` in the App Group | same | no |
@@ -418,7 +432,8 @@ is deleted.
   - subscription addresses with a path or parameters, tokens after `Bearer`;
   - the values of `uuid`, `password`, `username`, `token`, `auth`, keys, `short_id`, `pbk`, `sid`, `psk`, `hwid`, `id`
     and the like, escaped JSON included; every UUID;
-  - your servers' names;
+  - the names of your subscriptions and servers (numbers stand in for them: `<subscription 2>`, `<server 2.137>`) and
+    the servers' addresses (`<server>`);
   - the addresses of the sites connections went to (`<destination>`; the port number stays) and the sites' names in DNS
     lines. Only the iPhone's own services keep their names (Siri and its servers, push, iCloud's connection test);
   - every IP address but the tunnel's own (`<address>`).
@@ -470,5 +485,5 @@ Left as it is on purpose (details in `audit/security-2026-11.md`):
 
 ---
 
-Applies to **Personal Tunnel 5.0**. Date: **29 December 2026**. The policy is updated
+Applies to **Personal Tunnel 5.0**. Date: **2 January 2027**. The policy is updated
 whenever the app's behaviour changes.

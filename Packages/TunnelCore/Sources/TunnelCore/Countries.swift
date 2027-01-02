@@ -151,6 +151,11 @@ public enum Countries {
 
     public static func displayName(code: String) -> String? { byCode[code.uppercased()]?.name }
 
+    /// Nothing but a country (or a city of the table), with a flag or without.
+    static func isName(_ text: String) -> Bool { names.contains(strippingFlags(text).trimmingCharacters(in: .whitespaces).lowercased()) }
+
+    private static let names = Set(entries.flatMap { [$0.name] + $0.aliases }.map { $0.lowercased() })
+
     /// The flag as emoji for a two-letter code; `nil` when the code is not letters.
     public static func flagEmoji(code: String?) -> String? {
         guard let code = code?.uppercased(), code.count == 2 else { return nil }

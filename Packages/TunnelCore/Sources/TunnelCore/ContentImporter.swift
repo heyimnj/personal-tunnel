@@ -216,7 +216,7 @@ public enum ContentImporter {
             let message = result.nodes.map(\.name).joined(separator: " · ")
             let mentionsReason = placeholderWords.contains { message.lowercased().contains($0) }
             if mentionsReason || result.nodes.allSatisfy({ ["0.0.0.0", "127.0.0.1", "localhost"].contains($0.outbound["server"]?.stringValue?.lowercased() ?? "") }) {
-                throw ImportError(CoreText.f("Провайдер вернул сообщение вместо серверов: «%@». Проверьте лимит устройств и срок подписки.", "\(message)"))
+                throw ImportError(CoreText.f("Провайдер вернул сообщение вместо серверов: «%@». Проверьте лимит устройств и срок подписки.", "\(message)"), fromProvider: true)
             }
         }
         return result

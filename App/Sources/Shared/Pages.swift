@@ -229,7 +229,7 @@ final class DiagnosticsViewController: UIViewController {
             Lf("Протокол: %@", "\(library.activeNode?.facts.summary ?? "—")"), Lf("Режим пинга: %@", "\(Prefs.pingMode)"),
             L("Ядро туннеля") + ": " + CoreInfo.tunnelCore, memory.text ?? "",
         ].joined(separator: "\n")
-        UIPasteboard.general.string = Redactor.forSharing(report, hosts: library.serverHosts)
+        UIPasteboard.general.string = App.shared.store.forSharing()(report)
         Haptics.result(true)
     }
 }
@@ -454,10 +454,10 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
                     // 3.7 beta 5: the owner's rules (counts only: the domains stay out of the report) and the TLS split.
                     + ", tlsFragment=\(options.tlsFragment.rawValue), tlsFingerprint=\(options.tlsFingerprint ?? "off") / \(options.ownFingerprints.choices.count) own, mode=\(Prefs.trafficMode.rawValue), chains=\(Prefs.chains.links.count), rules=\(Prefs.ruleGroups.filter { $0.target == .proxy && $0.via == nil }.count) VPN / \(Prefs.ruleGroups.filter { $0.target == .direct }.count) direct / \(Prefs.ruleGroups.filter { $0.target == .block }.count) blocked / \(Prefs.ruleGroups.filter { $0.target == .proxy && $0.via != nil }.count) by \(RuleGroup.servers(Prefs.ruleGroups).count) other servers")
         text.append("")
-        let hosts = App.shared.library.serverHosts
+        let clean = App.shared.store.forSharing()
         // 3.3 (PT-16): no secrets, servers, destinations or addresses but the tunnel's own.
         func shared(_ lines: [String]) -> [String] {
-            lines.isEmpty ? [] : Redactor.forSharing(lines.joined(separator: "\n"), hosts: hosts).components(separatedBy: "\n")
+            lines.isEmpty ? [] : clean(lines.joined(separator: "\n")).components(separatedBy: "\n")
         }
         // 3.5: each line with its time; a line repeated stands once with its count
         // (masked first: lines that differ only by an address are the same then).
@@ -465,7 +465,7 @@ final class ServiceLogViewController: UIViewController, UITableViewDataSource, U
             LogDigest.Entry(level: levels.indices.contains(Int(line.level)) ? levels[Int(line.level)] : "LOG", time: line.reportTime, text: line.text)
         }
         var masked = shared(entries.map(\.text))
-        if masked.count != entries.count { masked = entries.map { Redactor.forSharing($0.text, hosts: hosts) } }
+        if masked.count != entries.count { masked = entries.map { clean($0.text) } }
         let log = LogDigest.collapse(zip(entries, masked).map { LogDigest.Entry(level: $0.level, time: $0.time, text: $1) })
         text += log
         // 5.0 beta 2: a call or a voice mode that stays silent leaves no error; here it shows.
@@ -1180,17 +1180,19 @@ final class SubscriptionsViewController: FormViewController {
             let formatter = DateFormatter()
             formatter.locale = Language.locale
             formatter.dateStyle = .medium
-            rows.append(.symbol("calendar", .value(title: L("Действует до"), detail: { formatter.string(from: expires) })))
+            rows.append(.symbol("calendar", .value(title: expires > Date() ? L("Действует до") : L("Истекла"), detail: { formatter.string(from: expires) })))
         }
         if let used = subscription.info.usedBytes {
             rows.append(.symbol("arrow.up.arrow.down", .value(title: L("Трафик"), detail: {
-                Format.traffic(used) + (subscription.info.isLimited ? L(" из ") + Format.traffic(subscription.info.totalBytes ?? 0) : L(" · без лимита"))
+                guard subscription.info.isLimited else { return Format.traffic(used) + L(" · без лимита") }
+                let amount = Format.traffic(used, of: subscription.info.totalBytes ?? 0)
+                return amount.used + L(" из ") + amount.limit
             })))
         }
         return rows
     }
 
-    /// One line of a subscription: servers, traffic, days left.
+    /// One line of a subscription: servers, traffic, days left, or (5.0 beta 13) the day it ended.
     static func summary(_ subscription: Subscription) -> String {
         var parts = [Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))]
         if let traffic = MinimalServersViewController.trafficText(subscription.info) { parts.append(traffic) }
@@ -1198,6 +1200,8 @@ final class SubscriptionsViewController: FormViewController {
             let calendar = Calendar.current
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: expires)).day ?? 0
             parts.append(Format.plural(days, L("день"), L("дня"), L("дней")))
+        } else if let ended = MinimalServersViewController.expiryText(subscription.info) {
+            parts.append(ended)
         }
         return parts.joined(separator: " · ")
     }
@@ -1241,10 +1245,11 @@ final class SubscriptionDetailsViewController: FormViewController {
         let id = self.id
         // An own server has no numbers of its own.
         let rows = subscription.isOwnServer ? [] : SubscriptionsViewController.facts(subscription)
+        let footer = subscription.refusal ?? subscription.warnings.first
         var actions: [FormRow] = [.symbol("pencil", .button(title: L("Изменить"), destructive: false) { [weak self] in self?.edit() })]
         if subscription.isRemote { actions.append(.symbol("arrow.clockwise", .button(title: L("Обновить"), destructive: false) { App.shared.refresh(id) })) }
-        return (rows.isEmpty ? [] : [FormSection(footer: subscription.warnings.first, rows)]) + [
-            FormSection(footer: rows.isEmpty ? subscription.warnings.first : nil, actions),
+        return (rows.isEmpty ? [] : [FormSection(footer: footer, rows)]) + [
+            FormSection(footer: rows.isEmpty ? footer : nil, actions),
             FormSection([.button(title: L("Удалить"), destructive: true) { [weak self] in
                 guard let self else { return }
                 let alert = UIAlertController(title: nil, message: Lf("Удалить «%@»?", "\(subscription.name)"), preferredStyle: .alert)
