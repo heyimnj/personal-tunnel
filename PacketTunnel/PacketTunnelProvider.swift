@@ -6,7 +6,6 @@ import Network
 import NetworkExtension
 import notify
 import TunnelCore
-import UserNotifications
 
 /// Runs the sing-box core inside the Network Extension.
 ///
@@ -395,7 +394,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     private func loaded(_ configuration: Configuration) {
         loadedKey = configuration.key
         coreDown = false
-        AppGroup.defaults.removeObject(forKey: SharedKey.coreDown)
+        AppGroup.defaults.removeObject(forKey: SharedKey.alert)
         networks?.loaded = configuration.ground
     }
 
@@ -667,8 +666,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     self.event("перезагрузка конфигурации")
                 } catch {
                     self.event("перезагрузка не удалась: \(error.localizedDescription)")
-                    AppGroup.defaults.set(true, forKey: SharedKey.coreDown)
-                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(TunnelNotice.coreDown as CFString), nil, nil, true)
                     self.tell(.coreDown)
                 }
             }
@@ -676,13 +673,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
     }
 
-    /// 5.0: by a notification, as the app may be closed.
+    /// 5.0: the app says it, now or once it is opened.
     private func tell(_ alert: TunnelAlert) {
-        let russian = AppGroup.defaults.object(forKey: SharedKey.russian) as? Bool ?? true
-        let content = UNMutableNotificationContent()
-        content.title = alert.title(russian: russian)
-        content.body = alert.body(russian: russian)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.rawValue, content: content, trigger: nil))
+        AppGroup.defaults.set(alert.rawValue, forKey: SharedKey.alert)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(TunnelNotice.alert as CFString), nil, nil, true)
     }
 
     /// Called by the core when it stops itself.

@@ -1259,3 +1259,4 @@
 "Ядро не запустилось заново, интернета через VPN нет. Выключите и снова включите VPN." = "The core did not start again, and nothing goes through the VPN. Turn the VPN off and on again.";
 "Автовыбор продолжит работать, но настроить его в «Классике» нельзя. Чтобы выключить его, выберите сервер вручную." = "Auto select goes on working, but it cannot be set up in Classic. To turn it off, choose a server by hand.";
 "«Сервер для каждой сети» в «Классике» не действует." = "“Server for each network” does not work in Classic.";
+"VPN выключился: после смены сети не загрузился ни один сервер. Подключитесь снова." = "The VPN has turned off: no server could be loaded after the network changed. Connect again.";
