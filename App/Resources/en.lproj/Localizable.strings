@@ -514,7 +514,6 @@
 "[cpu] за %@ мин: процессор %@ с, трафик ↓%@ МБ ↑%@ МБ" = "[cpu] %@ min: CPU %@ s, traffic ↓%@ MB ↑%@ MB";
 "[net] за %@ мин: Wi-Fi %@ мин ↓%@ МБ ↑%@ МБ, сотовая %@ мин ↓%@ МБ ↑%@ МБ, без них %@ мин, смен сети %@" = "[net] %@ min: Wi-Fi %@ min ↓%@ MB ↑%@ MB, cellular %@ min ↓%@ MB ↑%@ MB, neither %@ min, network changes %@";
 "[power] за %@ мин: телефон спал %@ мин, засыпаний %@, пробуждений процессора %@, из простоя %@, энергия %@ Дж" = "[power] %@ min: phone asleep %@ min, fell asleep %@ times, processor wake-ups %@, from idle %@, energy %@ J";
-"[wake] за %@ мин: пробуждений %@, первым пришло: снаружи %@ (данные %@, пустой пакет %@, закрытие %@), с телефона %@, ничего за секунду %@ (при открытом UDP %@), не разобрать %@ (соединение закрыто %@, то и другое сразу %@, поздно %@); сон до 15 с %@, до минуты %@, до 5 минут %@, дольше %@; батарея %@, держится %@ мин, на зарядке %@ мин" = "[wake] %@ min: woke %@ times, first came: from outside %@ (data %@, empty packet %@, close %@), from the phone %@, nothing within a second %@ (with UDP open %@), unclear %@ (a connection ended %@, both at once %@, too late %@); slept up to 15 s %@, a minute %@, 5 minutes %@, longer %@; battery %@, unchanged for %@ min, charging %@ min";
 "Приложение на экране, по часам:" = "The app on screen, by the hour:";
 "%@ мин на экране, открытий %@, процессор %@ с, энергия %@ Дж" = "%@ min on screen, visits %@, CPU %@ s, energy %@ J";
 "ядро не передало параметры TUN" = "the core did not pass the TUN options";

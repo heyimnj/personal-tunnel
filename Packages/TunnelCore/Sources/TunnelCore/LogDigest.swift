@@ -127,7 +127,7 @@ extension TunnelEvents {
 
     /// An hourly line about what the battery went on: processor time and traffic, the network, wake-ups and sleep.
     static func isHourly(_ line: String) -> Bool {
-        ["[cpu] за ", "[net] за ", "[power] за ", "[wake] за "].contains { line.contains($0) }
+        ["[cpu] за ", "[net] за ", "[power] за "].contains { line.contains($0) }
     }
 
     /// 3.5: the events worth copying — the last `sessions` starts of the

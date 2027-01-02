@@ -18,9 +18,6 @@ on:
       runner:
         description: "Машина macOS (macos-26-intel или macos-26)"
         default: macos-26-intel
-      only:
-        description: "mac — вместо сборки только тесты TunnelCore на Mac: чтение счётчиков системы (5.0 beta 11)"
-        default: ""
 
 permissions:
   contents: read
@@ -36,27 +33,8 @@ env:
   APP_GROUP_IDENTIFIER: group.a69e6dc9a612eb7d.1
 
 jobs:
-  # 5.0 beta 11: строка `[wake]` читает счётчики ядра Apple, на Linux их нет. Запускается отдельно (only=mac, runner=macos-26).
-  mac:
-    name: Тесты TunnelCore на Mac
-    if: inputs.only == 'mac'
-    runs-on: ${{ startsWith(inputs.runner, 'macos-') && inputs.runner || 'macos-26' }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Счётчики системы
-        run: |
-          set -euo pipefail
-          sw_vers; uname -v; sysctl -n machdep.cpu.brand_string
-          swift build --build-tests --package-path Packages/TunnelCore > build.log 2>&1 || { grep -A3 'error:' build.log | head -60; exit 1; }
-          # Свой интерфейс, как у туннеля, создаёт только root.
-          sudo swift test --skip-build --package-path Packages/TunnelCore --filter 'WakeWatch|WakeLook' 2>&1 | tail -60
-
   core:
     name: Тесты ядра и проверка конфигураций
-    if: inputs.only != 'mac'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -121,7 +99,6 @@ jobs:
 
   ios:
     name: Неподписанный IPA (ядро расширения ${{ matrix.tunnel_core }})
-    if: inputs.only != 'mac'
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 90
     strategy:

@@ -130,7 +130,7 @@ DNS over HTTPS пробуется снова через 2 минуты.
 |-----|-----|--------|----------|
 | Подписки (их адреса, цифры трафика и срока от панели), серверы и их ключи, выбранный сервер | общая папка приложения и VPN-расширения (App Group): `PersonalTunnel/library.json`; если файл повреждён, он откладывается рядом как `library-unreadable.json` | «до первой разблокировки» (с 3.13.1: иначе приложение, которое iOS запускает заранее на заблокированном iPhone, не могло его прочитать) | нет |
 | Конфигурация, которую запускает VPN | там же: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; с «Сервером для каждой сети» — ещё `PersonalTunnel/networks/`: по одной на каждый выбор и список, в какой сети какая нужна | «до первой разблокировки» (VPN по требованию запускается и на заблокированном iPhone) | нет |
-| Журнал расширения: до 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час и при остановке время процессора и трафик (`[cpu]`), память среды Go (`[go]`), сколько минут и трафика пришлось на Wi-Fi и на сотовую сеть (`[net]`), сколько телефон спал, пробуждения и энергия процессора (`[power]`), что пришло первым после пробуждений телефона (извне или с него самого, числами), длина его снов и процент батареи (`[wake]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
+| Журнал расширения: до 200 строк — запуски, остановки, перезагрузки ядра, память (`[mem]`), раз в час и при остановке время процессора и трафик (`[cpu]`), память среды Go (`[go]`), сколько минут и трафика пришлось на Wi-Fi и на сотовую сеть (`[net]`), сколько телефон спал, пробуждения и энергия процессора (`[power]`); без адресов и имён сайтов | `PersonalTunnel/tunnel-events.log` | то же | нет |
 | Журнал Xray-core, отчёты о падениях ядра (хранятся 7 дней) | `Library/Caches/…` в App Group | то же | нет |
 | Данные версии 1.x, если вы обновлялись с неё | App Group: `settings.db`, `configs/` — не удаляются при обновлении | то же | нет |
 | HWID | Keychain, «только на этом устройстве» | Keychain iOS | нет |
@@ -174,8 +174,8 @@ HWID, блокировки приложения, своего шрифта, па
   запись каждого соединения на 30 минут и выключается сам, даже если приложение закрыто. «Подробный журнал» — каждый
   пакет, для разработки.
 - Журнал виден в «Журнале службы» (до 1000 строк). Короткий журнал расширения (до 200 строк: запуски, остановки, память,
-  раз в час — время процессора, трафик, сеть Wi-Fi или сотовая, сон телефона, пробуждения и энергия процессора, что пришло
-  первым после пробуждений телефона, процент батареи, память среды Go) хранится в файле. Сами они никуда не отправляются.
+  раз в час — время процессора, трафик, сеть Wi-Fi или сотовая, сон телефона, пробуждения и энергия процессора, память
+  среды Go) хранится в файле. Сами они никуда не отправляются.
 - В скопированный журнал входят последние 40 соединений UDP (через него идут звонки): время, протокол, порт, путь (через
   VPN или напрямую), сколько отправлено и получено. Без имён сайтов и адресов; приложение держит их только в памяти.
   В нём же — сколько само приложение было на экране, по часам за двое суток.
@@ -370,7 +370,7 @@ former shared HWID, so panels do not count the iPhone as a new device.
 |------|-------|------------|------------|
 | Subscriptions (their addresses, the panel's traffic and expiry figures), servers and their keys, the chosen server | the folder the app shares with its VPN extension (App Group): `PersonalTunnel/library.json`; a damaged file is set aside next to it as `library-unreadable.json` | “until first unlock” (from 3.13.1: otherwise the app, which iOS launches ahead of time on a locked iPhone, could not read it) | no |
 | The configuration the VPN runs | same place: `PersonalTunnel/tunnel.json`, `tunnel-xray.json`; with “Server for each network” also `PersonalTunnel/networks/`: one for each choice, and the list of which network needs which | “until first unlock” (On Demand starts the VPN on a locked iPhone too) | no |
-| The extension's log: up to 200 lines — starts, stops, core reloads, memory (`[mem]`), and hourly and at a stop: processor time and traffic (`[cpu]`), Go runtime memory (`[go]`), the minutes and traffic on Wi-Fi and on the cellular network (`[net]`), how long the phone slept, processor wake-ups and energy (`[power]`), what came first after the phone's wakes (from outside or from the phone itself, in numbers), how long it slept each time and the battery percentage (`[wake]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
+| The extension's log: up to 200 lines — starts, stops, core reloads, memory (`[mem]`), and hourly and at a stop: processor time and traffic (`[cpu]`), Go runtime memory (`[go]`), the minutes and traffic on Wi-Fi and on the cellular network (`[net]`), how long the phone slept, processor wake-ups and energy (`[power]`); no addresses or site names | `PersonalTunnel/tunnel-events.log` | same | no |
 | Xray-core's log, core crash reports (kept 7 days) | `Library/Caches/…` in the App Group | same | no |
 | Data of version 1.x, if you updated from it | App Group: `settings.db`, `configs/`, not deleted by updates | same | no |
 | HWID | Keychain, “this device only” | iOS Keychain | no |
@@ -408,8 +408,8 @@ is deleted.
 - The core logs only warnings and errors. “Diagnostic log” in the “Service log” menu logs every connection for 30
   minutes and turns itself off, even when the app is closed. “Verbose log” logs every packet, for development.
 - The log is shown in “Service log” (up to 1000 lines). The extension's short log (up to 200 lines: starts, stops, memory
-  and, hourly, processor time, traffic, Wi-Fi or cellular, the phone's sleep, processor wake-ups and energy, what came first
-  after the phone's wakes, the battery percentage, Go runtime memory) is kept in a file. Neither is sent anywhere by itself.
+  and, hourly, processor time, traffic, Wi-Fi or cellular, the phone's sleep, processor wake-ups and energy, Go runtime
+  memory) is kept in a file. Neither is sent anywhere by itself.
 - A copied log also lists the last 40 UDP connections (calls use them): the time, protocol, port, way (through the VPN or
   directly), how much was sent and received. No site names, no addresses; the app keeps them in memory only. It also says
   how long the app itself was on screen, by the hour for two days.
