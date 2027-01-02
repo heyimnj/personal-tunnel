@@ -176,9 +176,11 @@ public enum ContentImporter {
                 do {
                     nodes.append(try ShareLink.parse(link))
                 } catch {
-                    let title = LinkParts(link)?.fragment ?? ""
-                    issues.append(ImportIssue(name: title.isEmpty ? String(link.prefix(24)) + "…" : title,
-                                              reason: (error as? ImportError)?.message ?? error.localizedDescription))
+                    let parts = LinkParts(link), title = parts?.fragment ?? ""
+                    var issue = ImportIssue(name: title.isEmpty ? String(link.prefix(24)) + "…" : title,
+                                            reason: (error as? ImportError)?.message ?? error.localizedDescription)
+                    issue.isMessage = !title.isEmpty && nowhere.contains(parts?.host.lowercased() ?? "")
+                    issues.append(issue)
                 }
             }
             if !nodes.isEmpty || !issues.isEmpty {
@@ -198,8 +200,17 @@ public enum ContentImporter {
         "update", "обнов", "app", "приложени", "subscription", "подписк",
     ]
 
+    /// Addresses of servers that are none.
+    static let nowhere: Set<String> = ["0.0.0.0", "127.0.0.1", "localhost", "::1"]
+
+    private static func message(_ names: [String]) -> ImportError {
+        ImportError(CoreText.f("Провайдер вернул сообщение вместо серверов: «%@». Проверьте лимит устройств и срок подписки.", "\(names.joined(separator: " · "))"), fromProvider: true)
+    }
+
     private static func finish(_ result: ImportResult) throws -> ImportResult {
         guard !result.nodes.isEmpty else {
+            // 5.0 beta 13: not taken for servers at all (Xray JSON, or port 0), and their names are the message all the same.
+            if (1 ... 5).contains(result.issues.count), result.issues.allSatisfy(\.isMessage) { throw message(result.issues.map(\.name)) }
             if let issue = result.issues.first {
                 throw ImportError(result.issues.count == 1 ? issue.reason : CoreText.f("Ни один сервер не подошёл. %@", "\(issue.reason)"))
             }
@@ -210,13 +221,13 @@ public enum ContentImporter {
         let fake = result.nodes.filter { node in
             let host = node.outbound["server"]?.stringValue?.lowercased() ?? ""
             let port = node.outbound["server_port"]?.intValue ?? 0
-            return ["0.0.0.0", "127.0.0.1", "localhost"].contains(host) || port <= 1
+            return nowhere.contains(host) || port <= 1
         }
         if fake.count == result.nodes.count, result.nodes.count <= 5 {
-            let message = result.nodes.map(\.name).joined(separator: " · ")
-            let mentionsReason = placeholderWords.contains { message.lowercased().contains($0) }
-            if mentionsReason || result.nodes.allSatisfy({ ["0.0.0.0", "127.0.0.1", "localhost"].contains($0.outbound["server"]?.stringValue?.lowercased() ?? "") }) {
-                throw ImportError(CoreText.f("Провайдер вернул сообщение вместо серверов: «%@». Проверьте лимит устройств и срок подписки.", "\(message)"), fromProvider: true)
+            let names = result.nodes.map(\.name)
+            let mentionsReason = placeholderWords.contains { names.joined(separator: " · ").lowercased().contains($0) }
+            if mentionsReason || result.nodes.allSatisfy({ nowhere.contains($0.outbound["server"]?.stringValue?.lowercased() ?? "") }) {
+                throw message(names)
             }
         }
         return result

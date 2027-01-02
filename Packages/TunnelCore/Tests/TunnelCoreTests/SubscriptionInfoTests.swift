@@ -64,6 +64,23 @@ final class SubscriptionInfoTests: XCTestCase {
             do { _ = try ContentImporter.parse(text); return nil } catch { return error as? ImportError }
         }
         XCTAssertEqual(error("vless://0b7e0f63-3a0e-4f0e-9a55-3c9b1b6f5b11@0.0.0.0:1?type=tcp#Подписка истекла")?.fromProvider, true)
+        let said = "Провайдер вернул сообщение вместо серверов: «🚨 Подписка истекла · Продлите в боте». Проверьте лимит устройств и срок подписки."
+        // The same as Xray JSON, which the panels give to the client name asked with first. The port may be 0.
+        for (port, security) in [(1, "none"), (0, "none"), (1, "tls"), (0, "tls")] {
+            func config(_ name: String, _ proxy: String) -> String {
+                #"{"remarks":"\#(name)","outbounds":[{"tag":"proxy",\#(proxy),"streamSettings":{"network":"tcp","security":"\#(security)"}},{"tag":"direct","protocol":"freedom"}]}"#
+            }
+            let vless = #""protocol":"vless","settings":{"vnext":[{"address":"0.0.0.0","port":\#(port),"users":[{"id":"0b7e0f63-3a0e-4f0e-9a55-3c9b1b6f5b11","encryption":"none"}]}]}"#
+            let trojan = #""protocol":"trojan","settings":{"servers":[{"address":"0.0.0.0","port":\#(port),"password":"00000"}]}"#
+            XCTAssertEqual(error("[" + config("🚨 Подписка истекла", vless) + "," + config("Продлите в боте", trojan) + "]")?.message, said)
+        }
+        for port in [0, 1] {
+            let links = "trojan://00000@0.0.0.0:\(port)?security=none&type=tcp#🚨 Подписка истекла\nvless://0b7e0f63-3a0e-4f0e-9a55-3c9b1b6f5b11@0.0.0.0:\(port)?type=tcp#Продлите в боте"
+            XCTAssertEqual(error(links)?.message, said)
+            XCTAssertEqual(error(Data(links.utf8).base64EncodedString())?.fromProvider, true)
+        }
+        // A server the app cannot read is no message.
+        XCTAssertEqual(error("vless://0b7e0f63-3a0e-4f0e-9a55-3c9b1b6f5b11@a.example.com:0?type=tcp#Берлин")?.fromProvider, false)
         XCTAssertEqual(error("<html><body>Вход в Wi-Fi</body></html>")?.fromProvider, false)
         XCTAssertEqual(error("")?.fromProvider, false)
     }

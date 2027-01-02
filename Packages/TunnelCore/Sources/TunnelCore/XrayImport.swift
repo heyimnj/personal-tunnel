@@ -4,6 +4,10 @@ import Foundation
 public struct ImportIssue: Hashable, Sendable, Codable {
     public var name: String
     public var reason: String
+    /// Not a server: its address is nowhere, and its name is what the provider says (5.0 beta 13).
+    var isMessage = false
+
+    private enum CodingKeys: String, CodingKey { case name, reason }
 
     public init(name: String, reason: String) {
         self.name = name
@@ -44,11 +48,21 @@ public enum XrayImport {
                     backed.source = source(of: config)
                     nodes.append(backed)
                 } else {
-                    issues.append(ImportIssue(name: name, reason: (error as? ImportError)?.message ?? error.localizedDescription))
+                    var issue = ImportIssue(name: name, reason: (error as? ImportError)?.message ?? error.localizedDescription)
+                    issue.isMessage = title?.isEmpty == false && isNowhere(config)
+                    issues.append(issue)
                 }
             }
         }
         return (nodes, issues)
+    }
+
+    /// The proxy of this config goes to no server, whatever its port and protocol.
+    private static func isNowhere(_ config: JSONValue) -> Bool {
+        let proxy = config["outbounds"]?.arrayValue?.first { XrayBacked.proxyProtocols.contains($0["protocol"]?.stringValue?.lowercased() ?? "") }
+        guard let settings = proxy?["settings"] else { return false }
+        let server = settings["vnext"]?.arrayValue?.first ?? settings["servers"]?.arrayValue?.first ?? settings
+        return ContentImporter.nowhere.contains(server["address"]?.text?.lowercased() ?? "")
     }
 
     /// 3.1.4: VLESS over TLS from an Xray config is run by Xray-core itself,
@@ -190,7 +204,7 @@ public enum XrayImport {
         let (server, user) = firstUserAndServer(settings, list: listName)
         guard let host = server["address"]?.text, !host.isEmpty else { throw ImportError(CoreText.t("В конфигурации Xray нет адреса сервера.")) }
         guard let port = server["port"]?.looseInt, port > 0, port < 65536 else { throw ImportError(CoreText.t("В конфигурации Xray нет порта сервера.")) }
-        if ["0.0.0.0", "127.0.0.1", "localhost", "::1"].contains(host.lowercased()) {
+        if ContentImporter.nowhere.contains(host.lowercased()) {
             throw ImportError(CoreText.f("Адрес сервера не настоящий (%@): провайдер вернул заглушку.", "\(host)"))
         }
         var outbound: [String: JSONValue] = ["server": .string(host), "server_port": .int(Int64(port))]

@@ -18,7 +18,7 @@ public enum XrayBacked {
         let outbounds = config["outbounds"]?.arrayValue ?? []
         guard let main = outbounds.first(where: { proxyProtocols.contains($0["protocol"]?.stringValue?.lowercased() ?? "") }),
               let endpoint = endpoint(of: main) else { return nil }
-        if ["0.0.0.0", "127.0.0.1", "localhost", "::1"].contains(endpoint.host.lowercased()) { return nil }
+        if ContentImporter.nowhere.contains(endpoint.host.lowercased()) { return nil }
         let outbound: JSONValue = [
             "type": .string(type),
             "server": .string(endpoint.host),
