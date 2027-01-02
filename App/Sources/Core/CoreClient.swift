@@ -829,13 +829,5 @@ final class CoreClient {
             DispatchQueue.main.async { completion(failure) }
         }
     }
-
-    /// Switches the server inside the running tunnel.
-    static func select(tag: String, completion: @escaping (Bool) -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let ok = (try? LibboxNewStandaloneCommandClient()?.selectOutbound(ConfigBuilder.selectorTag, outboundTag: tag)) != nil
-            DispatchQueue.main.async { completion(ok) }
-        }
-    }
 }
 #endif

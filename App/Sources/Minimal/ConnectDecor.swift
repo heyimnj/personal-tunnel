@@ -39,8 +39,6 @@ final class ConnectDecor: UIView {
         case grey
     }
 
-    static let waterKey = "pt.lab.waterColour"
-
     static var water: Water {
         // PTLab 2.81 (the owner): the lab runs as the release does.
         // 3.13.1 (the owner chose 1 of PTLab 2.75's colours).

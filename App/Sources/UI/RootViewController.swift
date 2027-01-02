@@ -8,13 +8,6 @@ final class RootViewController: UIViewController {
     private var shownFont: String?
     private var shownLook: AnalyticsLook.Style?
     private var shownNowFirst: Bool?
-    /// PTLab 2.78: the trial layouts (`Trial`) build the interface again too.
-    private static var trialSignature: String {
-        Trial.signature
-    }
-
-    private var shownTrial = ""
-
     override func viewDidLoad() {
         super.viewDidLoad()
         apply()
@@ -65,15 +58,13 @@ final class RootViewController: UIViewController {
         UINavigationBar.appearance().titleTextAttributes = titles
         // 3.6.21: PTLab's analytics look (`AnalyticsLook`) builds it again too.
         guard shownStyle != Prefs.style || shownLanguage != Language.code || shownFont != font || shownLook != AnalyticsLook.style
-            || shownNowFirst != AnalyticsLook.nowFirst || shownTrial != Self.trialSignature else { return }
-        shownTrial = Self.trialSignature
+            || shownNowFirst != AnalyticsLook.nowFirst else { return }
         shownLook = AnalyticsLook.style
         shownNowFirst = AnalyticsLook.nowFirst
         shownStyle = Prefs.style
         shownLanguage = Language.code
         shownFont = font
-        var next: UIViewController = Prefs.style == .classic ? ClassicRootViewController() : MinimalRootViewController()
-        if Prefs.style != .classic, Trial.bar != .off { next = TrialRootViewController() }
+        let next: UIViewController = Prefs.style == .classic ? ClassicRootViewController() : TrialRootViewController()
         let previous = current
         addChild(next)
         next.view.frame = view.bounds

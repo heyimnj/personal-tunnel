@@ -132,12 +132,9 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         didSet {
             guard !drawn else { return }
             (sections, infos) = Self.foldDescriptions(sections)
-            (sections, infos) = arrange(sections, infos)
-            if look == .cards { (sections, infos) = arrangeInner(sections, infos) }
             if oldValue.count != sections.count {
                 heights.keep(zip(oldValue, sections).prefix { $0.header == $1.header && $0.rows.count == $1.rows.count }.count)
             }
-            updateDock()
             if !quietly { reloadAfterToggle() }
         }
     }
@@ -182,7 +179,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         infos = page.infos
         drawn = false
     }
-    /// PTLab 3.20: the page takes the trial look of its rows (`Trial.forms`); the lab's own page does not.
+    /// PTLab 3.20: the page takes the trial look of its rows (`Trial.cards`); the lab's own page does not.
     var arranges = true
     /// PTLab 3.41 (the mock-up the owner approved): what is pressed or typed on the page is in the accent's ink.
     var accented = false
@@ -197,152 +194,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return !(self is MinimalSettingsViewController || self is ImportConfirmViewController
             || self is ServerInspectorViewController || self is SubscriptionInfoViewController)
     }
-    var look: Trial.Forms { arranges ? Trial.forms : .off }
-
-    /// Б: each setting in a card of its own; В: the page's switches as pills on top.
-    private func arrange(_ sections: [FormSection], _ infos: [IndexPath: String]) -> ([FormSection], [IndexPath: String]) {
-        switch look {
-        case .off, .cards:
-            return (sections, infos)
-        case .single:
-            var result: [FormSection] = []
-            var moved: [IndexPath: String] = [:]
-            for (index, section) in sections.enumerated() {
-                guard section.rows.count > 1, section.rows.contains(where: Self.isSetting) else {
-                    for row in section.rows.indices { moved[IndexPath(row: row, section: result.count)] = infos[IndexPath(row: row, section: index)] }
-                    result.append(section)
-                    continue
-                }
-                for (row, item) in section.rows.enumerated() {
-                    var single = FormSection(footer: row == section.rows.count - 1 ? section.footer : nil, [item])
-                    if row == 0 { single.header = section.header }
-                    moved[IndexPath(row: 0, section: result.count)] = infos[IndexPath(row: row, section: index)]
-                    result.append(single)
-                }
-            }
-            return (result, moved)
-        case .summary:
-            var switches: [(String, () -> Bool, (Bool) -> Void)] = []
-            for section in sections {
-                for row in section.rows { if case let .toggle(title, get, set) = row.bare { switches.append((title, get, set)) } }
-            }
-            guard switches.count >= 2 else { return (sections, infos) }
-            let width = (UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.width }.first ?? 390) - 40
-            let height = FormPills.height(switches.map(\.0), width: width)
-            let pills = FormSection([.plain(height: height) { [weak self] in
-                FormPills(switches) { self?.rebuild() }
-            }])
-            var moved: [IndexPath: String] = [:]
-            for (path, text) in infos { moved[IndexPath(row: path.row, section: path.section + 1)] = text }
-            return ([pills] + sections, moved)
-        }
-    }
-
-    // MARK: PTLab 3.22 — the inner pages' four variants (`Trial.inner`)
-
-    /// 4: the rarer groups shown after «Ещё».
-    private var showsAll = false
-    /// 4: the actions in the glass bar at the bottom.
-    private(set) var docked: [InfoLook.Action] = []
-    private let dock = FormDock()
-    /// A page's own actions for the bar (4): saving, deleting.
-    func dockActions() -> [InfoLook.Action] { [] }
-    var inner: Trial.Inner { arranges && look == .cards ? Trial.inner : .cards }
-
-    private static func title(of row: FormRow) -> String? {
-        switch row.bare {
-        case let .toggle(title, _, _), let .picker(title, _, _, _), let .menu(title, _, _), let .link(_, title, _): return title
-        default: return nil
-        }
-    }
-
-    private func arrangeInner(_ sections: [FormSection], _ infos: [IndexPath: String]) -> ([FormSection], [IndexPath: String]) {
-        var own = arranges && look == .cards && inner == .dock ? dockActions() : []
-        defer { docked = own }
-        switch inner {
-        case .cards, .compact:
-            return (sections, infos)
-        case .big:
-            // 3: the group's sign and name inside its card.
-            var result: [FormSection] = []
-            var moved: [IndexPath: String] = [:]
-            for (index, section) in sections.enumerated() {
-                let isCard = section.rows.contains { if case .plain = $0.bare { return false }; return true }
-                guard let header = section.header, isCard else {
-                    for (path, text) in infos where path.section == index { moved[IndexPath(row: path.row, section: result.count)] = text }
-                    result.append(section)
-                    continue
-                }
-                let sign = section.rows.lazy.compactMap(Self.title(of:)).first.map(Self.sign(for:)) ?? "square.grid.2x2"
-                var card = section
-                card.header = nil
-                card.rows = [.custom(height: 22) { FormGroupHead(sign: sign, title: header) }] + section.rows
-                for (path, text) in infos where path.section == index { moved[IndexPath(row: path.row + 1, section: result.count)] = text }
-                result.append(card)
-            }
-            return (result, moved)
-        case .dock:
-            // 4: the buttons of the first group, and of groups of buttons only, go to the bar.
-            var result: [FormSection] = []
-            var moved: [IndexPath: String] = [:]
-            for (index, section) in sections.enumerated() {
-                let onlyButtons = section.rows.allSatisfy { if case .button = $0.bare { return true }; return false }
-                let pull = index == 0 || onlyButtons
-                var kept: [FormRow] = []
-                var place: [Int: Int] = [:]
-                for (number, row) in section.rows.enumerated() {
-                    if pull, own.count < 3, case let .button(title, destructive, action) = row.bare {
-                        own.append(InfoLook.Action(symbol: destructive ? "trash" : "", title: title, destructive: destructive, run: action))
-                        continue
-                    }
-                    place[number] = kept.count
-                    kept.append(row)
-                }
-                guard !kept.isEmpty else { continue }
-                for (path, text) in infos where path.section == index {
-                    if let row = place[path.row] { moved[IndexPath(row: row, section: result.count)] = text }
-                }
-                var section = section
-                if kept.count != section.rows.count { section.footer = nil }
-                section.rows = kept
-                result.append(section)
-            }
-            if !showsAll, result.count > 3 {
-                let names = result[2...].compactMap(\.header).prefix(4).joined(separator: ", ")
-                let more = names.isEmpty ? L("Ещё") : Lf("Ещё: %@", names)
-                result = Array(result[..<2]) + [FormSection([.button(title: more + " ⌄", destructive: false) { [weak self] in
-                    self?.showsAll = true
-                    self?.rebuild()
-                }])]
-                moved = moved.filter { $0.key.section < 2 }
-            }
-            return (result, moved)
-        }
-    }
-
-    private func updateDock() {
-        guard isViewLoaded else { return }
-        let table = tableView as? FormTableView
-        if docked.isEmpty {
-            dock.removeFromSuperview()
-            table?.onLayoutDock = nil
-            if tableView.contentInset.bottom == FormDock.inset { tableView.contentInset.bottom = 0 }
-            return
-        }
-        dock.show(docked)
-        if dock.superview !== tableView { tableView.addSubview(dock) }
-        tableView.contentInset.bottom = FormDock.inset
-        table?.onLayoutDock = { [weak self] in self?.pinDock() }
-        pinDock()
-    }
-
-    private func pinDock() {
-        guard dock.superview != nil else { return }
-        let table = tableView!
-        dock.frame = CGRect(x: 16, y: table.contentOffset.y + table.bounds.height - table.safeAreaInsets.bottom - FormDock.height - 8,
-                            width: table.bounds.width - 32, height: FormDock.height)
-        table.bringSubviewToFront(dock)
-    }
+    /// The modern style's rows: a coloured sign for every setting.
+    var cards: Bool { arranges && Trial.cards }
 
     static func isSetting(_ row: FormRow) -> Bool {
         switch row.bare { case .toggle, .picker, .menu: return true; default: return false }
@@ -746,17 +599,6 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         }
     }
 
-    /// Б: the cards of one group close together.
-    override func tableView(_: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        guard look == .single, section > 0, sections[section].header == nil else { return UITableView.automaticDimension }
-        return 4
-    }
-
-    override func tableView(_: UITableView, heightForFooterInSection section: Int) -> CGFloat {
-        guard look == .single, section < sections.count - 1, sections[section].footer == nil, sections[section + 1].header == nil else { return UITableView.automaticDimension }
-        return 6
-    }
-
     static let cellColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : UIColor(red: 0.95, green: 0.95, blue: 0.97, alpha: 1) }
 
     static func icon(_ symbol: String, tint: UIColor? = nil) -> UIImage {
@@ -791,11 +633,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         let cell = makeCell(row, symbol: nil)
         defer { if let locked { Self.dim(cell, locked: locked) } }
         guard var content = cell.contentConfiguration as? UIListContentConfiguration, let title = content.text else { return cell }
-        let look = self.look
-        if look == .cards, inner == .compact, case let .picker(title, options, get, set) = row.bare, options.count <= 3 {
-            return segmentCell(title: title, options: options, get: get, set: set, info: infos[indexPath] != nil)
-        }
-        if look == .cards, inner != .big {
+        if cards {
             // А: a sign in a colour of its own for every setting.
             if case let .symbol(name, _) = row {
                 content.image = Self.icon(name, tint: tints[name] ?? Self.signTint(name))
@@ -810,13 +648,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             }
         }
         if let note { content = Self.noted(content, note, padding: 2, margin: 10) }
-        if let info = infos[indexPath] {
-            if look == .single || look == .summary {
-                // Б, В: the description under the setting, seen at once.
-                content = Self.noted(content, info, padding: 3, margin: 11)
-            } else {
-                content.attributedText = Self.titleWithInfo(title, mark: look == .cards ? "questionmark.circle" : "info.circle")
-            }
+        if infos[indexPath] != nil {
+            content.attributedText = Self.titleWithInfo(title, mark: cards ? "questionmark.circle" : "info.circle")
         }
         cell.contentConfiguration = content
         if let button = cell.accessoryView as? UIButton {
@@ -894,7 +727,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         button.configuration = look
         if let limit { button.frame.size = limit } else { button.sizeToFit() }
         content.textProperties.font = font
-        if info { content.attributedText = Self.titleWithInfo(title, mark: self.look == .cards ? "questionmark.circle" : "info.circle", size: size) }
+        if info { content.attributedText = Self.titleWithInfo(title, mark: cards ? "questionmark.circle" : "info.circle", size: size) }
         cell.contentConfiguration = content
     }
 
@@ -1155,8 +988,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
             cell.accessoryType = selected() ? .checkmark : .none
             cell.selectionStyle = .default
         case let .field(title, placeholder, get, set, keyboard):
-            let stacked = inner == .compact
-            let label = UILabel(title, font: stacked ? Theme.font(12) : Theme.font(17), color: stacked ? .secondaryLabel : Theme.text)
+            let label = UILabel(title, font: Theme.font(17), color: Theme.text)
             label.setContentHuggingPriority(.required, for: .horizontal)
             label.setContentCompressionResistancePriority(.required, for: .horizontal)
             let field = UITextField()
@@ -1178,23 +1010,14 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
                 field.returnKeyType = .done
                 field.addAction(UIAction { _ in }, for: .editingDidEndOnExit)
             }
-            if stacked {
-                // 2: the name small above the value.
-                field.textAlignment = .natural
-                field.textColor = Theme.text
-                let column = UIStackView(.vertical, spacing: 2, alignment: .fill, [label, field])
-                cell.contentView.addSubview(column)
-                column.pin(to: cell.contentView, insets: UIEdgeInsets(top: 9, left: 20, bottom: 9, right: 16))
-                return cell
-            }
-            let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol, tinted: look == .cards && inner != .big), label, field].compactMap { $0 })
+            let stack = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol, tinted: cards), label, field].compactMap { $0 })
             cell.contentView.addSubview(stack)
             stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: accented ? 16 : 20, bottom: 11, right: accented ? 20 : 16))
             stack.heightAnchor.constraint(greaterThanOrEqualToConstant: 30).isActive = true
             return cell
         case let .text(title, placeholder, get, set, keyboard):
             let label = UILabel(title, font: Theme.font(17), color: Theme.text)
-            let head = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol, tinted: look == .cards && inner != .big), label].compactMap { $0 })
+            let head = UIStackView(.horizontal, spacing: 12, alignment: .center, [Self.iconView(symbol, tinted: cards), label].compactMap { $0 })
             let field = FormTextView(placeholder: placeholder)
             field.text = get()
             field.showPlaceholder()
@@ -1233,36 +1056,8 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         return cell
     }
 
-    /// 2: a choice of up to three as segments under its name.
-    private func segmentCell(title: String, options: [(value: String, title: String)], get: @escaping () -> String, set: @escaping (String) -> Void, info: Bool) -> UITableViewCell {
-        let cell = UITableViewCell(style: .default, reuseIdentifier: nil)
-        cell.backgroundColor = FormViewController.cellColor
-        cell.selectionStyle = .none
-        let sign = Self.sign(for: title)
-        let icon = UIImageView(image: Self.icon(sign, tint: Self.signTint(sign)))
-        icon.setContentHuggingPriority(.required, for: .horizontal)
-        let label = UILabel(title, font: Theme.font(17), color: Theme.text)
-        if info { label.attributedText = Self.titleWithInfo(title, mark: "questionmark.circle") }
-        let head = UIStackView(.horizontal, spacing: 12, alignment: .center, [icon, label])
-        let segments = UISegmentedControl(items: options.map { $0.title })
-        segments.selectedSegmentIndex = options.firstIndex { $0.value == get() } ?? UISegmentedControl.noSegment
-        segments.setTitleTextAttributes([.font: Theme.font(13, .medium)], for: .normal)
-        segments.setTitleTextAttributes([.font: Theme.font(13, .semibold)], for: .selected)
-        segments.addAction(UIAction { [weak self, weak segments] _ in
-            guard let index = segments?.selectedSegmentIndex, options.indices.contains(index) else { return }
-            Haptics.selection()
-            self?.toggledAt = Date()
-            set(options[index].value)
-            self?.rebuild()
-        }, for: .valueChanged)
-        let stack = UIStackView(.vertical, spacing: 10, alignment: .fill, [head, segments])
-        cell.contentView.addSubview(stack)
-        stack.pin(to: cell.contentView, insets: UIEdgeInsets(top: 11, left: 20, bottom: 12, right: 16))
-        return cell
-    }
-
     override func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
-        if infos[indexPath] != nil, look != .single, look != .summary { cell.selectionStyle = .default }
+        if infos[indexPath] != nil { cell.selectionStyle = .default }
         if dressed { InnerLook.dress(cell, at: indexPath, in: tableView) }
         heights.rows[indexPath] = cell.frame.height
     }
@@ -1285,7 +1080,7 @@ class FormViewController: UITableViewController, UIColorPickerViewControllerDele
         // 3.5.23 (the owner: a row stayed dimmed all the way to the next page): the
         // shade goes the moment the finger lifts, as in iOS's own Settings.
         tableView.deselectRow(at: indexPath, animated: false)
-        if let info = infos[indexPath], look != .single, look != .summary, let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
+        if let info = infos[indexPath], let cell = tableView.cellForRow(at: indexPath), !InfoBubble.isShown {
             Haptics.tap()
             InfoBubble.show(info, under: cell, in: view.window ?? view)
             return
@@ -1418,8 +1213,6 @@ final class InfoBubble: UIView {
 final class FormTableView: UITableView {
     /// PTLab 3.19: the page's own bar (`PageBar`) keeps its place as the list lays out.
     var onLayout: (() -> Void)?
-    /// PTLab 3.22: the glass bar of actions (inner pages, variant 4) keeps to the bottom.
-    var onLayoutDock: (() -> Void)?
     /// A table page's list as iOS makes it: as wide as the screen from the start (the traffic
     /// sheets measure their header before the page is laid out).
     static func page() -> FormTableView { FormTableView(frame: UIScreen.main.bounds, style: .insetGrouped) }
@@ -1441,7 +1234,6 @@ final class FormTableView: UITableView {
         super.layoutSubviews()
         veil?.place(over: bounds, bar: safeAreaInsets.top)
         onLayout?()
-        onLayoutDock?()
     }
 
     /// PTLab 3.41: the card whose rows are on the move (`InnerLook.together`).
@@ -1752,160 +1544,6 @@ final class MenuButton: UIButton {
         } else {
             isMenuOpen = false
             onMenuEnd?()
-        }
-    }
-}
-
-
-/// PTLab 3.20, mock-up В: the page's switches as pills — a tap turns one on or off.
-final class FormPills: UIView {
-    private var pills: [UIButton] = []
-    private static var font: UIFont { Theme.font(15, .medium) }
-    private static let spacing: CGFloat = 8
-    private static let pillHeight: CGFloat = 36
-
-    init(_ switches: [(String, () -> Bool, (Bool) -> Void)], changed: @escaping () -> Void) {
-        super.init(frame: .zero)
-        for (title, get, set) in switches {
-            let pill = UIButton(type: .system)
-            func paint() {
-                let on = get()
-                var configuration = UIButton.Configuration.filled()
-                configuration.title = title
-                configuration.cornerStyle = .capsule
-                configuration.baseBackgroundColor = on ? Theme.accent : FormViewController.cellColor
-                configuration.baseForegroundColor = on ? Theme.onAccent : Theme.text
-                configuration.image = UIImage(systemName: on ? "checkmark" : "circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold))
-                configuration.imagePadding = 6
-                configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 14)
-                configuration.titleLineBreakMode = .byTruncatingTail
-                configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-                    var attributes = attributes
-                    attributes.font = FormPills.font
-                    return attributes
-                }
-                pill.configuration = configuration
-            }
-            paint()
-            pill.addAction(UIAction { _ in
-                Haptics.tap()
-                set(!get())
-                UIView.performWithoutAnimation { paint() }
-                changed()
-            }, for: .touchUpInside)
-            addSubview(pill)
-            pills.append(pill)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    private static func width(_ title: String, in width: CGFloat) -> CGFloat {
-        min(width, ceil((title as NSString).size(withAttributes: [.font: font]).width) + 14 * 2 + 6 + 14)
-    }
-
-    /// The rows the pills take at this width.
-    static func height(_ titles: [String], width: CGFloat) -> CGFloat {
-        var x: CGFloat = 0
-        var rows: CGFloat = 1
-        for title in titles {
-            let w = Self.width(title, in: width)
-            if x > 0, x + w > width { rows += 1; x = 0 }
-            x += w + spacing
-        }
-        return rows * pillHeight + (rows - 1) * spacing + 4
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        for pill in pills {
-            let w = Self.width(pill.configuration?.title ?? "", in: bounds.width)
-            if x > 0, x + w > bounds.width { x = 0; y += Self.pillHeight + Self.spacing }
-            pill.frame = CGRect(x: x, y: y, width: w, height: Self.pillHeight)
-            x += w + Self.spacing
-        }
-    }
-}
-
-
-/// PTLab 3.22, variant 3: a group's sign and name inside its card.
-final class FormGroupHead: UIView {
-    init(sign: String, title: String) {
-        super.init(frame: .zero)
-        let icon = UIImageView(image: FormViewController.icon(sign, tint: FormViewController.signTint(sign)))
-        icon.transform = CGAffineTransform(scaleX: 0.76, y: 0.76)
-        icon.setContentHuggingPriority(.required, for: .horizontal)
-        let label = UILabel(title, font: Theme.font(15, .semibold), color: Theme.text)
-        let stack = UIStackView(.horizontal, spacing: 8, alignment: .center, [icon, label, UIView()])
-        addSubview(stack)
-        stack.pin(to: self)
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-}
-
-/// PTLab 3.22, variant 4: the page's main actions in a glass bar at the bottom.
-final class FormDock: UIView {
-    static let height: CGFloat = 54
-    static let inset: CGFloat = 78
-    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-    private let row = UIStackView(.horizontal, spacing: 8, alignment: .fill, [])
-    private var shown: [String] = []
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        layer.cornerRadius = 27
-        layer.cornerCurve = .continuous
-        layer.shadowColor = UIColor.black.cgColor
-        layer.shadowOpacity = 0.12
-        layer.shadowRadius = 14
-        layer.shadowOffset = CGSize(width: 0, height: 4)
-        blur.layer.cornerRadius = 27
-        blur.layer.cornerCurve = .continuous
-        blur.clipsToBounds = true
-        addSubview(blur)
-        blur.pin(to: self)
-        row.distribution = .fillEqually
-        addSubview(row)
-        row.pin(to: self, insets: UIEdgeInsets(top: 7, left: 7, bottom: 7, right: 7))
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    /// `plain`: no main action (a choice, the chosen one with a check mark).
-    func show(_ actions: [InfoLook.Action], plain: Bool = false) {
-        let titles = actions.map { $0.symbol + $0.title }
-        guard titles != shown else { return }
-        shown = titles
-        row.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        let main = plain ? nil : actions.lastIndex { !$0.destructive }
-        for (index, action) in actions.enumerated() {
-            var configuration = UIButton.Configuration.filled()
-            configuration.title = action.title
-            if !action.symbol.isEmpty {
-                configuration.image = UIImage(systemName: action.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
-                configuration.imagePadding = 5
-            }
-            configuration.cornerStyle = .capsule
-            configuration.titleLineBreakMode = .byTruncatingTail
-            let isMain = index == main
-            configuration.baseBackgroundColor = isMain ? Theme.accent : .clear
-            configuration.baseForegroundColor = action.destructive ? .systemRed : (isMain ? Theme.onAccent : Theme.text)
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
-            configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-                var attributes = attributes
-                attributes.font = Theme.font(14, .semibold)
-                return attributes
-            }
-            row.addArrangedSubview(UIButton(configuration: configuration, primaryAction: UIAction { _ in
-                Haptics.tap()
-                action.run()
-            }))
         }
     }
 }

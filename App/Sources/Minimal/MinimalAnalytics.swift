@@ -26,7 +26,6 @@ enum AnalyticsLook {
 
     /// PTLab 2.19: how «Трафик по времени» spans the session.
     enum TimelineScale: String, CaseIterable { case hourly, growing, day }
-    static let timelineScaleKey = "pt.lab.timelineScale"
 
     /// 3.6.23 (the owner): the app's scale grows with the session.
     static var timelineScale: TimelineScale {
@@ -36,8 +35,6 @@ enum AnalyticsLook {
 
     /// PTLab 2.9 (the owner, a variation of its own): in the top card the speed
     /// «сейчас» first, «Трафик по времени» under it.
-    static let nowFirstKey = "pt.lab.analyticsNowFirst"
-
     static var nowFirst: Bool {
         // PTLab 2.81 (the owner): the lab runs as the release does.
         false
@@ -610,71 +607,6 @@ final class GaugeView: UIView, BackdropTinted {
     }
 }
 
-/// An area line over time (3.5): the core's memory in the last two minutes,
-/// scaled to the extension's limit, which shows as a dashed line when it is near.
-final class SparklineView: UIView {
-    var values: [Double] = [] { didSet { if values != oldValue { setNeedsDisplay() } } }
-    var capacity = 120
-    var color: UIColor = .systemPurple { didSet { setNeedsDisplay() } }
-    /// The top of the scale; the line of the limit is drawn when values reach half of it.
-    var ceiling: Double = 1
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        contentMode = .redraw
-        isOpaque = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-
-    override func draw(_: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        let peak = values.max() ?? 0
-        // Scaled to what is drawn, with room above; the limit only when it matters.
-        let top = max(peak * 1.25, ceiling * 0.5, 1)
-        let showsLimit = peak > ceiling * 0.5
-        let scale = showsLimit ? max(top, ceiling * 1.05) : top
-        let height = bounds.height - 2
-        func y(_ v: Double) -> CGFloat { bounds.height - 1 - CGFloat(v / scale) * height }
-        if showsLimit {
-            context.setStrokeColor(UIColor.systemRed.withAlphaComponent(0.5).cgColor)
-            context.setLineWidth(1)
-            context.setLineDash(phase: 0, lengths: [3, 3])
-            context.move(to: CGPoint(x: 0, y: y(ceiling)))
-            context.addLine(to: CGPoint(x: bounds.width, y: y(ceiling)))
-            context.strokePath()
-            context.setLineDash(phase: 0, lengths: [])
-        }
-        guard values.count > 1 else { return }
-        let step = bounds.width / CGFloat(max(1, capacity - 1))
-        let offset = CGFloat(capacity - values.count) * step
-        let line = UIBezierPath()
-        for (index, value) in values.enumerated() {
-            let point = CGPoint(x: offset + CGFloat(index) * step, y: y(value))
-            if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
-        }
-        let area = UIBezierPath(cgPath: line.cgPath)
-        area.addLine(to: CGPoint(x: bounds.width, y: bounds.height))
-        area.addLine(to: CGPoint(x: offset, y: bounds.height))
-        area.close()
-        context.saveGState()
-        context.addPath(area.cgPath)
-        context.clip()
-        let colors = [color.withAlphaComponent(0.3).cgColor, color.withAlphaComponent(0).cgColor] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
-            context.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: bounds.height), options: [])
-        }
-        context.restoreGState()
-        context.setStrokeColor(color.cgColor)
-        context.setLineWidth(2)
-        context.setLineJoin(.round)
-        context.addPath(line.cgPath)
-        context.strokePath()
-    }
-}
-
 /// 3.5.23: the session's traffic over time, a column per span: download below,
 /// upload on it, one shape with one rounding (the owner: the two parts must meet,
 /// not stand apart), a thin line of the card's tone between them.
@@ -1160,8 +1092,6 @@ final class MinimalAnalyticsViewController: UIViewController, UIGestureRecognize
     private let delayCaption = UILabel(font: Theme.font(.footnote), color: .secondaryLabel, lines: 2)
     private let columns = ColumnsView()
     private let columnsPeak = UILabel(font: Theme.digits(Theme.font(.caption2).pointSize, .medium), color: .secondaryLabel)
-    private var tcpRow: AnalyticsRow!
-    private var udpRow: AnalyticsRow!
     private let routeRings = RouteRingsView()
     /// 3.6.21 (unified look): the routes as one ring of shares.
     private let routeRing = RingChart()

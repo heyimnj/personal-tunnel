@@ -92,7 +92,6 @@ public struct SharedPaths: Sendable {
     /// Where the core keeps what it wrote before it fell (one folder per crash).
     public var crashReports: URL { working.appendingPathComponent("crash_reports", isDirectory: true) }
     public var coreCrashLog: URL { working.appendingPathComponent("CrashReport-packet-tunnel.log") }
-    public var networkActivity: URL { data.appendingPathComponent("network-activity.json") }
 
     /// 1.x storage, read once by the migration and left untouched.
     public var legacyDatabase: URL { container.appendingPathComponent("settings.db") }

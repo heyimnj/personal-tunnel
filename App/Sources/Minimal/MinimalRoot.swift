@@ -313,11 +313,6 @@ final class MinimalRootViewController: UITabBarController, UITabBarControllerDel
     func tabBarController(_: UITabBarController, didSelect _: UIViewController) {
         setNeedsStatusBarAppearanceUpdate()
     }
-
-    /// Settings → «Подписки и серверы» opens the same panel as the Home capsule.
-    func showServers() {
-        present(MinimalServersViewController.wrapped(), animated: true)
-    }
 }
 
 /// 3.9 («Г»): two tabs right on the background — no plate. The chosen one in the
@@ -490,8 +485,6 @@ final class FlatTabBar: UIView {
         /// the gear gives a small turn with each.
         case tighten
     }
-
-    static let gearLookKey = "pt.lab.gearLook"
 
     static var gearLook: GearLook {
         // PTLab 2.81 (the owner): the lab runs as the release does.

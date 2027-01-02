@@ -75,18 +75,13 @@ final class ServerEditorViewController: FormViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        // PTLab 3.22, inner pages 4: saving is in the bar at the bottom.
-        putSaving(closes: dismissesItself, saves: inner != .dock) { [weak self] in self?.save() }
+        putSaving(closes: dismissesItself) { [weak self] in self?.save() }
         tableView.keyboardDismissMode = .interactive
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         own?.measure()
-    }
-
-    override func dockActions() -> [InfoLook.Action] {
-        [InfoLook.Action(symbol: "checkmark", title: L("Сохранить")) { [weak self] in self?.save() }]
     }
 
     /// The server as the form has it.
@@ -133,15 +128,7 @@ final class ServerEditorViewController: FormViewController {
 
     override func build() -> [FormSection] {
         let proto = draft.proto
-        // PTLab 3.22, inner pages 3: a card of the server on top — its name and protocol.
-        var hero: [FormSection] = []
-        if inner == .big {
-            let name = draft.name.isEmpty ? (draft.host.isEmpty ? L("Новый сервер") : draft.host) : draft.name
-            hero = [FormSection([.custom(height: InfoLook.heroHeight(share: false, chips: true, note: false) - 20) {
-                InfoLook.hero(big: name, unit: nil, caption: "", share: nil, chips: [proto.title], note: nil, bigSize: 26)
-            }])]
-        }
-        var sections = hero + [
+        var sections = [
             FormSection([
                 .symbol("tag", .field(title: L("Название"), placeholder: L("Необязательно"), get: { [weak self] in self?.draft.name ?? "" },
                                       set: { [weak self] in self?.draft.name = $0 }, keyboard: .default)),

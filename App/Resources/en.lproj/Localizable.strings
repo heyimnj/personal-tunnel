@@ -55,7 +55,6 @@
 "Автовыбор" = "Auto select";
 "Адрес подписки (https://…) или ссылка сервера (vless://, ss://, hysteria2://…)" = "Subscription address (https://…) or server link (vless://, ss://, hysteria2://…)";
 "Адрес сервера не настоящий (%@): провайдер вернул заглушку." = "The server address is not real (%@): the provider returned a placeholder.";
-"Активные соединения" = "Active connections";
 "Акцентный цвет" = "Accent colour";
 "Альтернативный" = "Alternative";
 "Альтернативный: короткая HTTP-проверка через узел, до 12 одновременно, ожидание до 2,5 с; без VPN — ядром приложения. HTTP-проверка не подтверждает доступность HTTPS-сайтов." = "Alternative: a short HTTP check through each server, up to 12 at once, waiting up to 2.5 s; without VPN by the app's core. An HTTP check does not prove that HTTPS sites are reachable.";
@@ -64,7 +63,6 @@
 "Без транспортного TLS" = "No transport TLS";
 "Безлимитные" = "Unlimited";
 "Безлимитный" = "Unlimited";
-"Безопасность" = "Security";
 "Блокировка приложения" = "App lock";
 "Блокировка рекламы" = "Ad blocking";
 "Буфер обмена пуст." = "The clipboard is empty.";
@@ -122,18 +120,15 @@
 "Защищённый DNS" = "Secure DNS";
 "ИЗМЕРЕНИЕ ЗАДЕРЖКИ" = "LATENCY TEST";
 "Избранное" = "Favourites";
-"Измерение задержки" = "Latency test";
 "Импорт шрифта TTF / OTF" = "Import a TTF / OTF font";
 "Имя сервера «%@» занято самой конфигурацией." = "The server name “%@” is taken by the configuration itself.";
 "Интернет · системный маршрут: " = "Internet · system route: ";
 "Интернет: %@" = "Internet: %@";
 "Интерфейс" = "Interface";
-"Карточки и панели" = "Cards and panels";
 "Классика" = "Classic";
 "Кнопка подключения" = "Connect button";
 "Коммит" = "Commit";
 "Конфигурация 1.x не прочитана. Обновите подписку." = "The 1.x configuration could not be read. Update the subscription.";
-"Копия содержит адреса подписок и ключи серверов. Храните её как пароль." = "The backup contains subscription addresses and server keys. Keep it like a password.";
 "ЛИМИТ НЕ УКАЗАН" = "NO LIMIT SET";
 "ЛОКАЦИИ / %@" = "LOCATIONS / %@";
 "ЛОКАЦИИ / 00" = "LOCATIONS / 00";
@@ -144,13 +139,9 @@
 "Локация" = "Location";
 "Локация не выбрана" = "No location chosen";
 "МАРШРУТИЗАЦИЯ" = "ROUTING";
-"Маршрутизация" = "Routing";
-"Маршруты наблюдаемых соединений" = "Routes of observed connections";
-"Маскировка finalmask не поддерживается ядром sing-box." = "finalmask obfuscation is not supported by the sing-box core.";
 "Минималистичный" = "Minimal";
 "На главном экране" = "On the home screen";
 "На главный экран" = "To the home screen";
-"Название подписки" = "Subscription name";
 "Настройки" = "Settings";
 "Не отвечает: %@" = "No response: %@";
 "Не подключено" = "Not connected";
@@ -159,7 +150,6 @@
 "Не удалось распознать содержимое: это не ссылки серверов, не подписка и не JSON." = "Could not recognise the content: it is not server links, a subscription or JSON.";
 "Недавние" = "Recent";
 "Неизвестный транспорт «%@»." = "Unknown transport “%@”.";
-"Непрозрачные панели настроек" = "Opaque settings panels";
 "Нет доступа к общей группе приложения (%@). Туннель не запустится: проверьте подпись." = "No access to the app group (%@). The tunnel will not start: check the signing.";
 "Ни один сервер не подошёл. %@" = "No server could be used. %@";
 "О приложении" = "About";
@@ -168,7 +158,6 @@
 "Обновить пинг" = "Refresh ping";
 "Обновить подписки" = "Update subscriptions";
 "Обновление подписок" = "Updating subscriptions";
-"Обои" = "Wallpaper";
 "Обход российских сайтов" = "Bypass Russian sites";
 "Определяем…" = "Detecting…";
 "Основной" = "Primary";
@@ -198,7 +187,6 @@
 "Подписка" = "Subscription";
 "Подписка не загрузилась." = "The subscription did not load.";
 "Подписки" = "Subscriptions";
-"Подписки и серверы" = "Subscriptions and servers";
 "Подписок нет. Добавьте сервер или подписку." = "No subscriptions. Add a server or subscription.";
 "Поиск" = "Search";
 "Поиск подписок" = "Search subscriptions";
@@ -210,8 +198,6 @@
 "Пользовательский" = "Custom";
 "Порядок серверов" = "Server order";
 "При раздельной маршрутизации успешный системный запрос не доказывает работу прокси. DNS-утечки этой проверкой не измеряются." = "With split routing a successful system request does not prove the proxy works. This check does not measure DNS leaks.";
-"Применить цвет текста и панелей" = "Apply text and panel colours";
-"Применить цвета" = "Apply colours";
 "Провайдер вернул веб-страницу вместо подписки. Проверьте ссылку." = "The provider returned a web page instead of a subscription. Check the link.";
 "Провайдер вернул сообщение вместо серверов: «%@». Проверьте лимит устройств и срок подписки." = "The provider returned a message instead of servers: “%@”. Check the device limit and the subscription term.";
 "Проверено %@ из %@" = "Checked %@ of %@";
@@ -235,18 +221,13 @@
 "Режим пинга: %@" = "Ping mode: %@";
 "Резервные копии" = "Backups";
 "Результаты измерений, а не состояние переключателя" = "Measured results, not the switch position";
-"Рекламные домены блокируются локально в трафике VPN. Список встроен в приложение и обновляется вместе с ним. Реклама с домена самого сайта может остаться. Изменение применяется к работающему туннелю." = "Ad domains are blocked locally in VPN traffic. The list is built into the app and is updated with it. Ads served from the site's own domain may remain. The change applies to the running tunnel.";
 "Русский" = "Русский";
 "СЕАНС" = "SESSION";
 "СИСТЕМА" = "SYSTEM";
 "СТОП" = "STOP";
 "Сбросить статистику" = "Reset statistics";
-"Сбросить текст, панели и шрифт" = "Reset text, panels and font";
-"Сбросить цвета" = "Reset colours";
 "Светлая" = "Light";
-"Сеанс: " = "Session: ";
 "Сервер" = "Server";
-"Сервер %@" = "Server %@";
 "Сервер не удалось преобразовать." = "The server could not be converted.";
 "Сервер подписки не ответил." = "The subscription server did not answer.";
 "Сервер подписки ответил кодом %@." = "The subscription server answered with code %@.";
@@ -257,16 +238,13 @@
 "Сетевая активность" = "Network activity";
 "Сетевая активность приложения" = "App network activity";
 "Сеть" = "Network";
-"Сеть и безопасность" = "Network and security";
 "Системная" = "System";
 "Системный" = "System";
 "Системный — язык устройства: русский на русском iPhone, иначе английский." = "System follows the device language: Russian on a Russian iPhone, English otherwise.";
 "Скопировать отчёт" = "Copy the report";
 "Скопировать ссылку" = "Copy link";
-"Скорость за последние 2 минуты" = "Speed over the last 2 minutes";
 "Смена сервера…" = "Switching server…";
 "Сначала добавьте сервер или подписку." = "Add a server or subscription first.";
-"Сортировать по задержке" = "Sort by latency";
 "Сортировать по имени" = "Sort by name";
 "Сохранить" = "Save";
 "Сохранить копию в Файлы" = "Save a backup to Files";
@@ -277,7 +255,6 @@
 "Стекло" = "Glass";
 "Страна или город" = "Country or city";
 "ТРАФИК" = "TRAFFIC";
-"Текст и шрифт" = "Text and font";
 "Тема" = "Theme";
 "Тест только показывает задержку и не меняет выбранный сервер. Его можно остановить в любой момент." = "The test only shows latency and does not change the selected server. It can be stopped at any time.";
 "Только иконки вкладок" = "Tab icons only";
@@ -296,15 +273,12 @@
 "Управление" = "Manage";
 "Управление подписками" = "Manage subscriptions";
 "Файл похож на JSON, но прочитать его не удалось: %@" = "The file looks like JSON but could not be read: %@";
-"Фон «Минималистичного»: белый в светлой теме и чёрный в тёмной. AMOLED переключается в «Цвета и шрифт»." = "The Minimal background is white in light mode and black in dark mode. AMOLED is switched in “Colours and font”.";
 "Цвет панелей" = "Panel colour";
 "Цвет текста" = "Text colour";
 "Цвета" = "Colours";
 "Цвета и шрифт" = "Colours and font";
-"Цвета этого интерфейса сохраняются отдельно. Выключите AMOLED для тёмно-серого фона." = "This interface keeps its own colours. Turn AMOLED off for a dark grey background.";
 "Шифрование протокола" = "Protocol encryption";
 "Шрифт не сохранён: %@" = "Font not saved: %@";
-"Шрифт: " = "Font: ";
 "Это конфигурация Clash (YAML). В этой версии она не поддерживается: используйте ссылку подписки или ссылки серверов." = "This is a Clash (YAML) configuration. This version does not support it: use a subscription link or server links.";
 "Это не адрес подписки." = "This is not a subscription address.";
 "Это не ссылка сервера." = "This is not a server link.";
@@ -312,7 +286,6 @@
 "Этот файл не удалось прочитать как шрифт." = "This file could not be read as a font.";
 "ЯЗЫК" = "LANGUAGE";
 "Ядро" = "Core";
-"Ядро не запущено" = "Core not running";
 "Язык" = "Language";
 "без TLS" = "no TLS";
 "включён" = "on";
@@ -386,7 +359,6 @@
 "Соединения UDP (звонки, голос):" = "UDP sessions (calls, voice):";
 "без ответа" = "no answer";
 "открыт" = "open";
-"Скопировано строк: %@." = "Lines copied: %@.";
 "Память расширения (%@): %@" = "Extension memory (%@): %@";
 "Память расширения: ещё не измерялась" = "Extension memory: not measured yet";
 "Сервер не найден." = "Server not found.";
@@ -408,7 +380,6 @@
 "Закрепить выбранное" = "Pin selected";
 "Открепить выбранное" = "Unpin selected";
 "Проверить выбранные узлы" = "Check selected servers";
-"У выбранного нет исходных ссылок: серверы добавлены из файла или из подписки в формате JSON." = "The selection has no original links: the servers came from a file or a JSON subscription.";
 "Скопировано ссылок: %@." = "Links copied: %@.";
 "Удалить выбранное?" = "Delete selected?";
 "Обновление удалённой подписки может вернуть её серверы. Сервер, оставшийся в подписке один, удаляется вместе с ней." = "Updating a remote subscription may bring its servers back. A server left alone in its subscription is deleted with it.";
@@ -623,8 +594,6 @@
 "Яндекс" = "Yandex";
 "Cloudflare и Google" = "Cloudflare and Google";
 "DNS вне туннеля" = "DNS outside the tunnel";
-"DNS ВНЕ ТУННЕЛЯ" = "DNS OUTSIDE THE TUNNEL";
-"Резолверы" = "Resolvers";
 "Адреса серверов находятся вне туннеля, по DNS over HTTPS через выбранные резолверы, а если сеть его не пропускает — обычным DNS через них же. Российские сайты при обходе — через Яндекс." = "Server addresses are looked up outside the tunnel over DNS over HTTPS by the chosen resolvers, or by plain DNS through the same ones if the network blocks it. Russian sites, with the bypass on, through Yandex.";
 "Российские сайты открываются мимо VPN, с вашим настоящим IP. Сайт, который подгружает что-то с российского адреса, может увидеть настоящий IP рядом с IP VPN." = "Russian sites open around the VPN, with your real IP. A site that loads something from a Russian address can see your real IP next to the VPN's.";
 
@@ -675,22 +644,14 @@
 "Убрать" = "Remove";
 "(×%@, последний раз %@)" = "(×%@, last at %@)";
 "(×%@)" = "(×%@)";
-"Свой фон" = "Custom background";
-"Цвет %@" = "Color %@";
 "Добавить цвет" = "Add a color";
 "Убрать последний цвет" = "Remove the last color";
 "Фон" = "Background";
-"Фон главной и аналитики: белый в светлой теме, чёрный или тёмно-серый в тёмной." = "Home and analytics background: white in the light theme, black or dark grey in the dark one.";
-"Фон главной и аналитики, в обеих темах. Два цвета: сверху и снизу. Три: два сверху и один снизу. Четыре: верхний левый, верхний правый, нижний левый, нижний правый." = "Home and analytics background, in both themes. Two colors: top and bottom. Three: two along the top, one along the bottom. Four: top left, top right, bottom left, bottom right.";
-"СЕЙЧАС" = "NOW";
-"2 мин назад" = "2 min ago";
 "сейчас" = "now";
 "Сеанс" = "Session";
 "Соединения" = "Connections";
 "Маршруты" = "Routes";
 "Трафик за сеанс" = "Session traffic";
-"За 2 минуты. Предел расширения — около 50 МБ." = "Over 2 minutes. The extension's limit is about 50 MB.";
-"Открытые соединения за минуту" = "Open connections over a minute";
 "%@ до «%@»" = "%@ to «%@»";
 "Сервер не отвечает" = "Server not responding";
 "Современный" = "Modern";
@@ -705,18 +666,12 @@
 "подписка" = "subscription";
 "подписки" = "subscriptions";
 "подписок" = "subscriptions";
-"Фон карточек" = "Card background";
-"Карточки аналитики: график скорости, сеанс, ядро, соединения, маршруты." = "Analytics cards: the speed graph, session, core, connections, routes.";
-"Плотность фона" = "Background density";
-"Сбросить фон карточек" = "Reset card background";
 "Панель серверов" = "Servers panel";
 "Заголовок слева" = "Title on the left";
 "Действия снизу" = "Actions at the bottom";
 "Поиск в шапке" = "Search on top";
 "«Заголовок слева» — заголовок и кнопки сверху; «Действия снизу» — кнопки в панели внизу; «Поиск в шапке» — поиск сверху, сортировка сегментами." = "“Title on the left”: the title and buttons on top; “Actions at the bottom”: the buttons in a bar at the bottom; “Search on top”: the search on top, the order in segments.";
 "пик %@" = "peak %@";
-"Макс. за минуту: %@" = "Max in a minute: %@";
-"2 мин · предел ≈ 50 МБ" = "2 min · limit ≈ 50 MB";
 "VPN выключен за %@ с (настройки VPN — %@ с)" = "VPN off in %@ s (VPN settings: %@ s)";
 
 /* 3.5.14: the copied log's head */
@@ -752,11 +707,7 @@
 "Трафик по времени" = "Traffic over time";
 "%@ мин" = "%@ min";
 "столбик = %@" = "bar = %@";
-"Появится, когда VPN подключён" = "Shows once the VPN is connected";
-"самые загруженные %@" = "busiest %@";
 "Трафика пока нет" = "No traffic yet";
-"пик сейчас %@" = "peak now %@";
-
 /* 3.5.23: appearance */
 "Шрифт" = "Font";
 "Сбросить шрифт" = "Reset font";
@@ -796,18 +747,14 @@
 "Полный отчёт" = "Full report";
 "подробный отчёт выключен: прошло 30 минут" = "detailed report off: 30 minutes passed";
 "подробный отчёт: %@" = "detailed report: %@";
-"последняя проверка: %@" = "last check: %@";
 "%@ ч" = "%@ h";
 "Прокси" = "Proxy";
 "Интернет" = "Internet";
 "Отчёт скопирован" = "Report copied";
 "МиБ" = "MiB";
-"свободно %@" = "free %@";
-"Предел расширения ≈ %@ МиБ." = "The extension's limit ≈ %@ MiB.";
 "через «%@»" = "via «%@»";
 "HTTP %@ · системный маршрут" = "HTTP %@ · system route";
 "Туннель не запущен" = "The tunnel is not running";
-"Нет ответа" = "No answer";
 "Память расширения" = "Extension memory";
 "Если не подключается" = "If it does not connect";
 "SNI, ключ, short ID, время и ограничения версии Xray на сервере. Журнал показывает конкретную причину отказа." = "SNI, key, short ID, clock and the Xray version limits on the server. The log shows the exact reason for a refusal.";
@@ -833,20 +780,13 @@
 "Нет данных" = "No data";
 "Сервис проверки скорости отказал (%@). Дело не в соединении: попробуйте позже" = "The speed service refused (%@). The connection is fine: try again later";
 "Правила" = "Rules";
-"Пока пусто" = "Nothing yet";
-"Добавить через VPN" = "Add through VPN";
-"Добавить напрямую" = "Add direct";
 "Через VPN" = "Through VPN";
 "Не добавлено" = "Not added";
-"Перенести в «Через VPN»" = "Move to «Through VPN»";
-"Перенести в «Напрямую»" = "Move to «Direct»";
 "Домен, IP-адрес или подсеть." = "A domain, an IP address or a network.";
 "Введите домен или IP-адрес." = "Enter a domain or an IP address.";
 "«%@» — не домен и не IP-адрес." = "«%@» is neither a domain nor an IP address.";
 "Домен включает поддомены: ozon.ru — это и www.ozon.ru. Можно указать IP-адрес или подсеть (10.0.0.0/8). Несколько — через пробел или запятую." = "A domain includes its subdomains: ozon.ru is also www.ozon.ru. An IP address or a network (10.0.0.0/8) works too. Several at once — separated by spaces or commas.";
 "Всегда через VPN, даже если сайт в списке обхода российских сайтов." = "Always through the VPN, even if the site is in the Russian sites bypass list.";
-"Мимо VPN, с вашим настоящим IP. Реклама блокируется и здесь." = "Past the VPN, with your real IP. Ads are blocked here too.";
-"Свои правила важнее встроенных. Из двух правил действует более точное: music.yandex.ru важнее yandex.ru. Изменения применяются сразу, без переподключения." = "Your rules come before the built-in ones. Of two rules the more precise one applies: music.yandex.ru over yandex.ru. Changes apply at once, without reconnecting.";
 "Фрагментация TLS" = "TLS fragmentation";
 "Фрагментация" = "Fragmentation";
 "Выключена" = "Off";
@@ -860,7 +800,6 @@
 "Копия содержит подписки, серверы с их ключами, правила и все настройки — без данных устройства (HWID), блокировки приложения и своего шрифта. Храните её как пароль." = "The copy holds subscriptions, servers with their keys, rules and every setting — without the device's data (HWID), the app lock and your own font. Keep it like a password.";
 "Куда" = "Where";
 "Мимо VPN, с вашим настоящим IP." = "Past the VPN, with your real IP.";
-"Нажмите «+» справа сверху, чтобы добавить правило: например, «Яндекс Карты» с доменами yandex.ru и yandex.net." = "Tap «+» at the top right to add a rule: for example, «Yandex Maps» with the domains yandex.ru and yandex.net.";
 "Нажмите на правило, чтобы добавить домены и выбрать, куда оно ведёт. Пока это не выбрано, правило не действует." = "Tap a rule to add domains and choose where it leads. Until that is chosen, the rule does nothing.";
 "Название, например «Яндекс Карты»." = "A name, for example «Yandex Maps».";
 "Настройки и правила тоже вернутся из копии." = "Settings and rules come back from the copy too.";
@@ -895,8 +834,6 @@
 "Подписка обновлена: параметры сервера из правил изменились. Новые применятся после переподключения." = "Subscription updated: the parameters of a server used by the rules changed. The new ones take effect after reconnecting.";
 "Пока не выбрано, куда, правило не действует." = "Until «Where» is chosen, the rule does nothing.";
 "Правило действует, только когда VPN подключён к выбранной подписке или серверу." = "The rule works only while the VPN is connected to a chosen subscription or server.";
-"Автопереключение сервера" = "Automatic server switching";
-"Пока выбранный сервер отвечает, VPN работает через него. Перестал отвечать — VPN сам переходит на самый быстрый работающий сервер той же подписки, без переподключения и в фоне тоже. Выбранный сервер проверяется раз в минуту. С «Автовыбором» не нужно: там сервер выбирается всегда сам." = "While the chosen server answers, the VPN works through it. When it stops answering, the VPN moves by itself to the fastest working server of the same subscription, without reconnecting and in the background too. The chosen server is checked once a minute. Not needed with «Auto select»: there the server is always chosen by itself.";
 "Куда уходит трафик" = "Where the traffic goes";
 "Пока нет данных о сайтах" = "No data about sites yet";
 "Надёжность за сутки" = "Reliability over a day";
@@ -906,47 +843,23 @@
 "%@ %% · %@ из %@" = "%@ %% · %@ of %@";
 "Или отдельные серверы" = "Or single servers";
 "Информация" = "Info";
-"Автопереключение: «%@» → «%@»." = "Automatic switching: «%@» → «%@».";
-"Автопереключение: «%@» не ответил" = "Auto switch: «%@» did not answer";
-"Автопереключение" = "Automatic switching";
 "за сеанс" = "this session";
-"Запасной выход (WARP)" = "Fallback exit (WARP)";
-"WARP — бесплатный VPN от Cloudflare. Он не заменяет ваши серверы: медленнее, и Cloudflare видит, куда вы ходите. Это выход на крайний случай, когда все серверы подписок недоступны. Работает, только когда вы сами его выбрали: в фоне ничего не проверяет и батарею не тратит." = "WARP is Cloudflare's free VPN. It does not replace your servers: it is slower, and Cloudflare sees where you go. It is a way out for the worst case, when every server of your subscriptions is down. It works only when you choose it yourself: nothing is checked in the background, no battery is spent.";
-"Приложение один раз зарегистрирует анонимное устройство у Cloudflare и добавит сервер WARP к вашим серверам." = "The app registers an anonymous device with Cloudflare once and adds a WARP server to your servers.";
-"Получаю WARP…" = "Getting WARP…";
-"Получить WARP" = "Get WARP";
 "подключён" = "connected";
-"добавлен в «Серверы»" = "added to «Servers»";
-"Используется сейчас" = "In use now";
-"Подключиться через WARP" = "Connect through WARP";
-"Маскировка добавляет перед соединением несколько пакетов-пустышек (AmneziaWG): так WARP труднее распознать и заблокировать. Не подключается с ней — попробуйте без неё." = "Masking sends a few dummy packets before the connection (AmneziaWG), so WARP is harder to recognise and block. If it does not connect with it, try without.";
 "Маскировка" = "Masking";
-"Удалить WARP" = "Delete WARP";
-"WARP добавлен в ваши серверы." = "WARP is added to your servers.";
-"Удалить сервер WARP? Его можно получить снова." = "Delete the WARP server? It can be got again.";
-"Cloudflare не выдал WARP (HTTP %@). Возможно, его API недоступен из этой сети." = "Cloudflare did not give WARP (HTTP %@). Its API may be unreachable from this network.";
 "Утечки" = "Leaks";
 "Проверить утечки" = "Check for leaks";
 "Проверка обращается к bash.ws, а если он не ответил — к mullvad.net (кто разрешает имена) и к Cloudflare и ipwho.is (адрес IPv6): они видят адрес, с которого пришёл запрос." = "The check asks bash.ws or, if it does not answer, mullvad.net (who resolves the names) and Cloudflare and ipwho.is (the IPv6 address): they see the address the request came from.";
 "Утечка DNS: %@" = "DNS leak: %@";
 "IPv6: %@" = "IPv6: %@";
 "резолвер" = "resolver";
-"резолвера" = "resolvers";
-"резолверов" = "resolvers";
-"Возможна утечка: %@" = "Possible leak: %@";
-"Утечки нет: %@" = "No leak: %@";
 "через VPN" = "through VPN";
 "проверьте" = "check";
 "IPv6 %@ (%@) — не там же, где VPN: возможно, идёт мимо него" = "IPv6 %@ (%@) is not where the VPN is: it may go past it";
 "IPv6 до сайтов не доходит — утекать нечему" = "IPv6 does not reach sites — nothing to leak";
 "Сервис проверки не ответил." = "The check service did not answer.";
-"WARP: запрос регистрации не прошёл (%@, код %@)" = "WARP: the registration request failed (%@, code %@)";
-"Не удалось связаться с Cloudflare (код %@). Подробности — в журнале службы." = "Could not reach Cloudflare (code %@). Details are in the service log.";
 "сервер DNS" = "DNS server";
 "сервера DNS" = "DNS servers";
 "серверов DNS" = "DNS servers";
-"Возможна утечка: имена узнаёт %@ — не через VPN" = "Possible leak: names are looked up by %@, not through the VPN";
-"Утечки нет: имена узнаёт %@ через VPN" = "No leak: names are looked up by %@ through the VPN";
 "Нажмите «+» справа сверху, чтобы добавить правило, например «Яндекс Карты» с доменами yandex.ru." = "Tap «+» at the top right to add a rule, for example «Yandex Maps» with yandex.ru.";
 "запросы адресов сайтов" = "looking up the sites' addresses";
 "пинг и проверки приложения" = "the app's pings and checks";
@@ -962,7 +875,6 @@
 "Свой…" = "Own…";
 "Ваш сервер: сначала обычный DNS по TCP, затем DNS over HTTPS по адресу, если сервер его поддерживает." = "Your server: plain DNS over TCP first, then DNS over HTTPS by address if the server supports it.";
 "DNS через VPN" = "DNS through the VPN";
-"Через этот сервер узнаются адреса сайтов, когда VPN включён: запрос идёт через сервер VPN, ваш провайдер его не видит. Российские сайты при обходе по-прежнему узнаются через Яндекс, адреса серверов VPN — в «DNS вне туннеля». Изменение применяется сразу." = "This server looks up the sites' addresses while the VPN is on: the request goes through the VPN server, your provider does not see it. Russian sites in the bypass are still looked up through Yandex, the VPN servers' addresses in «DNS outside the tunnel». A change applies at once.";
 "Свой DNS" = "Own DNS";
 "IPv4- или IPv6-адрес сервера DNS." = "The DNS server's IPv4 or IPv6 address.";
 "Это не адрес: нужен IPv4 (например, 1.1.1.1) или IPv6." = "Not an address: an IPv4 (for example 1.1.1.1) or IPv6 one is needed.";
@@ -984,7 +896,6 @@
 "Цвет выбирается для темы, которая сейчас включена: светлой или тёмной. Акцент и цвет панелей действуют и в другой теме, пока для неё не выбран свой." = "A colour is chosen for the theme that is on now, light or dark. The accent and the panels' colour also apply to the other theme until it has its own.";
 "Отменить" = "Cancel";
 "Описание" = "Description";
-"Провайдер не прислал описания." = "The provider sent no description.";
 "Срок" = "Valid";
 "Устройства" = "Devices";
 "Обновлять каждые" = "Update every";
@@ -1003,9 +914,7 @@
 "группы" = "groups";
 "групп" = "groups";
 "Реклама" = "Ads";
-"блокируется" = "blocked";
 "выключена" = "off";
-"Плитки в настройках" = "Settings tiles";
 "Прочее" = "Other";
 
 /* PTLab 2.74: settings in groups */
@@ -1014,10 +923,6 @@
 "включена" = "on";
 "вкл" = "on";
 "выкл" = "off";
-"Kill switch и блокировка рекламы включены" = "Kill switch and ad blocking are on";
-"Kill switch и блокировка рекламы выключены" = "Kill switch and ad blocking are off";
-"Kill switch включён" = "Kill switch is on";
-"Блокировка рекламы включена" = "Ad blocking is on";
 "Подписки ещё не прочитаны: разблокируйте телефон и попробуйте снова." = "Subscriptions are not read yet: unlock the phone and try again.";
 "Подписки не прочитаны при запуске (телефон заблокирован): прочитаются после разблокировки." = "Subscriptions could not be read at launch (the phone was locked): they will be read once it is unlocked.";
 "Подписки прочитаны после разблокировки." = "Subscriptions read after unlocking.";
@@ -1031,17 +936,10 @@
 "[cpu] %@ с процессора за %@ мин при трафике %@ МБ: ядро запускается заново (%@)" = "[cpu] %@ s of CPU in %@ min with %@ MB of traffic: restarting the core (%@)";
 "перезапуск ядра: %@" = "core restart: %@";
 
-"Общие" = "General";
-
 /* PTLab 2.85: short names in the settings strip */
 "Вид" = "Look";
-"Копии" = "Backups";
-"О нас" = "About";
 "При раздельной маршрутизации успешный системный запрос не доказывает работу прокси." = "With split routing, a successful system request does not prove the proxy works.";
-"Приватность" = "Privacy";
 "лучший" = "best";
-"Без лимита" = "No limit";
-
 /* PTLab 3.13: measuring a page entered */
 "конец перехода" = "end of the move";
 "после перехода" = "after the move";
@@ -1055,16 +953,10 @@
 "Назад" = "Back";
 
 /* PTLab 3.20: trial looks of the settings rows and the info sheets */
-"Медиана" = "Median";
 "Отвечал %@ %% · медиана %@" = "Answered %@ %% · median %@";
-"Осталось" = "Left";
-"без ограничения трафика" = "unlimited traffic";
 "Серверов: %@" = "Servers: %@";
-"Устройства: %@" = "Devices: %@";
-
 /* PTLab 3.22: the inner pages' four variants */
 "Обновление" = "Updating";
-"Ещё: %@" = "More: %@";
 "Вручную" = "Manual";
 "Переместить" = "Move";
 /* 5.0 beta 5 */

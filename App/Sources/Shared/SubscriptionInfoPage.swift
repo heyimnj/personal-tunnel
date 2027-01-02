@@ -21,11 +21,7 @@ final class SubscriptionInfoViewController: FormViewController {
 
     override func build() -> [FormSection] {
         guard let subscription = App.shared.library.subscription(id) else { return [] }
-        switch InfoLook.look {
-        case .off: break
-        case .cards: return cards(subscription)
-        case .single, .summary: return composed(subscription, tiles: InfoLook.look == .summary)
-        }
+        if Trial.cards { return signed(subscription) }
         let info = subscription.info
         var sections: [FormSection] = []
         let note = subscription.providerNote ?? ""
@@ -70,12 +66,6 @@ final class SubscriptionInfoViewController: FormViewController {
         UIApplication.shared.open(url)
     }
 
-    private func daysLeft(_ info: SubscriptionInfo) -> Int? {
-        guard let expires = info.expiresAt else { return nil }
-        let calendar = Calendar.current
-        return max(0, calendar.dateComponents([.day], from: calendar.startOfDay(for: Date()), to: calendar.startOfDay(for: expires)).day ?? 0)
-    }
-
     private func devices(_ info: SubscriptionInfo) -> String? {
         guard let limit = info.deviceLimit, limit > 0 else { return nil }
         return info.devicesUsed.map { Lf("%@ из %@", "\($0)", "\(limit)") } ?? "\(limit)"
@@ -87,7 +77,7 @@ final class SubscriptionInfoViewController: FormViewController {
     }
 
     /// А: signed cards — a coloured sign for every value, the links with theirs.
-    private func cards(_ subscription: Subscription) -> [FormSection] {
+    private func signed(_ subscription: Subscription) -> [FormSection] {
         let info = subscription.info
         var facts: [FormRow] = [.symbol("server.rack", .value(title: L("Серверов"), detail: { "\(subscription.nodes.count)" }))]
         if let traffic = MinimalServersViewController.trafficText(info) { facts.append(.symbol("arrow.up.arrow.down", .value(title: L("Трафик"), detail: { traffic }))) }
@@ -99,58 +89,6 @@ final class SubscriptionInfoViewController: FormViewController {
         var sections = [FormSection(L("От провайдера"), facts)]
         let links = links(info).map { link -> FormRow in .link(symbol: link.symbol, title: link.title) { Self.open(link.url) } }
         if !links.isEmpty { sections.append(FormSection(links)) }
-        return sections + description(subscription)
-    }
-
-    /// Б: a hero card of the traffic and the days left, the links as pills;
-    /// В: tiles of the numbers, the links as buttons.
-    private func composed(_ subscription: Subscription, tiles: Bool) -> [FormSection] {
-        let info = subscription.info
-        let share = MinimalServersViewController.trafficShare(info)
-        let days = daysLeft(info)
-        var sections: [FormSection] = []
-        let actions = links(info).map { link in InfoLook.Action(symbol: link.symbol, title: link.title) { Self.open(link.url) } }
-        if tiles {
-            var list: [InfoLook.Tile] = [InfoLook.Tile(symbol: "server.rack", title: L("Серверов"), value: "\(subscription.nodes.count)")]
-            if let days { list.append(InfoLook.Tile(symbol: "calendar", title: L("Осталось"), value: Format.plural(days, L("день"), L("дня"), L("дней")), tint: days < 4 ? .systemRed : .systemGreen)) }
-            if let used = info.usedBytes {
-                list.append(InfoLook.Tile(symbol: "arrow.up.arrow.down", title: L("Трафик"),
-                                          value: info.isLimited ? MinimalServersViewController.trafficText(info) ?? "" : Format.traffic(used),
-                                          share: share, tint: (share ?? 0) > 0.85 ? .systemRed : .systemBlue))
-            }
-            if let devices = devices(info) { list.append(InfoLook.Tile(symbol: "iphone", title: L("Устройства"), value: devices, tint: .systemOrange)) }
-            if let hours = info.updateIntervalHours, hours > 0 {
-                list.append(InfoLook.Tile(symbol: "arrow.clockwise", title: L("Обновлять каждые"), value: Format.plural(hours, L("час"), L("часа"), L("часов")), tint: .systemTeal))
-            }
-            sections.append(FormSection([.plain(height: InfoLook.tilesHeight(list.count)) { InfoLook.tiles(list) }]))
-            sections += description(subscription)
-            if !actions.isEmpty { sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: true)) { InfoLook.actions(actions, tall: true) }])) }
-            return sections
-        }
-        let big: String
-        let unit: String?
-        let caption: String
-        if let used = info.usedBytes {
-            let amount = info.isLimited ? Format.traffic(used, of: info.totalBytes ?? 0).used : Format.traffic(used)
-            let parts = amount.split(separator: " ", maxSplits: 1).map(String.init)
-            big = parts.first ?? ""
-            unit = parts.count > 1 ? parts[1] : nil
-            caption = info.isLimited ? Lf("из %@", Format.traffic(info.totalBytes ?? 0)) : L("без ограничения трафика")
-        } else {
-            big = "\(subscription.nodes.count)"
-            unit = nil
-            caption = L("Серверов")
-        }
-        var chips: [String] = [Lf("Серверов: %@", "\(subscription.nodes.count)")]
-        if let devices = devices(info) { chips.append(Lf("Устройства: %@", devices)) }
-        let note = MinimalServersViewController.expiryText(info)
-        sections.append(FormSection([.custom(height: InfoLook.heroHeight(share: share != nil, chips: true, note: note != nil)) {
-            InfoLook.hero(big: big, unit: unit, caption: caption, share: share, chips: chips, note: note)
-        }]))
-        if !actions.isEmpty { sections.append(FormSection([.plain(height: InfoLook.actionsHeight(tall: false)) { InfoLook.actions(actions, tall: false) }])) }
-        if let hours = info.updateIntervalHours, hours > 0 {
-            sections.append(FormSection([.value(title: L("Обновлять каждые"), detail: { Format.plural(hours, L("час"), L("часа"), L("часов")) })]))
-        }
         return sections + description(subscription)
     }
 }

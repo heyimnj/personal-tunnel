@@ -122,7 +122,6 @@ final class SiteCheckTests: XCTestCase {
         var options = TunnelOptions()
         options.rules = [RoutingRule("a.example", .proxy), RoutingRule("b.example", .direct), RoutingRule("c.example", .block), RoutingRule("2001:db8::/32", .proxy)]
         options.subscriptionHosts = ["panel.example.org", "192.0.2.1"]
-        options.serverHosts = ["b.example.com", "192.0.2.2"]
         let config = try ConfigBuilder.tunnel(subscription: subscription, selected: nil, options: options, probeExit: ProbeExit(port: 34567, username: "u", password: "p")).config
         func look(_ rule: JSONValue) {
             for (key, value) in rule.objectValue ?? [:] {

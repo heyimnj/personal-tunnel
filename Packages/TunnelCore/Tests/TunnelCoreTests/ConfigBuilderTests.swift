@@ -24,9 +24,6 @@ final class ConfigBuilderTests: XCTestCase {
         let group = ConfigBuilder.tunnelSubscription(subscription, selected: "Самый быстрый | Авто", options: options)
         XCTAssertEqual(group.nodes.map(\.id), ["Самый быстрый | Авто"])
         XCTAssertNoThrow(try ConfigBuilder.build(subscription: group, selected: "Самый быстрый | Авто", options: options))
-        var auto = options
-        auto.autoSelect = true
-        XCTAssertEqual(ConfigBuilder.tunnelSubscription(subscription, selected: "Hy2", options: auto).nodes.count, subscription.nodes.count)
     }
 
     /// 3.2.2: an updated subscription restarts the core only when what the tunnel
@@ -66,12 +63,6 @@ final class ConfigBuilderTests: XCTestCase {
         var removed = subscription
         removed.nodes.removeAll { $0.id == "Hy2" }
         XCTAssertNotEqual(ConfigBuilder.runningFingerprint(removed, selected: "Hy2", options: options), original)
-
-        // With automatic selection the tunnel runs every server: any of them counts.
-        var auto = options
-        auto.autoSelect = true
-        XCTAssertNotEqual(ConfigBuilder.runningFingerprint(otherChanged, selected: "Hy2", options: auto),
-                          ConfigBuilder.runningFingerprint(subscription, selected: "Hy2", options: auto))
     }
 
     /// 3.1.6: a subscription's panel goes through the VPN, ahead of every bypass.
@@ -90,16 +81,12 @@ final class ConfigBuilderTests: XCTestCase {
 
     func testSelectorHoldsEveryServerAndStartsOnTheChosenOne() throws {
         let subscription = try subscription()
-        var auto = TunnelOptions()
-        auto.autoSelect = true
-        let config = try ConfigBuilder.build(subscription: subscription, selected: "Hy2", options: auto)
+        let config = try ConfigBuilder.build(subscription: subscription, selected: "Hy2", options: TunnelOptions())
         let outbounds = config["outbounds"]?.arrayValue ?? []
         let selector = outbounds.first { $0["tag"] == "proxy" }
         XCTAssertEqual(selector?["type"], "selector")
-        XCTAssertEqual(selector?["default"], "auto")
-        XCTAssertEqual(selector?["outbounds"], ["auto", "🇺🇸 США-2", "Самый быстрый | Авто", "XHTTP", "Hy2", "Сломанный", "WG"])
-        // Provider groups are servers, not members of the app's own auto group.
-        XCTAssertEqual(outbounds.first { $0["tag"] == "auto" }?["outbounds"], ["🇺🇸 США-2", "XHTTP", "Hy2", "Сломанный", "WG"])
+        XCTAssertEqual(selector?["default"], "Hy2")
+        XCTAssertEqual(selector?["outbounds"], ["🇺🇸 США-2", "Самый быстрый | Авто", "XHTTP", "Hy2", "Сломанный", "WG"])
         XCTAssertEqual(outbounds.last?["type"], "direct")
         XCTAssertEqual(config["endpoints"]?.arrayValue?.count, 1)
         XCTAssertEqual(config.at("inbounds")?[0]?["mtu"], 1280)
@@ -190,7 +177,7 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertFalse(tags.contains("proxy"))
         XCTAssertFalse(tags.contains("auto"))
         // Every server the selector offered can be measured by its tag.
-        for tag in ConfigBuilder.selectableTags(of: subscription) {
+        for tag in subscription.nodes.map(\.id) {
             XCTAssertTrue(tags.contains(tag) || config["endpoints"]?.arrayValue?.contains { $0["tag"]?.stringValue == tag } == true, tag)
         }
         XCTAssertEqual(config.at("route", "final"), "direct")
@@ -205,14 +192,11 @@ final class ConfigBuilderTests: XCTestCase {
         XCTAssertFalse(text.contains("\"detour\":\"proxy\""))
     }
 
-    func testUnknownSelectionFallsBackAndAutoModeUsesTheGroup() throws {
+    func testUnknownSelectionFallsBack() throws {
         let subscription = try subscription()
-        var options = TunnelOptions()
+        let options = TunnelOptions()
         let fallback = try ConfigBuilder.build(subscription: subscription, selected: "нет такого", options: options)
         XCTAssertEqual(fallback["outbounds"]?.arrayValue?.first?["default"], "🇺🇸 США-2")
-        options.autoSelect = true
-        let auto = try ConfigBuilder.build(subscription: subscription, selected: "Hy2", options: options)
-        XCTAssertEqual(auto["outbounds"]?.arrayValue?.first?["default"], "auto")
     }
 
     /// 3.1.10: REALITY servers go out with Chrome's fingerprint where their own lacks the
@@ -320,54 +304,25 @@ final class ConfigBuilderTests: XCTestCase {
             .first { $0["tag"]?.stringValue == ProbeExit.outboundTag })
     }
 
-    /// 3.1.2: with the VPN on, the app's tests of every server leave the tunnel:
-    /// their names resolve outside it and their connections go direct, matched
-    /// before sniffing (by the name the tunnel's DNS gave the address for).
-    func testServerAddressesGoOutsideTheTunnel() throws {
-        let subscription = try subscription()
-        let hosts = ConfigBuilder.serverHosts(of: [subscription])
-        XCTAssertFalse(hosts.isEmpty)
-        XCTAssertEqual(Set(hosts).count, hosts.count)
-        var options = TunnelOptions()
-        options.serverHosts = ["a.example.com", "1.2.3.4", "2001:db8::1", "A.example.com"]
-        let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
-        let rules = config.at("route", "rules")?.arrayValue ?? []
-        XCTAssertEqual(rules[0]["outbound"], "direct")
-        XCTAssertEqual(rules[0]["domain"], ["a.example.com", "a.example.com"])
-        XCTAssertEqual(rules[1]["ip_cidr"], ["1.2.3.4/32", "2001:db8::1/128"])
-        XCTAssertEqual(rules[3]["action"], "sniff")
-        XCTAssertEqual(config.at("dns", "rules")?[0]?["server"], "dns-direct")
-        XCTAssertEqual(config.at("dns", "reverse_mapping"), true)
-        // Without addresses nothing changes.
-        let plain = try ConfigBuilder.build(subscription: subscription, selected: nil, options: TunnelOptions())
-        XCTAssertNil(plain.at("dns", "reverse_mapping"))
-        XCTAssertEqual(plain.at("route", "rules")?[1]?["action"], "sniff")
-    }
-
     /// 5.0 beta 2: a server seldom has IPv6, and an app connected to such an address never tried IPv4.
-    /// Names get none, a public one is refused before `sniff` accepts the connection — but the servers'
-    /// own (they are dialled past the VPN), DNS (answered here) and the owner's own networks.
+    /// Names get none, a public one is refused before `sniff` accepts the connection — but DNS (answered here) and the owner's own networks.
     func testNoIPv6InsideTheTunnel() throws {
         var options = TunnelOptions()
-        options.serverHosts = ["a.example.com", "2001:db8::1"]
         let config = try ConfigBuilder.build(subscription: try subscription(), selected: nil, options: options)
         let rules = config.at("route", "rules")?.arrayValue ?? []
-        XCTAssertEqual(rules[1]["ip_cidr"], ["2001:db8::1/128"])
-        XCTAssertEqual(rules[1]["outbound"], "direct")
-        XCTAssertEqual(rules[2], ["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"], "action": "reject", "no_drop": true])
-        XCTAssertEqual(rules[3]["action"], "sniff")
+        XCTAssertEqual(rules[0], ["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"], "action": "reject", "no_drop": true])
+        XCTAssertEqual(rules[1]["action"], "sniff")
         let dns = config.at("dns", "rules")?.arrayValue ?? []
-        XCTAssertEqual(dns[0], ["domain": ["a.example.com"], "server": "dns-direct"])
-        XCTAssertEqual(dns[1], ["query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"])
+        XCTAssertEqual(dns[0], ["query_type": ["AAAA"], "action": "predefined", "rcode": "NOERROR"])
         // The servers' addresses, resolved outside the tunnel, as before.
         XCTAssertEqual(config.at("route", "default_domain_resolver", "strategy"), "prefer_ipv4")
 
         options.rules = [RoutingRule("2001:db8:5::/48", .proxy), RoutingRule("203.0.113.0/24", .direct)]
         let own = try ConfigBuilder.build(subscription: try subscription(), selected: nil, options: options).at("route", "rules")?.arrayValue ?? []
-        XCTAssertEqual(own[2]["type"], "logical")
-        XCTAssertEqual(own[2]["mode"], "and")
-        XCTAssertEqual(own[2]["action"], "reject")
-        XCTAssertEqual(own[2]["rules"], [["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"]], ["ip_cidr": ["2001:db8:5::/48"], "invert": true]])
+        XCTAssertEqual(own[0]["type"], "logical")
+        XCTAssertEqual(own[0]["mode"], "and")
+        XCTAssertEqual(own[0]["action"], "reject")
+        XCTAssertEqual(own[0]["rules"], [["ip_cidr": ["2000::/3"], "port_range": [":52", "54:"]], ["ip_cidr": ["2001:db8:5::/48"], "invert": true]])
         XCTAssertTrue(own.contains { $0["ip_cidr"] == ["2001:db8:5::/48"] && $0["outbound"] == "proxy" })
     }
 
@@ -384,10 +339,9 @@ final class ConfigBuilderTests: XCTestCase {
     /// tunnel too (without one the extension sets no IPv6 route and it would leak).
     func testTunAlwaysHasAnIPv6Address() throws {
         var options = TunnelOptions()
-        for (bypass, ads, auto) in [(true, true, false), (false, false, true)] {
+        for (bypass, ads) in [(true, true), (false, false)] {
             options.bypassRussia = bypass
             options.adBlocking = ads
-            options.autoSelect = auto
             let config = try ConfigBuilder.build(subscription: try subscription(), selected: nil, options: options)
             for (name, document) in [("tunnel", config), ("kill switch", ConfigBuilder.stackForIncludeAllNetworks(in: config, includeAllNetworks: true))] {
                 let tun = try XCTUnwrap(document["inbounds"]?.arrayValue?.first { $0["type"] == "tun" }, name)
@@ -411,7 +365,7 @@ final class ConfigBuilderTests: XCTestCase {
         let config = try ConfigBuilder.build(subscription: subscription, selected: nil, options: options)
         let rules = config.at("route", "rules")?.arrayValue ?? []
         XCTAssertFalse(rules.contains { $0["outbound"] == "direct" })
-        let hosts = Set(ConfigBuilder.serverHosts(of: [subscription]))
+        let hosts = Set(subscription.nodes.compactMap { $0.address?.host.lowercased() })
         for rule in rules {
             let matched = Set((rule["domain"]?.stringList ?? []) + (rule["ip_cidr"]?.stringList ?? []).map { String($0.split(separator: "/")[0]) })
             XCTAssertTrue(matched.isDisjoint(with: hosts), "a rule names a server: \(rule)")
@@ -562,8 +516,7 @@ final class ConfigBuilderTests: XCTestCase {
         // A group of groups is probed at its first server.
         XCTAssertEqual(subscription.nodes[2].address?.host, "us.example.net")
         XCTAssertEqual(subscription.nodes[1].address?.host, "ee.example.net")
-        var options = TunnelOptions()
-        options.autoSelect = true
+        let options = TunnelOptions()
         let config = try ConfigBuilder.build(subscription: subscription, selected: "Эстония", options: options)
         let text = config.serialized(pretty: false)
         XCTAssertFalse(text.contains("dns-local"))
@@ -575,10 +528,8 @@ final class ConfigBuilderTests: XCTestCase {
         // Shared leaves are written once.
         let tags = objects.compactMap { $0["tag"]?.stringValue }
         XCTAssertEqual(tags.count, Set(tags).count)
-        XCTAssertEqual(object("proxy")?["outbounds"], ["auto", "США", "Эстония", "Лучший"])
-        XCTAssertEqual(object("proxy")?["default"], "auto")
-        // Location groups of one server become that server, so «auto» has them.
-        XCTAssertEqual(object("auto")?["outbounds"], ["США", "Эстония"])
+        XCTAssertEqual(object("proxy")?["outbounds"], ["США", "Эстония", "Лучший"])
+        XCTAssertEqual(object("proxy")?["default"], "Эстония")
         XCTAssertEqual(object("США")?["type"], "vless")
         XCTAssertNil(object("leaf-1"))
         XCTAssertNil(object("leaf-2"))

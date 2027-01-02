@@ -1633,37 +1633,24 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             // PTLab 3.34: its size first, and once: the mock-ups' one came after everything else, and the
             // way into «Порядок серверов» was worked out with the names larger than they are.
             // 2.92 (the owner: the mock-up looked finer): 16.
-            let font = Theme.font(Trial.servers == .off ? 17 : 16, .semibold)
+            let font = Theme.font(16, .semibold)
             if header.title.font != font { header.title.font = font }
             if header.title.text != subscription.name { header.title.text = subscription.name }
-            // With a filter on: shown of all.
             let section = self?.list.sections.first { $0.id == id }
-            if let section, !section.selected.isEmpty {
-                header.count.text = "\(section.nodes.count)/\(subscription.nodes.count)"
-            } else {
-                header.count.text = "\(subscription.nodes.count)"
-            }
             header.pinShown = Prefs.arrangement.isPinned(Arrangement.subscription(id))
             header.setMark(self?.selecting == true ? self?.selectedSubscriptions.contains(id) : nil)
             header.isRefreshing = App.shared.refreshing.value.contains(id)
-            switch Trial.servers {
-            case .strip:
-                var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
-                // 4.0.5 (the owner: servers «vanished» from Quattro, the count still 668): a
-                // filter chip left on hid them, and this line gave no sign of it (the plain
-                // head shows «120/668»). Now: «120 из 668 серверов».
-                if let section, !section.selected.isEmpty {
-                    text = Lf("%@ из %@", "\(section.nodes.count)", text)
-                }
-                if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
-                // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge. 5.0 beta 12 (the owner): as chosen.
-                let tint = self?.list.isBarLit(id) == true ? Theme.accent : Trial.tint(id)
-                header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
-            case .tinted:
-                header.showSummary(Self.headLine(subscription) ?? L("Без лимита"), tint: Trial.tint(id), share: nil, line: nil)
-            case .off:
-                break
+            var text = Format.plural(subscription.nodes.count, L("сервер"), L("сервера"), L("серверов"))
+            // 4.0.5 (the owner: servers «vanished» from Quattro, the count still 668): a
+            // filter chip left on hid them, and this line gave no sign of it (the plain
+            // head shows «120/668»). Now: «120 из 668 серверов».
+            if let section, !section.selected.isEmpty {
+                text = Lf("%@ из %@", "\(section.nodes.count)", text)
             }
+            if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
+            // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge. 5.0 beta 12 (the owner): as chosen.
+            let tint = self?.list.isBarLit(id) == true ? Theme.accent : Trial.tint(id)
+            header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             // Last: the way there starts from everything as it is.
             header.setOrdering(self?.ordering == true ? header.pinShown : nil)
         }
@@ -1733,29 +1720,21 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         let library = App.shared.library
         if case let .network(sign) = autoMark { row.chosenBy = sign } else { row.chosenBy = autoMark == .inUse ? "shuffle" : nil }
         row.check.hide(autoMark == .none || !(library.activeSubscription?.id == subscription.id && library.selectedNodeID(in: subscription) == node.id))
-        // PTLab 2.79 (the owner): the chosen server on the accent.
-        // 2.82 (the owner): swiped, it and its plate deepen on the accent together.
-        let chosen = Trial.cardRows && !row.check.isHidden && !row.plain
-        if Trial.servers != .off, !row.plain {
-            // 2.92 (mock-ups 1 and 4): white servers in the subscription's card; the chosen one
-            // outlined in the subscription's colour («strip») or filled with it («tinted»).
-            // PTLab 3.32: the one the VPN goes through — in the accent.
+        if !row.plain {
+            // 2.92 (mock-up 1): white servers in the subscription's card; the chosen one outlined in the
+            // subscription's colour. PTLab 3.32: the one the VPN goes through — in the accent.
             let tint = Trial.tint(subscription.id)
             let picked = !row.check.isHidden
-            let filled = picked && Trial.servers == .tinted
-            row.restColor = filled ? tint : ServerRowView.white
-            row.tileColor = filled ? SurfaceView.blend(tint, .black, 0.18, traits: row.traitCollection) : SurfaceView.container
-            row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
+            row.restColor = ServerRowView.white
+            row.tileColor = SurfaceView.container
+            row.card.layer.borderWidth = picked ? 2 : 0
             let lit = list.isLit(subscription.id, node.id)
             // 5.0 beta 12 (the owner): in the accent as it is chosen, as the subscription's edge.
             row.card.layer.borderColor = (lit ? Theme.accent : tint).resolvedColor(with: list.traitCollection).cgColor
-            let ink: UIColor = filled ? .white : .label
-            if row.name.textColor != ink { row.name.textColor = ink }
-            if picked { row.check.tintColor = filled ? .white : lit ? SurfaceView.liveColour : Theme.accentInk }
+            if row.name.textColor != .label { row.name.textColor = .label }
+            if picked { row.check.tintColor = lit ? SurfaceView.liveColour : Theme.accentInk }
         } else {
-            if Trial.cardRows, !row.plain { row.tileColor = chosen ? ServerRowView.accentDeep : SurfaceView.container }
-            row.restColor = chosen ? ServerRowView.accentRest : nil
-            if !Trial.cardRows { row.card.backgroundColor = row.plain ? .clear : SurfaceView.card }
+            row.restColor = nil
         }
         let ping: (text: String?, color: UIColor)
         row.isTesting = App.shared.latency.isTesting(subscription.id, node.id)
@@ -1770,8 +1749,7 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
         }
         // Set only when it is another one: the label is laid out and drawn again each time.
         if row.ping.text != ping.text { row.ping.text = ping.text }
-        let ink = Trial.servers == .tinted && !row.check.isHidden && !row.plain ? .white : ping.color
-        if row.ping.textColor != ink { row.ping.textColor = ink }
+        if row.ping.textColor != ping.color { row.ping.textColor = ping.color }
         // Last: the way there starts from everything as it is.
         row.setOrdering(ordering ? isPinnedInOrder(subscription.id, node.id) : nil)
     }
@@ -1880,17 +1858,11 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                 guard !shown.isEmpty else { return nil }
                 found.insert(subscription.id)
             }
-            // 2.90 («strip»): the traffic is in the head already.
-            let inHead = Trial.servers == .strip
             var section = ServerListView.Section(id: subscription.id, standalone: subscription.isStandalone, nodes: shown.map(\.id),
-                                                 tags: tags, selected: selected,
-                                                 traffic: inHead ? nil : Self.trafficText(subscription.info), expiry: inHead ? nil : Self.expiryText(subscription.info),
-                                                 note: subscription.providerNote)
-            // PTLab 2.81 (the owner): the ring opens with the rest of the info, only with a limit.
-            if Trial.ring { section.share = Self.trafficShare(subscription.info) }
-            // 2.92: the head as tall as it needs.
-            if inHead { section.head = SubscriptionHeaderView.stripHead(share: Self.trafficShare(subscription.info), line: Self.headLine(subscription)) }
-            if Trial.servers != .off { section.accent = Trial.tint(subscription.id) }
+                                                 tags: tags, selected: selected, note: subscription.providerNote)
+            // 2.92: the head as tall as it needs, the traffic in it.
+            section.head = SubscriptionHeaderView.stripHead(share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
+            section.accent = Trial.tint(subscription.id)
             return section
         }
         searchFound = found
@@ -2041,12 +2013,6 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             return
         }
         Clipboard.copySecret(text)
-    }
-
-    /// «Редактировать» on a subscription: its name and the order of its servers.
-    private func editSubscription(_ id: Int64) {
-        guard let subscription = App.shared.library.subscription(id) else { return }
-        present(SubscriptionEditorViewController.wrapped(subscription) { [weak self] in self?.reload() }, animated: true)
     }
 
     /// «Редактировать»: the full form. 3.1.6: a server Xray-core runs gets it too

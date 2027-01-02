@@ -2,169 +2,46 @@ import TunnelCore
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
-/// PTLab 2.78–2.79 (the owner, 12.12): trial layouts of the modern style; each had its
-/// own switch in the lab menu until it was chosen. 2.79 (the owner's verdict on 2.78): the flat lists of the
-/// servers and the settings are gone — the app's rounded rows stay; what is kept is the
-/// bar of words (Home and Settings only, rounder, at the app's sizes), the servers of an
-/// open subscription in the colour of its card with the chosen one on the accent, and the
-/// traffic ring on the subscription. The classic style sees none of it.
+/// The modern style's own layout, chosen by the owner in PTLab (2.78–3.24): the bar of words, the settings root, the
+/// server panel and the inner pages. 5.0 (the owner, 27.12: all there is in PTLab goes into the beta): the look of both,
+/// PTLab and the app; no `#if LAB` for it. The classic style sees none of it.
 enum Trial {
-    /// A bar of words at the top in place of the tab bar: «Главная · Настройки».
-    enum Bar: String { case off, pill, underline }
-    /// The settings root (2.80: on the app's rounded rows).
-    /// 2.89 (the owner chose mock-ups 2, 3, 4 and 5 of 12.12): each group one capsule —
-    /// «icons» coloured round signs, the value under the name; «mosaic» the group's items as
-    /// cells of one rounded shape; «switches» the theme and ad blocking right in the capsules;
-    /// «labelled» the group's name inside its capsule, signs in soft squares.
-    enum Settings: String { case off, icons, mosaic, switches, labelled }
-
-    static let barKey = "pt.lab.trial.bar"
-    static let settingsKey = "pt.lab.trial.settings"
-    static let cardRowsKey = "pt.lab.trial.cardRows"
-    static let ringKey = "pt.lab.trial.ring"
-
-    /// 2.81 (the owner on 2.80: the underline is perfect): it is what the lab starts with.
-    /// 4.0 (the owner's choice of 13.12): the app has the underline, mock-up 5 of the settings,
-    /// the «strip» server panel and spring «а».
-    /// 5.0 (the owner, 27.12: all there is in PTLab goes into the beta): what is chosen here is the look of
-    /// both, PTLab and the app. No `#if LAB` for it: only something still to be chosen may have one.
-    static var bar: Bar { .underline }
-    static var settings: Settings { .labelled }
     /// PTLab 3.41: «Подключение», «Правила», «Управление подписками» and «Конфиденциальность» by the owner's mock-up
     /// (27.12), in the modern style only: the classic one keeps its own settings and the rules' page as it was.
     /// 5.0 beta 6 (the owner, 29.12: «птл 3.42 … переносить в птб б6»): both, PTLab and the app.
     static var pages: Bool { Prefs.style == .minimal }
     /// 5.0 beta 8 (the owner, 29.12: «Берём всё»): «Сервер для каждой сети», a page of the modern style.
     static var networks: Bool { pages }
-    /// The servers of an open subscription in its card's colour; the chosen one on the accent.
-    static var cardRows: Bool { true }
-    /// 2.81: the ring of used traffic in an open subscription's info (limited ones that report it).
-    /// 2.85 (the owner: «the diagram is not needed after all»): off, no switch.
-    static var ring: Bool { false }
-
-    /// What the root is built from: a change builds the interface again.
-    /// 2.86–2.87 (the owner: the closing «just shuts»): how a subscription closes — the
-    /// spring to shut, and how it lands.
-    enum CloseSpring: String, CaseIterable {
-        /// а — slower, lands with a small bounce of the list below.
-        case soft
-        /// б — slower, stops at shut.
-        case calm
-        /// в — slow and long, a barely-there landing.
-        case slow
-        /// г — quicker, a livelier bounce.
-        case lively
-        /// As in the app (0.36 s, stops dead).
-        case app
-
-        var title: String {
-            switch self {
-            case .soft: return "а · Мягкая с отскоком"
-            case .calm: return "б · Мягкая без отскока"
-            case .slow: return "в · Медленная, лёгкое приземление"
-            case .lively: return "г · Упругая, заметный отскок"
-            case .app: return "Как в приложении"
-            }
-        }
-
-        /// The spring to shut (s); the landing's spring (s) and damping; the list's furthest move (pt).
-        var response: CGFloat {
-            switch self {
-            // 2.89 (the owner: «a little quicker, the very least»): 0.52 → 0.47.
-            case .soft, .calm: return 0.47
-            case .slow: return 0.7
-            case .lively: return 0.44
-            case .app: return 0.36
-            }
-        }
-
-        var landResponse: CGFloat {
-            switch self {
-            case .slow: return 0.42
-            case .lively: return 0.3
-            default: return 0.34
-            }
-        }
-
-        var landRatio: CGFloat {
-            switch self {
-            case .soft: return 0.5
-            case .slow: return 0.7
-            case .lively: return 0.32
-            default: return 1
-            }
-        }
-
-        var bounce: CGFloat {
-            switch self {
-            case .soft: return 6
-            case .slow: return 3
-            case .lively: return 10
-            default: return 0
-            }
-        }
+    /// 2.86–2.87 (the owner: the closing «just shuts»), chosen for 4.0 («а», the soft one): how a subscription
+    /// closes — the spring to shut, and how it lands.
+    enum CloseSpring {
+        /// The spring to shut (s). 2.89 (the owner: «a little quicker, the very least»): 0.52 → 0.47.
+        static let response: CGFloat = 0.47
+        /// The landing's spring (s) and damping; the list's furthest move (pt).
+        static let landResponse: CGFloat = 0.34
+        static let landRatio: CGFloat = 0.5
+        static let bounce: CGFloat = 6
     }
 
-    static let closeSpringKey = "pt.lab.trial.closeSpring"
-    static var closeSpring: CloseSpring { .soft }
+    /// PTLab 3.20–3.24 (the owner chose mock-ups А of 14.12): the rows of the settings pages and the info sheets as
+    /// signed cards, a coloured sign per row, descriptions under «?»; the inner pages and the edit pages the same.
+    /// Off — as the classic style has them.
+    static var cards: Bool { Prefs.style == .minimal }
 
-    /// 2.90 (the owner chose server panel mock-ups 1 and 2 of 13.12; 2.92: 1 and 4): «strip» — a
-    /// closed subscription shows its servers' count and best ping, a coloured edge along the
-    /// card and a thin traffic bar; «tinted» — each subscription's card in a soft colour of its
-    /// own, its server count as a figure, the chosen server filled with the colour.
-    enum Servers: String, CaseIterable { case off, strip, tinted }
-    static let serversKey = "pt.lab.trial.servers"
-    /// PTLab 3.20 (the owner chose mock-ups А, Б, В of 14.12, «settings and info stuff»):
-    /// the rows of the settings pages and the info sheets. «off» — as the classic style has them;
-    /// «cards» (А) — signed cards, a coloured sign per row, descriptions under «?»;
-    /// «single» (Б) — one item, one card, its description under it, the info as a hero card;
-    /// «summary» (В) — the page's switches as pills on top, the info as tiles.
-    enum Forms: String, CaseIterable { case off, cards, single, summary }
-    static let formsKey = "pt.lab.trial.forms"
-
-    /// PTLab 3.22 (the owner, 14.12: «all four variants» of the mock-up of the inner pages):
-    /// the settings' inner pages and the edit pages, on look А. 1 «cards» — signed cards,
-    /// each subscription's actions in its card; 2 «compact» — one line a subscription, sorting
-    /// in segments, fields' names above their values; 3 «big» — big cards, the group's name
-    /// and sign inside its card, actions as pills; 4 «dock» — the main actions in a glass bar
-    /// at the bottom, the rarer groups folded under «Ещё».
-    enum Inner: String, CaseIterable { case cards, compact, big, dock }
-    static let innerKey = "pt.lab.trial.inner"
-    /// The variant in the modern style; nil — the classic one.
-    static var innerOn: Inner? { forms == .cards ? inner : nil }
-    static var inner: Inner {
-        // PTLab 3.23 (the owner chose 1 «cards» for «Управление подписками», 14.12): no
-        // switch any more.
-        .cards
-    }
-    /// PTLab 3.22 (the owner chose А, 14.12): no switch any more. 5.0: in the app too.
-    static var forms: Forms { Prefs.style == .minimal ? .cards : .off }
-    /// Read on every frame of the list's layout (`headerHeight`).
-    static var servers: Servers { .strip }
-
-    /// A subscription's own colour (the «strip» edge and bar, the «tinted» card).
+    /// A subscription's own colour (the edge and the bar of its card).
     static func tint(_ id: Int64) -> UIColor {
         let colors: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPurple, .systemPink, .systemTeal, .systemIndigo]
         return colors[Int(UInt64(bitPattern: id) % UInt64(colors.count))]
-    }
-
-    static var signature: String { "\(bar.rawValue)|\(settings.rawValue)|\(cardRows)|\(ring)" }
-
-    static func set(_ value: Any, for key: String) {
-        UserDefaults.standard.set(value, forKey: key)
-        Prefs.appearanceChanged.fire()
     }
 }
 
 // MARK: - Top bar
 
-/// The words at the top. «pill»: a round outlined capsule, the current word in the accent
-/// on a round capsule of its own. «underline»: the words on the background, a short accent
-/// line with round ends under the current one that follows the swipe.
+/// The words at the top, on the background; a short accent line with round ends under the current one follows
+/// the swipe.
 final class TrialTopBar: UIView {
     static let height: CGFloat = 52
     var onSelect: ((Int) -> Void)?
-    private let look: Trial.Bar
     private let titles: [String]
     private var buttons: [UIButton] = []
     private let capsule = UIView()
@@ -213,7 +90,6 @@ final class TrialTopBar: UIView {
     }
 
     private func placeLine() {
-        guard look != .pill else { return }
         let height: CGFloat = 44
         // Stretched along its way by its speed, up to half again its length.
         let line: CGFloat = 28 + min(16, abs(lineVelocity) * 0.018)
@@ -233,8 +109,7 @@ final class TrialTopBar: UIView {
         return CGFloat(wordCenters.count - 1)
     }
 
-    init(look: Trial.Bar, titles: [String]) {
-        self.look = look
+    init(titles: [String]) {
         self.titles = titles
         super.init(frame: .zero)
         capsule.layer.cornerCurve = .continuous
@@ -250,14 +125,8 @@ final class TrialTopBar: UIView {
             capsule.addSubview(button)
             buttons.append(button)
         }
-        switch look {
-        case .pill:
-            capsule.layer.borderWidth = 1
-            marker.backgroundColor = Theme.accent.withAlphaComponent(0.16)
-        case .underline, .off:
-            // 2.80 (the owner): no capsule behind the words — only the line has round ends.
-            marker.backgroundColor = Theme.accentInk
-        }
+        // 2.80 (the owner): no capsule behind the words — only the line has round ends.
+        marker.backgroundColor = Theme.accentInk
         recolor()
     }
 
@@ -277,7 +146,6 @@ final class TrialTopBar: UIView {
     /// close the page is to it — the nearer, the stronger, fully at the page itself.
     private func recolor() {
         let current = Int(progress.rounded())
-        if look == .pill { capsule.layer.borderColor = UIColor.label.withAlphaComponent(0.14).cgColor }
         // 4.0.1 (the owner: the line should be black on light and white on dark; on some
         // backgrounds the other word could not be read): both from the colour right under
         // the bar — black or white, whichever reads on it; the chosen word keeps the accent
@@ -289,19 +157,17 @@ final class TrialTopBar: UIView {
         let dark = traitCollection.userInterfaceStyle == .dark
         let on = UIColor(hex: Prefs.topBarHex(dark: dark)) ?? ink
         let off = ink.withAlphaComponent(0.5)
-        if look != .pill, marker.backgroundColor != on { marker.backgroundColor = on }
+        if marker.backgroundColor != on { marker.backgroundColor = on }
         for (index, button) in buttons.enumerated() {
             let near = max(0, 1 - abs(progress - CGFloat(index)))
             let eased = near * near * (3 - 2 * near)
             button.setTitleColor(SurfaceView.blend(off, on, eased, traits: traitCollection), for: .normal)
             // 2.85 (the owner): while switching, the word grows a little — the one being
             // reached the most — and is back to its size once the page is there.
-            if look != .pill {
-                let moving = sin(.pi * (progress - progress.rounded(.down)))
-                let scale = 1 + 0.12 * near * moving
-                let transform = CGAffineTransform(scaleX: scale, y: scale)
-                if button.transform != transform { button.transform = transform }
-            }
+            let moving = sin(.pi * (progress - progress.rounded(.down)))
+            let scale = 1 + 0.12 * near * moving
+            let transform = CGAffineTransform(scaleX: scale, y: scale)
+            if button.transform != transform { button.transform = transform }
             if index == current { button.accessibilityTraits.insert(.selected) } else { button.accessibilityTraits.remove(.selected) }
         }
     }
@@ -332,64 +198,34 @@ final class TrialTopBar: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         if let window, abs(convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil).y / max(1, window.bounds.height) - behindY) > 0.001 { refreshBehind() }
-        let widths = buttons.map { ceil(($0.titleLabel?.intrinsicContentSize.width ?? 60) + 36) }
-        switch look {
-        case .pill:
-            let inset: CGFloat = 4
-            let height: CGFloat = 42
-            let total = widths.reduce(0, +) + 2 * inset
-            capsule.frame = CGRect(x: (bounds.width - total) / 2, y: (bounds.height - height) / 2, width: total, height: height)
-            capsule.layer.cornerRadius = height / 2
-            var x = inset
-            var frames: [CGRect] = []
-            for (button, width) in zip(buttons, widths) {
-                let frame = CGRect(x: x, y: inset, width: width, height: height - 2 * inset)
-                button.frame = frame
-                frames.append(frame)
-                x += width
-            }
-            marker.frame = Self.blend(frames, progress)
-            marker.layer.cornerRadius = marker.bounds.height / 2
-            wordCenters = frames.map { capsule.frame.minX + $0.midX }
-        case .underline, .off:
-            // 2.82 (the owner: the bar looked shifted right): the words, not equal slots,
-            // are centred — «Settings» is longer than «Home», so equal slots put more
-            // text right of the middle. A fixed gap between the words; each word's
-            // touch area reaches half the gap either side.
-            let texts = buttons.map { ceil($0.titleLabel?.intrinsicContentSize.width ?? 60) }
-            let gap: CGFloat = 52
-            let height: CGFloat = 44
-            let total = texts.reduce(0, +) + gap * CGFloat(max(0, texts.count - 1))
-            capsule.frame = CGRect(x: floor((bounds.width - total) / 2) - gap / 2, y: (bounds.height - height) / 2, width: total + gap, height: height)
-            capsule.layer.cornerRadius = 0
-            var x = gap / 2
-            var centers: [CGFloat] = []
-            for (button, text) in zip(buttons, texts) {
-                // bounds and center: the word is scaled while switching.
-                button.bounds = CGRect(x: 0, y: 0, width: text + gap, height: height - 6)
-                button.center = CGPoint(x: x + text / 2, y: (height - 6) / 2)
-                centers.append(x + text / 2)
-                x += text + gap
-            }
-            wordCenters = centers.map { capsule.frame.minX + $0 }
-            let low = max(0, min(centers.count - 1, Int(progress.rounded(.down))))
-            let high = min(centers.count - 1, low + 1)
-            let t = progress - CGFloat(low)
-            let center = centers.isEmpty ? 0 : centers[low] + (centers[high] - centers[low]) * t
-            lineTarget = center
-            if lineLink == nil { lineX = center; lineVelocity = 0 }
-            marker.layer.cornerRadius = 2
-            placeLine()
+        // 2.82 (the owner: the bar looked shifted right): the words, not equal slots,
+        // are centred — «Settings» is longer than «Home», so equal slots put more
+        // text right of the middle. A fixed gap between the words; each word's
+        // touch area reaches half the gap either side.
+        let texts = buttons.map { ceil($0.titleLabel?.intrinsicContentSize.width ?? 60) }
+        let gap: CGFloat = 52
+        let height: CGFloat = 44
+        let total = texts.reduce(0, +) + gap * CGFloat(max(0, texts.count - 1))
+        capsule.frame = CGRect(x: floor((bounds.width - total) / 2) - gap / 2, y: (bounds.height - height) / 2, width: total + gap, height: height)
+        capsule.layer.cornerRadius = 0
+        var x = gap / 2
+        var centers: [CGFloat] = []
+        for (button, text) in zip(buttons, texts) {
+            // bounds and center: the word is scaled while switching.
+            button.bounds = CGRect(x: 0, y: 0, width: text + gap, height: height - 6)
+            button.center = CGPoint(x: x + text / 2, y: (height - 6) / 2)
+            centers.append(x + text / 2)
+            x += text + gap
         }
-    }
-
-    private static func blend(_ frames: [CGRect], _ progress: CGFloat) -> CGRect {
-        guard !frames.isEmpty else { return .zero }
-        let low = max(0, min(frames.count - 1, Int(progress.rounded(.down))))
-        let high = min(frames.count - 1, low + 1)
+        wordCenters = centers.map { capsule.frame.minX + $0 }
+        let low = max(0, min(centers.count - 1, Int(progress.rounded(.down))))
+        let high = min(centers.count - 1, low + 1)
         let t = progress - CGFloat(low)
-        let a = frames[low], b = frames[high]
-        return CGRect(x: a.minX + (b.minX - a.minX) * t, y: a.minY, width: a.width + (b.width - a.width) * t, height: a.height)
+        let center = centers.isEmpty ? 0 : centers[low] + (centers[high] - centers[low]) * t
+        lineTarget = center
+        if lineLink == nil { lineX = center; lineVelocity = 0 }
+        marker.layer.cornerRadius = 2
+        placeLine()
     }
 }
 
@@ -424,7 +260,7 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
         return controller
     }()
     private let pager = TrialPager()
-    private lazy var bar = TrialTopBar(look: Trial.bar, titles: [L("Главная"), L("Настройки")])
+    private lazy var bar = TrialTopBar(titles: [L("Главная"), L("Настройки")])
     private var pages: [UIViewController] { [home, settings] }
     private var page = 0
 
@@ -657,18 +493,11 @@ final class TrialRootViewController: UIViewController, UIScrollViewDelegate {
 
 // MARK: - Settings
 
-/// 2.85 (the owner on 2.83: «I asked for joined capsules instead of separate ones, not for
-/// the original look back»): the release's groups, each one capsule.
-/// «capsule» — a group is one round capsule (40 pt corners, far rounder than iOS's), its
-/// rows taller and further in, their values on the right; «strip» — a group is one capsule
-/// across, its items side by side in it, a sign over a short name.
+/// 2.85–2.89 (the owner's choice, mock-up 5 of 12.12): each group of the settings one capsule, its name inside it,
+/// the signs in soft squares.
 enum TrialSettings {
     enum Kind {
         case push
-        /// A switch in the row (the «switches» look).
-        case toggle(get: () -> Bool, set: (Bool) -> Void)
-        /// The theme chosen right in the capsule (the «switches» look).
-        case themes
         /// PTLab 3.23: the row does the thing itself (the backups): no page, no chevron.
         case action
     }
@@ -676,75 +505,59 @@ enum TrialSettings {
     struct Item {
         let symbol: String
         let title: String
-        let short: String
         let value: String
         let tint: UIColor
         var kind: Kind = .push
         let action: () -> Void
     }
 
-    static func build(push: @escaping (UIViewController) -> Void, host: @escaping () -> UIViewController?, rebuild: @escaping () -> Void) -> [FormSection] {
+    static func build(push: @escaping (UIViewController) -> Void, host: @escaping () -> UIViewController?) -> [FormSection] {
         let onOff: (Bool) -> String = { $0 ? L("вкл") : L("выкл") }
         let library = App.shared.library
         let subscriptions = library.subscriptions.filter { !$0.isStandalone }.count
         let theme = ["light": L("Светлая"), "dark": L("Тёмная")][Prefs.theme] ?? L("Системная")
-        let look = Trial.settings
-        func item(_ symbol: String, _ title: String, _ short: String, _ value: String = "", _ tint: UIColor, _ make: @escaping () -> UIViewController) -> Item {
-            Item(symbol: symbol, title: title, short: short, value: value, tint: tint) { push(make()) }
+        func item(_ symbol: String, _ title: String, _ value: String = "", _ tint: UIColor, _ make: @escaping () -> UIViewController) -> Item {
+            Item(symbol: symbol, title: title, value: value, tint: tint) { push(make()) }
         }
-        var appearance = item("paintpalette", L("Внешний вид"), L("Вид"), theme, .systemPurple) { LookViewController() }
-        var ads = item("shield.lefthalf.filled", L("Блокировка рекламы"), L("Реклама"), onOff(Prefs.adBlocking), .systemRed) { AdBlockViewController() }
-        if look == .switches {
-            appearance.kind = .themes
-            ads.kind = .toggle(get: { Prefs.adBlocking }, set: { on in
-                Prefs.adBlocking = on
-                App.shared.networkSettingsChanged()
-            })
-        }
+        let appearance = item("paintpalette", L("Внешний вид"), theme, .systemPurple) { LookViewController() }
+        let ads = item("shield.lefthalf.filled", L("Блокировка рекламы"), onOff(Prefs.adBlocking), .systemRed) { AdBlockViewController() }
         var servers = [
-            item("folder", L("Управление подписками"), L("Подписки"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
-            item("shuffle", L("Автовыбор сервера"), L("Автовыбор"), onOff(App.shared.auto.isOn), .systemTeal) { AutoSelectViewController() },
+            item("folder", L("Управление подписками"), subscriptions > 0 ? "\(subscriptions)" : "", .systemBlue) { SubscriptionsViewController() },
+            item("shuffle", L("Автовыбор сервера"), onOff(App.shared.auto.isOn), .systemTeal) { AutoSelectViewController() },
         ]
         if Trial.networks {
             let set = App.shared.networks.plan.set.count
-            servers.append(item("antenna.radiowaves.left.and.right", L("Сервер для каждой сети"), L("Сети"), set > 0 ? "\(set)" : "", .systemPink) { NetworkServersViewController() })
+            servers.append(item("antenna.radiowaves.left.and.right", L("Сервер для каждой сети"), set > 0 ? "\(set)" : "", .systemPink) { NetworkServersViewController() })
         }
         let groups: [(String, [Item])] = [
             (L("Оформление"), [appearance]),
             // PTLab 3.43 (the owner, 29.12): «Автовыбор сервера» beside the subscriptions; by the approved mock-up the group is «Серверы» then.
             (L("Серверы"), servers),
             (L("Соединение"), [
-                item("wifi", L("Подключение"), L("Сеть"), "", .systemGreen) { NetworkSettingsViewController() },
+                item("wifi", L("Подключение"), "", .systemGreen) { NetworkSettingsViewController() },
                 ads,
-                item("network", "DNS", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
-                item("arrow.triangle.branch", L("Правила"), L("Правила"), Prefs.trafficMode == .rules ? "\(Prefs.ruleGroups.count)" : Prefs.trafficMode.title, .systemOrange) { RulesViewController() },
+                item("network", "DNS", DNSViewController.currentTitle, .systemIndigo) { DNSViewController() },
+                item("arrow.triangle.branch", L("Правила"), Prefs.trafficMode == .rules ? "\(Prefs.ruleGroups.count)" : Prefs.trafficMode.title, .systemOrange) { RulesViewController() },
             ]),
             // PTLab 3.23 (the owner, 14.12: a page for two buttons is too little): the backups
             // are a group of their own under «Соединение», its two rows the actions themselves.
             (L("Резервные копии"), [
-                Item(symbol: "square.and.arrow.up", title: L("Сохранить копию в Файлы"), short: L("Сохранить"), value: "", tint: .systemCyan, kind: .action) {
+                Item(symbol: "square.and.arrow.up", title: L("Сохранить копию в Файлы"), value: "", tint: .systemCyan, kind: .action) {
                     if let host = host() { BackupViewController.export(from: host) }
                 },
-                Item(symbol: "square.and.arrow.down", title: L("Восстановить из файла"), short: L("Восстановить"), value: "", tint: .systemTeal, kind: .action) {
+                Item(symbol: "square.and.arrow.down", title: L("Восстановить из файла"), value: "", tint: .systemTeal, kind: .action) {
                     if let host = host() { BackupViewController.restore(from: host) }
                 },
             ]),
             (L("Прочее"), [
-                item("doc.text.magnifyingglass", L("Журнал службы"), L("Журнал"), "", .systemGray) { ServiceLogViewController() },
-                item("hand.raised", L("Конфиденциальность"), L("Приватность"), "", .systemTeal) { PrivacyViewController() },
-                item("info.circle", L("О приложении"), L("О нас"), "", .systemBrown) { AboutViewController() },
+                item("doc.text.magnifyingglass", L("Журнал службы"), "", .systemGray) { ServiceLogViewController() },
+                item("hand.raised", L("Конфиденциальность"), "", .systemTeal) { PrivacyViewController() },
+                item("info.circle", L("О приложении"), "", .systemBrown) { AboutViewController() },
             ]),
         ]
         var sections: [FormSection] = groups.map { name, items in
-            switch look {
-            case .mosaic:
-                return FormSection([.plain(height: TrialMosaic.height(items.count)) { TrialMosaic(items) }])
-            default:
-                let style: TrialGroup.Style = look == .labelled ? .labelled : look == .switches ? .switches : .icons
-                return FormSection([.plain(height: TrialGroup.height(items, style: style)) { TrialGroup(items, style: style, title: name) }])
-            }
+            FormSection([.plain(height: TrialGroup.height(items)) { TrialGroup(items, title: name) }])
         }
-        _ = rebuild
         sections.append(FormSection([.plain(height: 24) {
             let label = UILabel(AboutViewController.version, font: Theme.font(12.5), color: .tertiaryLabel)
             label.textAlignment = .center
@@ -774,41 +587,26 @@ enum TrialSettings {
     }
 
     /// A pressable row: the content laid in, the tap pushing the item's page.
-    static func pressable(_ item: Item, _ content: UIView, insets: UIEdgeInsets, tappable: Bool = true) -> UIView {
+    static func pressable(_ item: Item, _ content: UIView, insets: UIEdgeInsets) -> UIView {
         let control = TapControl()
         control.pressScale = 1
-        control.ripple = tappable
+        control.ripple = true
         control.rippleCornerRadius = 0
-        if tappable { control.onTap = { Haptics.item(); item.action() } }
+        control.onTap = { Haptics.item(); item.action() }
         control.addSubview(content)
         content.pin(to: control, insets: insets)
-        control.isAccessibilityElement = tappable
+        control.isAccessibilityElement = true
         control.accessibilityLabel = item.value.isEmpty ? item.title : item.title + ", " + item.value
         control.accessibilityTraits = .button
         return control
     }
 }
 
-/// «icons», «switches», «labelled»: a group as one capsule, no lines between its rows.
+/// A group as one capsule, its name on top, no lines between its rows.
 final class TrialGroup: UIView {
-    enum Style { case icons, switches, labelled }
+    static let rowHeight: CGFloat = 50
 
-    static func rowHeight(_ style: Style) -> CGFloat {
-        switch style {
-        case .icons: return 56
-        case .switches: return 52
-        case .labelled: return 50
-        }
-    }
-
-    static func height(_ items: [TrialSettings.Item], style: Style) -> CGFloat {
-        var total: CGFloat = 12
-        if style == .labelled { total += 26 }
-        for item in items {
-            if case .themes = item.kind { total += 52 + 48 } else { total += rowHeight(style) }
-        }
-        return total
-    }
+    static func height(_ items: [TrialSettings.Item]) -> CGFloat { 12 + 26 + CGFloat(items.count) * rowHeight }
 
     /// PTLab 2.97 (the owner: the capsules «cut the eye» — too sharp a colour on light, too
     /// dark on dark): a soft veil of the page under them instead of a solid grey — white
@@ -830,26 +628,20 @@ final class TrialGroup: UIView {
         layer.borderColor = Self.edge.resolvedColor(with: traitCollection).cgColor
     }
 
-    init(_ items: [TrialSettings.Item], style: Style, title: String) {
+    init(_ items: [TrialSettings.Item], title: String) {
         super.init(frame: .zero)
         backgroundColor = Self.fill
         layer.borderWidth = 1 / UIScreen.main.scale
         layer.borderColor = Self.edge.resolvedColor(with: traitCollection).cgColor
-        layer.cornerRadius = min(30, Self.height(items, style: style) / 2)
+        layer.cornerRadius = min(30, Self.height(items) / 2)
         layer.cornerCurve = .continuous
         clipsToBounds = true
-        var views: [UIView] = []
-        if style == .labelled {
-            let label = UILabel(title.uppercased(), font: Theme.font(12, .semibold), color: .secondaryLabel)
-            let holder = UIView()
-            holder.addSubview(label)
-            label.pin(to: holder, insets: UIEdgeInsets(top: 8, left: 20, bottom: 0, right: 20))
-            holder.heightAnchor.constraint(equalToConstant: 26).isActive = true
-            views.append(holder)
-        }
-        for item in items {
-            views.append(contentsOf: Self.row(item, style: style))
-        }
+        let label = UILabel(title.uppercased(), font: Theme.font(12, .semibold), color: .secondaryLabel)
+        let holder = UIView()
+        holder.addSubview(label)
+        label.pin(to: holder, insets: UIEdgeInsets(top: 8, left: 20, bottom: 0, right: 20))
+        holder.heightAnchor.constraint(equalToConstant: 26).isActive = true
+        let views = [holder] + items.map { Self.row($0) }
         let stack = UIStackView(.vertical, spacing: 0, alignment: .fill, views)
         addSubview(stack)
         stack.pin(to: self, insets: UIEdgeInsets(top: 6, left: 0, bottom: 6, right: 0))
@@ -867,135 +659,25 @@ final class TrialGroup: UIView {
         }
     }
 
-    private static func row(_ item: TrialSettings.Item, style: Style) -> [UIView] {
+    private static func row(_ item: TrialSettings.Item) -> UIView {
         let name = UILabel(item.title, font: Theme.font(17))
         name.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let value = UILabel(item.value, font: Theme.font(style == .icons ? 13 : 17), color: .secondaryLabel)
+        let value = UILabel(item.value, font: Theme.font(17), color: .secondaryLabel)
         value.lineBreakMode = .byTruncatingMiddle
-        var parts: [UIView]
-        switch style {
-        case .icons:
-            let circle = UIView()
-            circle.backgroundColor = item.tint
-            circle.layer.cornerRadius = 17
-            let glyph = TrialSettings.sign(item.symbol, size: 15, tint: .white)
-            circle.addSubview(glyph)
-            glyph.pin(to: circle, insets: .zero)
-            let texts = UIStackView(.vertical, spacing: 1, alignment: .leading, item.value.isEmpty ? [name] : [name, value])
-            parts = [TrialSettings.box(34, circle), texts, UIView(), TrialSettings.chevron()]
-        case .labelled:
-            let square = UIView()
-            square.backgroundColor = item.tint.withAlphaComponent(0.14)
-            square.layer.cornerRadius = 9
-            square.layer.cornerCurve = .continuous
-            let glyph = TrialSettings.sign(item.symbol, size: 15, tint: item.tint)
-            square.addSubview(glyph)
-            glyph.pin(to: square, insets: .zero)
-            value.textAlignment = .right
-            if case .action = item.kind {
-                parts = [TrialSettings.box(32, square), name, value]
-            } else {
-                parts = [TrialSettings.box(32, square), name, value, TrialSettings.chevron()]
-            }
-        case .switches:
-            let sign = TrialSettings.box(26, TrialSettings.sign(item.symbol, size: 16))
-            value.textAlignment = .right
-            switch item.kind {
-            case let .toggle(get, set):
-                let toggle = UISwitch()
-                toggle.isOn = get()
-                toggle.onTintColor = Theme.accent
-                toggle.addAction(UIAction { [weak toggle] _ in Haptics.item(); set(toggle?.isOn ?? false) }, for: .valueChanged)
-                let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, UIView(), toggle])
-                let holder = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20), tappable: false)
-                holder.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
-                return [holder]
-            case .themes:
-                let line = UIStackView(.horizontal, spacing: 12, alignment: .center, [sign, name, UIView()])
-                line.isUserInteractionEnabled = false
-                let head = UIView()
-                head.addSubview(line)
-                line.pin(to: head, insets: UIEdgeInsets(top: 0, left: 20, bottom: 0, right: 20))
-                head.heightAnchor.constraint(equalToConstant: 52).isActive = true
-                let options = [("light", L("Светлая")), ("dark", L("Тёмная")), ("system", L("Системная"))]
-                let picker = UISegmentedControl(items: options.map(\.1))
-                picker.selectedSegmentIndex = options.firstIndex { $0.0 == Prefs.theme } ?? 2
-                picker.addAction(UIAction { [weak picker] _ in
-                    Haptics.item()
-                    Prefs.theme = options[max(0, picker?.selectedSegmentIndex ?? 2)].0
-                }, for: .valueChanged)
-                let holder = UIView()
-                holder.addSubview(picker)
-                picker.pin(to: holder, insets: UIEdgeInsets(top: 0, left: 14, bottom: 12, right: 14))
-                holder.heightAnchor.constraint(equalToConstant: 48).isActive = true
-                return [head, holder]
-            case .push, .action:
-                parts = [sign, name, value, TrialSettings.chevron()]
-            }
-        }
+        value.textAlignment = .right
+        let square = UIView()
+        square.backgroundColor = item.tint.withAlphaComponent(0.14)
+        square.layer.cornerRadius = 9
+        square.layer.cornerCurve = .continuous
+        let glyph = TrialSettings.sign(item.symbol, size: 15, tint: item.tint)
+        square.addSubview(glyph)
+        glyph.pin(to: square, insets: .zero)
+        var parts: [UIView] = [TrialSettings.box(32, square), name, value]
+        if item.kind == .push { parts.append(TrialSettings.chevron()) }
         let line = UIStackView(.horizontal, spacing: 12, alignment: .center, parts)
         line.isUserInteractionEnabled = false
-        let control = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: style == .icons ? 14 : 18, bottom: 0, right: 20))
-        control.heightAnchor.constraint(equalToConstant: rowHeight(style)).isActive = true
-        return [control]
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) { fatalError() }
-}
-
-/// «mosaic»: a group as one rounded shape, its items cells inside it, 3 pt apart — one
-/// across; two or three side by side; four as a square.
-final class TrialMosaic: UIView {
-    static let gap: CGFloat = 3
-    static let cell: CGFloat = 86
-    static let single: CGFloat = 58
-
-    static func height(_ count: Int) -> CGFloat {
-        switch count {
-        case 1: return single
-        case 4: return 2 * cell + gap
-        default: return cell
-        }
-    }
-
-    init(_ items: [TrialSettings.Item]) {
-        super.init(frame: .zero)
-        layer.cornerRadius = 28
-        layer.cornerCurve = .continuous
-        clipsToBounds = true
-        let cells = items.map { Self.cell(for: $0, single: items.count == 1) }
-        let rows: [[UIView]] = items.count == 4 ? [Array(cells[0 ..< 2]), Array(cells[2 ..< 4])] : [cells]
-        let lines = rows.map { row -> UIStackView in
-            let line = UIStackView(.horizontal, spacing: Self.gap, alignment: .fill, row)
-            line.distribution = .fillEqually
-            return line
-        }
-        let stack = UIStackView(.vertical, spacing: Self.gap, alignment: .fill, lines)
-        stack.distribution = .fillEqually
-        addSubview(stack)
-        stack.pin(to: self, insets: .zero)
-    }
-
-    private static func cell(for item: TrialSettings.Item, single: Bool) -> UIView {
-        let sign = TrialSettings.sign(item.symbol, size: single ? 16 : 19, tint: item.tint)
-        sign.contentMode = .left
-        let name = UILabel(single ? item.title : item.short, font: Theme.font(single ? 17 : 15.5, .medium))
-        name.adjustsFontSizeToFitWidth = true
-        name.minimumScaleFactor = 0.8
-        let value = UILabel(item.value, font: Theme.font(single ? 17 : 13), color: .secondaryLabel)
-        value.lineBreakMode = .byTruncatingMiddle
-        let content: UIView
-        if single {
-            value.textAlignment = .right
-            content = UIStackView(.horizontal, spacing: 12, alignment: .center, [TrialSettings.box(26, sign), name, value, TrialSettings.chevron()])
-        } else {
-            content = UIStackView(.vertical, spacing: 4, alignment: .leading, [sign, UIView(), name] + (item.value.isEmpty ? [] : [value]))
-        }
-        content.isUserInteractionEnabled = false
-        let control = TrialSettings.pressable(item, content, insets: single ? UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 20)
-                                                                           : UIEdgeInsets(top: 14, left: 16, bottom: 12, right: 12))
-        control.backgroundColor = FormViewController.cellColor
+        let control = TrialSettings.pressable(item, line, insets: UIEdgeInsets(top: 0, left: 18, bottom: 0, right: 20))
+        control.heightAnchor.constraint(equalToConstant: rowHeight).isActive = true
         return control
     }
 
@@ -1009,7 +691,7 @@ final class TrialMosaic: UIView {
 /// cards in the outer settings' veil with the glass hairline and their round corners, its
 /// signs as the outer ones (a soft square in the sign's colour).
 enum InnerLook {
-    static var on: Bool { Trial.forms == .cards }
+    static var on: Bool { Trial.cards }
 
     /// Home's background (its picture, if any) under the table.
     static func background(_ tableView: UITableView, holder: inout UIImageView?) {

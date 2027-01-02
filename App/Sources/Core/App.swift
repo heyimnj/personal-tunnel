@@ -274,9 +274,6 @@ final class App {
     /// A return to the app sooner than this after the last automatic update does
     /// not fetch again (switching between apps).
     static let autoRefreshPause: TimeInterval = 5 * 60
-    /// Each subscription is fetched again when its last update is this old, also
-    /// while the app stays open.
-    static let autoRefreshAge: TimeInterval = 24 * 60 * 60
 
     /// Every remote subscription is fetched, quietly (failures go to the service
     /// log), not while the VPN is coming up or going down: those downloads

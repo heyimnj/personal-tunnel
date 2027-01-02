@@ -888,7 +888,7 @@ final class MinimalConnectionView: UIView {
         var top = max(area.minY, min(bounds.midY - contentHeight / 2, area.maxY - contentHeight))
         // PTLab 2.85 (the owner: with the bar of words on top, the page looked gathered at its
         // top): the button and the capsule a little lower.
-        if Trial.bar != .off { top = min(top + 32, area.maxY - contentHeight) }
+        top = min(top + 32, area.maxY - contentHeight)
 
         button.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         button.center = CGPoint(x: bounds.midX, y: top + side / 2)

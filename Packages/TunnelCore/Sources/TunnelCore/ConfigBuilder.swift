@@ -32,14 +32,6 @@ public struct TunnelOptions: Codable, Equatable, Sendable {
     /// connection with its destination. «info» only for a diagnostic half hour
     /// (`expireDiagnosticLog`), «trace» for «Подробный журнал».
     public var logLevel = "warn"
-    /// Start on the `auto` group (lowest delay) instead of the chosen server.
-    public var autoSelect = false
-    /// Addresses of servers whose traffic leaves the tunnel (3.1.2). 3.3 (PT-06):
-    /// the app no longer fills it — every app's traffic to those addresses went
-    /// around the VPN (a CDN address took whole sites with it). The app's own
-    /// core is bound to the physical interface instead (`probe(…interface:)`).
-    /// Kept as the fallback for a device where that binding does not work.
-    public var serverHosts: [String] = []
     /// Hosts of the subscriptions' addresses (3.1.6): fetched through the VPN even
     /// when the Russian bypass would send them outside it. A panel blocked from
     /// the local network (lvi.su, say) timed out there, so a subscription could
@@ -150,7 +142,6 @@ public struct ProbeExit: Equatable, Codable, Sendable {
 /// in the running tunnel without restarting it.
 public enum ConfigBuilder {
     public static let selectorTag = "proxy"
-    public static let autoTag = "auto"
     public static let probeURL = "https://www.gstatic.com/generate_204"
     /// 3.5.14 (battery): an automatic group tests its servers at most every ten
     /// minutes (sing-box's default, kept until now, is three: a group of sixteen
@@ -250,7 +241,6 @@ public enum ConfigBuilder {
         var endpoints: [JSONValue] = []
         var added: [String: JSONValue] = [:]
         var selectable: [String] = []
-        var leaves: [String] = []
         var mtus: [Int] = []
         let fingerprints = options.ownFingerprints.byTag(nodes, in: subscription.id)
 
@@ -339,7 +329,6 @@ public enum ConfigBuilder {
         for node in own {
             guard let group = try write(node), !selectable.contains(node.id) else { continue }
             selectable.append(node.id)
-            if !group { leaves.append(node.id) }
         }
         var ways = Set(selectable)
         let ruleTags = Set(options.ruleServers.map(\.id))
@@ -382,22 +371,7 @@ public enum ConfigBuilder {
 
         let wanted = options.standbys.isEmpty ? selected : selected.map { RuleServers.tag(.init(subscription: subscription.id, server: $0)) }
         let chosen = wanted.flatMap { id in selectable.contains(id) ? id : nil } ?? selectable[0]
-        // 3.1.6: the `auto` group only with automatic selection: otherwise it tested
-        // every server in the background for nothing.
-        let hasAuto = options.autoSelect && leaves.count > 1
-        var groups = [selector((hasAuto ? [autoTag] : []) + selectable, chosen: hasAuto ? autoTag : chosen)]
-        if hasAuto {
-            groups.append([
-                "type": "urltest",
-                "tag": .string(autoTag),
-                "outbounds": JSONValue(leaves),
-                "url": .string(probeURL),
-                "interval": duration(groupInterval),
-                "tolerance": 150,
-                "idle_timeout": duration(groupIdleTimeout),
-                "interrupt_exist_connections": false,
-            ])
-        }
+        var groups = [selector(selectable, chosen: chosen)]
         let standbys = options.standbys.map(\.id).filter { ways.contains($0) && $0 != chosen }
         if !standbys.isEmpty {
             let near = standbys.prefix(while: RuleServers.reached(from: [chosen], in: added).contains).count
@@ -411,17 +385,6 @@ public enum ConfigBuilder {
             ["protocol": "dns", "action": "hijack-dns"],
         ]
         var dnsRules: [JSONValue] = []
-        let probe = Self.splitHosts(options.serverHosts)
-        if !probe.domains.isEmpty {
-            // Before sniffing: the name is the one the app asked for (the tunnel's
-            // DNS remembers which address it gave), not the SNI a REALITY server
-            // borrows.
-            routeRules.insert(["domain": JSONValue(probe.domains), "outbound": "direct"], at: 0)
-            dnsRules.append(["domain": JSONValue(probe.domains), "server": "dns-direct"])
-        }
-        if !probe.addresses.isEmpty {
-            routeRules.insert(["ip_cidr": JSONValue(probe.addresses), "outbound": "direct"], at: probe.domains.isEmpty ? 0 : 1)
-        }
         let panels = Self.splitHosts(options.subscriptionHosts)
         if !panels.domains.isEmpty || !panels.addresses.isEmpty {
             var rule: [String: JSONValue] = ["outbound": .string(selectorTag)]
@@ -566,9 +529,9 @@ public enum ConfigBuilder {
             "strategy": .string(options.dnsStrategy),
         ]
         if !dnsRules.isEmpty { dns["rules"] = .array(dnsRules) }
-        // Which name each address was given for, so connections to a server's
-        // address are known by the server's name (see `serverHosts`).
-        if !probe.domains.isEmpty || !panels.domains.isEmpty { dns["reverse_mapping"] = true }
+        // Which name each address was given for, so connections to a panel's
+        // address are known by its name.
+        if !panels.domains.isEmpty { dns["reverse_mapping"] = true }
 
         let tun: JSONValue = [
             "type": "tun",
@@ -656,13 +619,12 @@ public enum ConfigBuilder {
     private static let firstResolver = "dns-first-"
 
     /// What the tunnel runs (3.1.6): the chosen server alone (with any servers it
-    /// is made of), unless automatic selection is on. A server is changed by
-    /// reconnecting anyway; keeping every server of a 200-server subscription in
+    /// is made of). A server is changed by reconnecting anyway; keeping every server of a 200-server subscription in
     /// the tunnel cost memory (each outbound, and Xray-core's) and battery (the
     /// `auto` group tested them all in the background). The app tests servers
     /// with its own core.
     public static func tunnelSubscription(_ subscription: Subscription, selected: String?, options: TunnelOptions) -> Subscription {
-        guard !options.autoSelect, subscription.nodes.count > 1 else { return subscription }
+        guard subscription.nodes.count > 1 else { return subscription }
         let chosen = selected.flatMap { id in subscription.nodes.contains { $0.id == id } ? id : nil } ?? subscription.nodes[0].id
         let byID = Dictionary(subscription.nodes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A 1.x group refers to other servers by their tags: those come along.
@@ -689,7 +651,7 @@ public enum ConfigBuilder {
     public static func runningFingerprint(_ subscription: Subscription, selected: String?, options: TunnelOptions) -> String {
         let running = tunnelSubscription(subscription, selected: selected, options: options)
         let chosen = selected.flatMap { id in running.nodes.contains { $0.id == id } ? id : nil } ?? running.nodes.first?.id ?? ""
-        var parts: [JSONValue] = [.string(options.autoSelect ? "auto" : "single"), .string(chosen)]
+        var parts: [JSONValue] = [.string("single"), .string(chosen)]
         // 4.1: the servers of the rules run beside it.
         let nodes = running.nodes.sorted(by: { $0.id < $1.id }) + options.ruleServers.sorted(by: { $0.id < $1.id })
         for node in nodes { parts.append(.array([.string(node.id), node.outbound] + node.members)) }
@@ -767,20 +729,6 @@ public enum ConfigBuilder {
                 "action": "reject", "no_drop": true]
     }
 
-    /// Every server address of the subscriptions, without repeats (3.1.2).
-    public static func serverHosts(of subscriptions: [Subscription]) -> [String] {
-        var seen = Set<String>()
-        var hosts: [String] = []
-        for subscription in subscriptions {
-            for node in subscription.nodes {
-                guard let host = node.address?.host.lowercased(), !host.isEmpty, !seen.contains(host) else { continue }
-                seen.insert(host)
-                hosts.append(host)
-            }
-        }
-        return Array(hosts.prefix(4000))
-    }
-
     /// Names apart from addresses (as /32 and /128).
     static func splitHosts(_ hosts: [String]) -> (domains: [String], addresses: [String]) {
         var domains: [String] = []
@@ -811,8 +759,7 @@ public enum ConfigBuilder {
     /// connected one.
     public static func probe(subscription: Subscription, options: TunnelOptions, interface: String? = nil, exit: ProbeExit? = nil) throws -> JSONValue {
         var config = try build(subscription: subscription, selected: nil, options: options, xrayInstance: XrayBacked.appInstance(subscription.id))
-        let own: Set<String> = [selectorTag, autoTag]
-        config["outbounds"] = .array((config["outbounds"]?.arrayValue ?? []).filter { !own.contains($0["tag"]?.stringValue ?? "") })
+        config["outbounds"] = .array((config["outbounds"]?.arrayValue ?? []).filter { $0["tag"]?.stringValue != selectorTag })
         config["inbounds"] = nil
         config["log"] = ["level": "error"]
         config["dns"] = [
@@ -1113,11 +1060,6 @@ public enum ConfigBuilder {
                               probeExit: ProbeExit? = nil) throws -> (config: JSONValue, xray: JSONValue?) {
         (try build(subscription: subscription, selected: selected, options: options, probeExit: probeExit),
          xrayRuntime(subscription: subscription, options: options))
-    }
-
-    /// Tags the selector offers, in order (without the `auto` group).
-    public static func selectableTags(of subscription: Subscription) -> [String] {
-        subscription.nodes.map(\.id)
     }
 }
 

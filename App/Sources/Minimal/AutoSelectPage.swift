@@ -221,7 +221,7 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
         NSLayoutConstraint.activate([
             search.topAnchor.constraint(equalTo: cell.contentView.topAnchor), search.heightAnchor.constraint(equalToConstant: 44),
             search.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor), search.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
-            pills.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 10), pills.heightAnchor.constraint(equalToConstant: InfoLook.actionsHeight(tall: false)),
+            pills.topAnchor.constraint(equalTo: search.bottomAnchor, constant: 10), pills.heightAnchor.constraint(equalToConstant: InfoLook.actionsHeight),
             pills.leadingAnchor.constraint(equalTo: cell.contentView.leadingAnchor), pills.trailingAnchor.constraint(equalTo: cell.contentView.trailingAnchor),
             pills.bottomAnchor.constraint(equalTo: cell.contentView.bottomAnchor),
         ])
@@ -235,7 +235,7 @@ final class AutoServersViewController: UITableViewController, UITextFieldDelegat
         let row = InfoLook.actions([
             InfoLook.Action(symbol: "checkmark.circle", title: found ? L("Отметить эти") : L("Отметить все")) { [weak self] in self?.pickAll(true) },
             InfoLook.Action(symbol: "circle", title: found ? L("Снять эти") : L("Снять все")) { [weak self] in self?.pickAll(false) },
-        ], tall: false)
+        ])
         pills.addSubview(row)
         row.pin(to: pills)
     }

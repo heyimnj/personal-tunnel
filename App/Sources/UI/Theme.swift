@@ -517,13 +517,6 @@ extension UIView {
             bottomAnchor.constraint(equalTo: other.bottomAnchor, constant: -insets.bottom),
         ])
     }
-
-    static func spacer(_ height: CGFloat) -> UIView {
-        let view = UIView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-        view.heightAnchor.constraint(equalToConstant: height).isActive = true
-        return view
-    }
 }
 
 extension UILabel {

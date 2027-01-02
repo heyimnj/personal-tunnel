@@ -429,10 +429,6 @@ public extension JSONValue {
         return String(decoding: output, as: UTF8.self)
     }
 
-    func serializedData(pretty: Bool = false) -> Data {
-        Data(serialized(pretty: pretty).utf8)
-    }
-
     fileprivate static func format(_ value: Double) -> String {
         if value == value.rounded(), abs(value) < 9.0e15 { return String(Int64(value)) }
         return "\(value)"

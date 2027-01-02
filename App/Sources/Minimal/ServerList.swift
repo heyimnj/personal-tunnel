@@ -50,12 +50,11 @@ struct DisclosureSpring {
         // a slower spring to shut (0.52 s), and at shut it does not stop dead: it carries on
         // a little past (the list below comes up a few points into the gap) and settles back
         // with a small bounce, like a lid that lands.
-        // 2.87 (the owner: «a few variants would be better»): the closing spring is a choice
-        // in the lab menu (`Trial.CloseSpring`); «as in the app» runs the release's below.
-        let feel = Trial.closeSpring
-        if target == 0, closeTime != nil, feel != .app {
-            let response: CGFloat = landed ? feel.landResponse : feel.response
-            let ratio: CGFloat = landed ? feel.landRatio : 1
+        // 2.87–2.89 (the owner): its numbers, `Trial.CloseSpring`.
+        if target == 0, closeTime != nil {
+            typealias Feel = Trial.CloseSpring
+            let response: CGFloat = landed ? Feel.landResponse : Feel.response
+            let ratio: CGFloat = landed ? Feel.landRatio : 1
             let goal: CGFloat = landed ? 0 : -0.05
             let omega = 2 * .pi / response
             let stiffness = omega * omega
@@ -67,45 +66,12 @@ struct DisclosureSpring {
                 value += velocity * h
                 left -= h
             }
-            if !landed, value <= 0 {
-                // Without a bounce it stops at shut, as the release does.
-                if feel.bounce == 0 {
-                    value = 0
-                    velocity = 0
-                    closeTime = nil
-                    return
-                }
-                landed = true
-            }
+            if !landed, value <= 0 { landed = true }
             if landed, abs(value) < 0.0006, abs(velocity) < 0.01 {
                 value = 0
                 velocity = 0
                 closeTime = nil
                 landed = false
-            }
-            return
-        }
-        if target == 0, closeTime != nil {
-            // 3.10.8 (the owner: still a drag at the end — «try a new shape, imitate a
-            // spring»): a real spring again, aimed a little past shut (4 %), and it stops
-            // the moment it gets there — it lands with some speed left, like a lid
-            // shutting, instead of creeping its last points over many frames. About 0.3 s.
-            let response: CGFloat = 0.36
-            let omega = 2 * .pi / response
-            let stiffness = omega * omega
-            let damping = 2 * omega
-            let goal: CGFloat = -0.04
-            var left = min(dt, 1.0 / 30)
-            while left > 0 {
-                let h = min(left, 1.0 / 240)
-                velocity += (stiffness * (goal - value) - damping * velocity) * h
-                value += velocity * h
-                left -= h
-            }
-            if value <= 0 {
-                value = 0
-                velocity = 0
-                closeTime = nil
             }
             return
         }
@@ -973,10 +939,8 @@ final class ServerRowView: SwipeRow {
         host = card
         // PTLab 2.80 (the owner: swiped, the row and its actions ran together): with the
         // rows in the card's colour, a swiped row and its plate each take a colour of their own.
-        if Trial.cardRows || Trial.servers != .off {
-            tileColor = SurfaceView.container
-            onTint = { [weak self] share in self?.showTint(share) }
-        }
+        tileColor = SurfaceView.container
+        onTint = { [weak self] share in self?.showTint(share) }
         check.tintColor = Theme.accentInk
         check.setContentHuggingPriority(.required, for: .horizontal)
         // 3.1.12: a long name gives way (…) and the checkmark stays whole beside it.
@@ -1271,23 +1235,6 @@ final class ServerRowView: SwipeRow {
         return (view, height, layout)
     }
 
-    /// PTLab 2.40: a name cut short takes two lines while the server is held (its
-    /// badges step aside for it); back to one line after.
-    func showWholeName(_ whole: Bool) {
-        if whole {
-            name.layoutIfNeeded()
-            let needed = name.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: name.bounds.height)).width
-            guard needed > name.bounds.width + 0.5 else { return }
-            name.numberOfLines = 2
-            badges.isHidden = true
-        } else {
-            guard name.numberOfLines != 1 else { return }
-            name.numberOfLines = 1
-            badges.isHidden = false
-        }
-        layoutIfNeeded()
-    }
-
     /// PTLab 2.79: the card's colour at rest when it is not the default (the chosen
     /// server on the accent).
     var restColor: UIColor? {
@@ -1296,12 +1243,8 @@ final class ServerRowView: SwipeRow {
     /// The share of the swiped colour the card has now (the plate's own).
     private var tint: CGFloat = 0
 
-    /// PTLab 2.82 (the owner): the chosen server on the accent, and the deeper accent it
-    /// and its plate take together as it is swiped (not a sudden grey).
     /// PTLab 2.92: a server's card in the mock-ups' looks — white in the subscription's grey card.
     static let white = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.17, alpha: 1) : .white }
-    static let accentRest = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.16, traits: $0) }
-    static let accentDeep = UIColor { SurfaceView.blend(SurfaceView.card, Theme.accent, 0.34, traits: $0) }
 
     private func showTint(_ share: CGFloat) {
         guard share != tint, !plain else { return }
@@ -1501,7 +1444,6 @@ final class SubscriptionHeaderView: SwipeRow {
     let tap = TapControl()
     let title = UILabel(font: Theme.font(17, .semibold))
     let pin = UIImageView(image: UIImage(systemName: "pin.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)))
-    let count = UILabel(font: Theme.font(13, .medium), color: .secondaryLabel)
     let chevron = UIImageView(image: UIImage(systemName: "chevron.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
     private var spinner: UIActivityIndicatorView?
     let mark = UIImageView()
@@ -1513,8 +1455,6 @@ final class SubscriptionHeaderView: SwipeRow {
     /// PTLab 3.34: the room of that pin. The pin itself stands over it: it can be seen going
     /// while the row has already given its room away (`OrderFan`).
     private let pinSpace = UIView()
-    /// The count's pill, a plain layer behind it (no masking).
-    private let countPill = UIView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1527,51 +1467,24 @@ final class SubscriptionHeaderView: SwipeRow {
         pinSpace.isHidden = true
         chevron.tintColor = .secondaryLabel
         chevron.setContentHuggingPriority(.required, for: .horizontal)
-        count.textAlignment = .center
-        countPill.layer.cornerRadius = 12
-        countPill.isUserInteractionEnabled = false
         title.lineBreakMode = .byTruncatingTail
         title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         mark.contentMode = .center
         mark.isHidden = true
         mark.setContentHuggingPriority(.required, for: .horizontal)
-        var titled: UIView = title
-        var lead: [UIView] = []
-        var fixedTop = false
-        if Trial.servers != .off {
-            // PTLab 2.92 (the owner's mock-ups 1 and 4): the name over a second line.
-            let names = UIStackView(.vertical, spacing: 1, alignment: .leading, [title, summary])
-            names.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-            titled = names
-            summary.lineBreakMode = .byTruncatingTail
-            countPill.isHidden = true
-        }
-        if Trial.servers == .strip {
-            // «strip»: under the names, a thin traffic bar across and its line under it.
-            count.isHidden = true
-            fixedTop = true
-            track.layer.cornerRadius = 2
-            track.backgroundColor = UIColor.label.withAlphaComponent(0.08)
-            track.isUserInteractionEnabled = false
-            track.addSubview(fill)
-            meterLine.isUserInteractionEnabled = false
-            meterLine.lineBreakMode = .byTruncatingTail
-            for part in [track, meterLine] as [UIView] { sliding.addSubview(part) }
-        }
-        if Trial.servers == .tinted {
-            // «tinted»: a dot of the subscription's colour, its server count as a big figure.
-            dot.layer.cornerRadius = 5
-            dot.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([dot.widthAnchor.constraint(equalToConstant: 10), dot.heightAnchor.constraint(equalToConstant: 10)])
-            lead = [dot]
-            count.font = Theme.font(22, .bold)
-            chevron.isHidden = true
-        }
-        // «strip» shows no count: it does without the label and its pill.
-        let counted = Trial.servers != .strip
-        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark] + lead + [titled, pinSpace, UIView()] + (counted ? [count] : []) + [chevron])
-        if let first = lead.first { row.setCustomSpacing(12, after: first) }
-        if counted { row.setCustomSpacing(12, after: count) }
+        // PTLab 2.92 (the owner's mock-ups 1 and 4): the name over a second line.
+        let titled = UIStackView(.vertical, spacing: 1, alignment: .leading, [title, summary])
+        titled.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        summary.lineBreakMode = .byTruncatingTail
+        // Under the names, a thin traffic bar across and its line under it.
+        track.layer.cornerRadius = 2
+        track.backgroundColor = UIColor.label.withAlphaComponent(0.08)
+        track.isUserInteractionEnabled = false
+        track.addSubview(fill)
+        meterLine.isUserInteractionEnabled = false
+        meterLine.lineBreakMode = .byTruncatingTail
+        for part in [track, meterLine] as [UIView] { sliding.addSubview(part) }
+        let row = UIStackView(.horizontal, spacing: 8, alignment: .center, [mark, titled, pinSpace, UIView(), chevron])
         row.setCustomSpacing(6, after: mark)
         headRow = row
         row.isUserInteractionEnabled = false
@@ -1579,11 +1492,11 @@ final class SubscriptionHeaderView: SwipeRow {
         row.translatesAutoresizingMaskIntoConstraints = false
         let end = row.trailingAnchor.constraint(equalTo: sliding.trailingAnchor, constant: Self.end)
         rowEnd = end
-        // «strip»: the names keep the top 62 pt whatever the head's height; the bar goes under them.
+        // The names keep the top 62 pt whatever the head's height; the bar goes under them.
         NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: fixedTop ? 22 : 20), end,
-            row.topAnchor.constraint(equalTo: sliding.topAnchor, constant: fixedTop ? 2 : 0),
-            fixedTop ? row.heightAnchor.constraint(equalToConstant: 60) : row.bottomAnchor.constraint(equalTo: sliding.bottomAnchor),
+            row.leadingAnchor.constraint(equalTo: sliding.leadingAnchor, constant: 22), end,
+            row.topAnchor.constraint(equalTo: sliding.topAnchor, constant: 2),
+            row.heightAnchor.constraint(equalToConstant: 60),
         ])
         pin.translatesAutoresizingMaskIntoConstraints = false
         sliding.addSubview(pin)
@@ -1592,23 +1505,12 @@ final class SubscriptionHeaderView: SwipeRow {
         ])
         Self.room(pinSpace.widthAnchor.constraint(equalToConstant: ceil(pin.intrinsicContentSize.width)))
         tileRadius = 24
-        guard counted else { return }
-        count.heightAnchor.constraint(equalToConstant: 24).isActive = true
-        Self.room(count.widthAnchor.constraint(greaterThanOrEqualToConstant: 34))
-        // With the count it belongs to: both move with the card.
-        sliding.insertSubview(countPill, at: 0)
-        countPill.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            countPill.leadingAnchor.constraint(equalTo: count.leadingAnchor), countPill.trailingAnchor.constraint(equalTo: count.trailingAnchor),
-            countPill.topAnchor.constraint(equalTo: count.topAnchor), countPill.bottomAnchor.constraint(equalTo: count.bottomAnchor),
-        ])
     }
 
     private weak var headRow: UIStackView?
 
-    /// PTLab 2.90–2.92: the second line; «strip»: the traffic bar and its line; «tinted»: the dot.
+    /// PTLab 2.90–2.92: the second line; the traffic bar and its line.
     let summary = UILabel(font: Theme.font(13), color: .secondaryLabel)
-    private let dot = UIView()
     private let track = UIView()
     private let fill = TrafficFill()
     private let meterLine = UILabel(font: Theme.font(12), color: .secondaryLabel)
@@ -1617,9 +1519,7 @@ final class SubscriptionHeaderView: SwipeRow {
     func showSummary(_ text: String, tint: UIColor, share: CGFloat?, line: String?) {
         if summary.text != text { summary.text = text }
         summary.hide(text.isEmpty)
-        dot.backgroundColor = tint
         fill.show(tint)
-        if Trial.servers == .tinted { count.textColor = tint }
         track.hide(share == nil)
         if meterLine.text != line { meterLine.text = line }
         meterLine.hide(line == nil)
@@ -1628,7 +1528,7 @@ final class SubscriptionHeaderView: SwipeRow {
         setNeedsLayout()
     }
 
-    /// The «strip» head's height: the names, then the bar and its line when there are figures.
+    /// The head's height: the names, then the bar and its line when there are figures.
     static func stripHead(share: CGFloat?, line: String?) -> CGFloat {
         if share != nil { return 98 }
         return line == nil ? ServerListView.headerHeight : 84
@@ -1636,7 +1536,6 @@ final class SubscriptionHeaderView: SwipeRow {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard Trial.servers == .strip else { return }
         let width = sliding.bounds.width
         var y: CGFloat = 62
         if share != nil {
@@ -1654,8 +1553,7 @@ final class SubscriptionHeaderView: SwipeRow {
     /// there, it does not open — so the name keeps its width.
     func setMark(_ selected: Bool?) {
         SelectionMark.apply(selected, to: mark)
-        chevron.hide(selected != nil || Trial.servers == .tinted)
-        if count.superview != nil { headRow?.setCustomSpacing(selected != nil ? 0 : 12, after: count) }
+        chevron.hide(selected != nil)
     }
 
     /// The subscription is being fetched again.
@@ -1667,7 +1565,7 @@ final class SubscriptionHeaderView: SwipeRow {
             let spinner = spinner ?? UIActivityIndicatorView(style: .medium)
             if spinner.superview == nil, let row = headRow {
                 spinner.hidesWhenStopped = true
-                row.insertArrangedSubview(spinner, at: row.arrangedSubviews.firstIndex(of: count) ?? row.arrangedSubviews.firstIndex(of: chevron) ?? 0)
+                row.insertArrangedSubview(spinner, at: row.arrangedSubviews.firstIndex(of: chevron) ?? 0)
                 self.spinner = spinner
             }
             spinner.startAnimating()
@@ -1677,7 +1575,7 @@ final class SubscriptionHeaderView: SwipeRow {
     /// PTLab 3.27: nil — not ordering; otherwise whether the subscription is pinned.
     func setOrdering(_ pinned: Bool?) {
         let change = {
-            let end = pinned == nil ? Self.end : Self.end - (Trial.servers == .tinted ? 12 : 8) - (OrderTools.width - 10)
+            let end = pinned == nil ? Self.end : Self.end - 8 - (OrderTools.width - 10)
             if let rowEnd = self.rowEnd, rowEnd.constant != end { rowEnd.constant = end }
             let inline = self.pinShown && pinned == nil
             if self.pinSpace.isHidden == inline { self.pinSpace.isHidden = !inline }
@@ -1703,10 +1601,6 @@ final class SubscriptionHeaderView: SwipeRow {
     /// `progress`: how open the subscription is, 0…1, straight from the spring.
     func show(progress: CGFloat) {
         chevron.transform = CGAffineTransform(rotationAngle: .pi * progress)
-        // The count in its pill is the release's old head's; the others do not show it.
-        if Trial.servers == .tinted || count.isHidden { return }
-        countPill.backgroundColor = SurfaceView.blend(UIColor.label.withAlphaComponent(0.06), Theme.accent.withAlphaComponent(0.14), progress, traits: traitCollection)
-        count.textColor = SurfaceView.blend(.secondaryLabel, Theme.accentInk, progress, traits: traitCollection)
     }
 }
 
@@ -2172,8 +2066,8 @@ final class SurfaceView: UIView {
         guard flow == nil else { return }
         CarryLook.withoutActions { edge.fillColor = edgeInk }
     }
-    /// The coloured edge shows: the «strip» look, not a lone server.
-    var showsEdge: Bool { Trial.servers == .strip && accent != nil && shownStandalone == false }
+    /// The coloured edge shows: not on a lone server.
+    var showsEdge: Bool { accent != nil && shownStandalone == false }
     /// PTLab 3.0 (the owner: a held subscription's corners were cut and came back on letting
     /// go): the corner its card has now — the lifted card takes the same.
     var shownCornerRadius: CGFloat { min(plate.layer.cornerRadius, plate.bounds.height / 2, plate.bounds.width / 2) }
@@ -2279,22 +2173,15 @@ final class SurfaceView: UIView {
         shownStandalone = standalone
         shownClosing = closing
         header.isHidden = standalone
-        plateColor = standalone ? Self.card : Self.blend(Self.card, Self.container, progress, traits: traitCollection)
         // PTLab 2.79 (the owner): an open subscription keeps its card's colour; its servers share it.
-        if Trial.cardRows || Trial.servers == .strip { plateColor = Self.card }
-        // 2.93: circular corners in «strip», for the edge to lie exactly along them.
-        let curve: CALayerCornerCurve = Trial.servers == .strip && !standalone ? .circular : .continuous
+        plateColor = Self.card
+        // 2.93: circular corners, for the edge to lie exactly along them.
+        let curve: CALayerCornerCurve = standalone ? .continuous : .circular
         if plate.layer.cornerCurve != curve { plate.layer.cornerCurve = curve }
-        if Trial.servers == .tinted, let accent, !standalone {
-            plateColor = Self.blend(MinimalServersViewController.page, accent, 0.13, traits: traitCollection)
-        }
         plate.backgroundColor = plateColor
-        // 3.5.3 (the owner's video): the radius follows the fold, 24 closed to 22
-        // open. It used to change once, at the end of the spring: the closed card
-        // seemed to shrink a little in its last frame as its corners rounded at once.
-        // PTLab 3.4 (the owner: the top corners grew by a pixel or two as it opened): in «strip»
-        // the card keeps its closed corners, 24, all the way open.
-        let radius: CGFloat = standalone || Trial.servers == .strip ? 24 : ((24 - 2 * max(0, min(1, progress))) * 4).rounded() / 4
+        // PTLab 3.4 (the owner: the top corners grew by a pixel or two as it opened): the card keeps its closed
+        // corners all the way open.
+        let radius: CGFloat = 24
         if layer.cornerRadius != radius { layer.cornerRadius = radius; plate.layer.cornerRadius = radius }
         if !standalone { header.show(progress: progress) }
         placePlates()
@@ -2396,7 +2283,7 @@ final class SurfaceView: UIView {
         // whole edge still showing through the fading gap, the head's and the body's): while an
         // open head parts, the card's own edge is gone; the head's and the body's edges meet
         // where the card's was and part, their ends rounding, as the gap opens.
-        let parting = open && pull > 0.5 && Trial.servers == .strip
+        let parting = open && pull > 0.5
         // PTLab 3.13 (the owner: as they met again, the edge blinked): the card's own edge no
         // longer goes away while the head parts — over the head the band and the head's card
         // cover it, and the body's edge lies on it exactly; as they meet, only the head's card
@@ -2460,19 +2347,17 @@ final class SurfaceView: UIView {
         // subscription's information — in the head's card): the head's card takes the
         // description too and ends a gap above the filters; the description goes with it.
         let noteShown = !noteClip.isHidden && noteClip.frame.height > 0.5
-        if Trial.servers == .strip {
-            var first: CGFloat?
-            if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
-            else if noteShown { first = noteClip.frame.maxY + ServerListView.noteRoom }
-            if let first { height = first - Self.bandGap }
-            let scale = window?.screen.scale ?? UIScreen.main.scale
-            height = (height * scale).rounded(.down) / scale
-        }
+        var first: CGFloat?
+        if !filters.isHidden, filters.frame.height > 0.5 { first = filters.frame.minY }
+        else if noteShown { first = noteClip.frame.maxY + ServerListView.noteRoom }
+        if let first { height = first - Self.bandGap }
+        let scale = window?.screen.scale ?? UIScreen.main.scale
+        height = (height * scale).rounded(.down) / scale
         let trim = open ? header.contentHeight - height : 0
         if header.plateTrim != trim { header.plateTrim = trim }
         // The description and the gap under it are the head's to touch.
         header.reach = open && noteShown ? max(0, height + Self.bandGap - header.contentHeight) : 0
-        let noteSlide = open && Trial.servers == .strip && noteShown ? pull : 0
+        let noteSlide = open && noteShown ? pull : 0
         if noteClip.bounds.origin.x != noteSlide {
             noteClip.bounds.origin.x = noteSlide
             noteClip.clipsToBounds = noteSlide == 0
@@ -3656,7 +3541,7 @@ final class ServerListView: UIScrollView {
             // PTLab 2.86: a closing that has landed bounces the list below it a few points (the
             // cards only, PTLab 3.35: the list's length has no part in it).
             if let spring = springs[section.id], spring.landed {
-                let bounce = Trial.closeSpring.bounce
+                let bounce = Trial.CloseSpring.bounce
                 knock += max(-bounce, min(bounce * 0.7, spring.value * bounce * 18))
             }
         }
