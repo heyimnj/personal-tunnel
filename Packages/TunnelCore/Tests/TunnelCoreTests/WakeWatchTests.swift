@@ -103,13 +103,13 @@ final class WakeWatchTests: XCTestCase {
         XCTAssertEqual(watch.sleeps, [0, 0, 1, 0])
     }
 
-    /// Nine looks after a wake that brings nothing, and no more.
+    /// A dozen looks after a wake that brings nothing, and no more.
     func testNothingWithinASecond() {
         var watch = WakeWatch()
         _ = watch.begin(look(100, open, datagrams: true))
         var at = 100.25, looks = 1
         while let next = watch.look(look(at, slept: 9, open, datagrams: true)) { at += next; looks += 1 }
-        XCTAssertEqual(looks, 9)
+        XCTAssertEqual(looks, 13)
         XCTAssertEqual(at, 101.25, accuracy: 0.001)
         // Later than that it is something else.
         XCTAssertNil(watch.look(look(at + 0.25, slept: 9, [], sent: (5, 900))))
@@ -147,9 +147,9 @@ final class WakeWatchTests: XCTestCase {
         var watch = WakeWatch()
         var at = watch.begin(look(0, open)), looks = 1
         while let next = watch.look(look(at, open)) { at += next; looks += 1 }
-        XCTAssertEqual(looks, 40)
-        XCTAssertEqual(at, 10, accuracy: 0.001)
-        XCTAssertNil(watch.look(look(20, open)))
+        XCTAssertEqual(looks, 60)
+        XCTAssertEqual(at, 30, accuracy: 0.001)
+        XCTAssertNil(watch.look(look(35, open)))
         // It slept after all, a long time after the last look.
         XCTAssertNil(watch.look(look(45, slept: 120, [])))
         XCTAssertEqual([watch.tooLate, watch.ended], [1, 0])
@@ -450,16 +450,21 @@ final class WakeLookOnAMacTests: XCTestCase {
         }
     }
 
-    /// While the looks go on, the system holds nothing awake for this process.
+    /// While the looks go on, by the same timer as in the extension, the system holds nothing awake for this process.
     func testLooksHoldNothingAwake() throws {
         let queue = DispatchQueue(label: "looks")
         let timer = DispatchSource.makeTimerSource(queue: queue)
         var looks = 0
-        timer.schedule(deadline: .now(), repeating: WakeWatch.quick, leeway: .milliseconds(10))
-        timer.setEventHandler { looks += 1; _ = WakeLook.now(interface: 1) }
+        func again() { timer.schedule(wallDeadline: .now() + WakeWatch.quick, leeway: .milliseconds(10)) }
+        timer.setEventHandler {
+            looks += 1
+            _ = WakeLook.now(interface: 1)
+            again()
+        }
+        again()
         timer.resume()
         defer { timer.cancel() }
-        usleep(300_000)
+        usleep(500_000)
         let asking = Process(), pipe = Pipe()
         asking.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
         asking.arguments = ["-g", "assertions"]
@@ -467,7 +472,8 @@ final class WakeLookOnAMacTests: XCTestCase {
         try asking.run()
         let text = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         asking.waitUntilExit()
-        XCTAssertGreaterThan(queue.sync { looks }, 3)
+        let count = queue.sync { looks }
+        XCTAssertGreaterThan(count, 5)
         XCTAssertTrue(text.contains("PreventUserIdleSystemSleep"), text)
         XCTAssertFalse(text.contains("pid \(getpid())("), text)
         print("WAKE: assertions of this process:", text.components(separatedBy: "\n").filter { $0.contains("pid \(getpid())(") }.count)

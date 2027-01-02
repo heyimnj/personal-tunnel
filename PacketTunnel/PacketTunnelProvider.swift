@@ -250,11 +250,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         lookAgain(in: wakes.look(WakeLook.now(interface: platform.interface)))
     }
 
-    /// By the clock that stands still while the phone sleeps: the timer neither wakes it nor keeps it awake.
+    /// By the clock on the wall: due while the phone sleeps, the timer does not wake it and goes off as soon as it is up.
     private func lookAgain(in seconds: Double?) {
         guard let seconds else { return }
         let timer = wakeTimer ?? DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + seconds, leeway: .milliseconds(Int(seconds * 200)))
+        timer.schedule(wallDeadline: .now() + seconds, leeway: .milliseconds(Int(seconds * 200)))
         guard wakeTimer == nil else { return }
         timer.setEventHandler { [weak self] in self?.lookForWake() }
         timer.resume()

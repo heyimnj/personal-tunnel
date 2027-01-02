@@ -7,8 +7,8 @@ import Darwin
 /// after each wake, how long the sleeps before them were, and the battery, for the extension's hourly `[wake]` line.
 ///
 /// The system counts the packets of every connection by itself; the extension looks at the counts just before the phone is
-/// asleep and just after it woke. No packet is read and no name or address is kept, nothing goes into the network, and a
-/// look needs the phone awake: the timer behind it stands still in sleep and does not keep the phone from it.
+/// asleep and just after it woke. No packet is read and no name or address is kept, nothing goes into the network, and the
+/// timer behind the looks neither wakes the phone nor keeps it awake: overdue after a sleep, it goes off once the phone is up.
 
 /// One look at the counts.
 public struct WakeLook: Equatable, Sendable {
@@ -200,19 +200,20 @@ extension WakeLook {
 
 /// What the looks around each sleep came to since the last line.
 public struct WakeWatch: Equatable, Sendable {
-    /// Seconds to the next look; closer right after a wake, while who was first is being decided.
+    /// Seconds to the next look before the sleep; for half a second after the wake, while who was first is being decided.
     static let step = 0.25, quick = 0.05
-    /// Looks before the phone is asleep: iOS may take its time over it, or think better of it. Ten seconds, and no more.
-    static let limit = 40
+    /// Looks before the phone is asleep: iOS may take its time over it, or think better of it. Ten seconds of them, then
+    /// one a second up to half a minute, and no more.
+    static let often = 40, limit = 60
     /// What comes later than this after a wake did not cause it.
     static let second = 1.0
     /// More time awake than this between the last look before the sleep and the first after it: what came first is lost.
-    static let late = 0.5
+    static let late = 1.5
 
     private enum State: Equatable, Sendable {
         case idle
-        /// Told to sleep and not asleep yet: the last look, and how many more there may be.
-        case awake(WakeLook, left: Int)
+        /// Told to sleep and not asleep yet: the last look, and how many there have been.
+        case awake(WakeLook, looks: Int)
         /// Woken: the last look before the sleep, the last one after it, when the first of them was, how long the sleep was.
         case woken(base: WakeLook, last: WakeLook, at: Double, asleep: Double, late: Bool)
     }
@@ -237,7 +238,7 @@ public struct WakeWatch: Equatable, Sendable {
     public mutating func begin(_ look: WakeLook) -> Double {
         // Asleep again before the second after the last wake was over.
         if self.look(look) != nil, case let .woken(base, _, _, asleep, _) = state { settle(nil, base, asleep, false) }
-        state = .awake(look, left: WakeWatch.limit)
+        state = .awake(look, looks: 1)
         return WakeWatch.step
     }
 
@@ -246,11 +247,11 @@ public struct WakeWatch: Equatable, Sendable {
         let last: WakeLook
         switch state {
         case .idle: return nil
-        case let .awake(before, left):
+        case let .awake(before, looks):
             last = before
             if new.slept - before.slept < 0.5 {
-                state = .awake(new, left: max(left - 1, 0))
-                return left > 1 ? WakeWatch.step : nil
+                state = .awake(new, looks: looks + 1)
+                return looks < WakeWatch.often ? WakeWatch.step : looks < WakeWatch.limit ? 1 : nil
             }
         case let .woken(base, before, at, asleep, late):
             last = before
@@ -269,7 +270,7 @@ public struct WakeWatch: Equatable, Sendable {
         guard case let .woken(base, _, at, asleep, late) = state else { return nil }
         // A hundredth over, or a clock a little short would cost another look.
         let first = base.first(before: new), passed = new.awake - at + 0.01
-        guard first != nil || passed >= WakeWatch.second else { return passed < WakeWatch.step ? WakeWatch.quick : WakeWatch.step }
+        guard first != nil || passed >= WakeWatch.second else { return passed < 0.5 ? WakeWatch.quick : WakeWatch.step }
         settle(first, base, asleep, late)
         state = .idle
         return nil
