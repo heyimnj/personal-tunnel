@@ -25,6 +25,12 @@ public enum SettingsBackup {
         }
     }
 
+    /// 5.0: what is set now and was not when the copy was made: it goes back to its default. The kill switch never does: a
+    /// copy that says nothing of it does not take the protection off.
+    public static func absent(from copy: [String: Any], of all: [String: Any]) -> [String] {
+        settings(from: all).keys.filter { copy[$0] == nil && $0 != "pt.net.killSwitch" }.sorted()
+    }
+
     /// The library's JSON with the settings added.
     public static func pack(library: Data, settings: [String: Any]) throws -> Data {
         guard var object = try JSONSerialization.jsonObject(with: library) as? [String: Any] else {

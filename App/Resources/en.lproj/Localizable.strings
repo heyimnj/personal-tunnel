@@ -562,7 +562,7 @@
 "нет доступа" = "no access";
 
 /* 3.2.1: privacy */
-"У приложения нет своего сервера. Само оно выходит в сеть только чтобы обновить подписки (по команде, после подключения VPN и один раз после обновления приложения), проверить соединение по кнопке и измерить задержку серверов." = "The app has no server of its own. It goes online by itself only to update subscriptions (when asked, after the VPN connects and once after an app update), check the connection when asked and measure server latency.";
+"У приложения нет своего сервера. Само оно выходит в сеть только чтобы обновить подписки (по команде, по расписанию, после подключения VPN и один раз после обновления приложения), проверить соединение (по кнопке и раз в 45 секунд, пока приложение открыто и VPN включён) и измерить задержку серверов (по команде и для автовыбора)." = "The app has no server of its own. It goes online by itself only to update subscriptions (when asked, on schedule, after the VPN connects and once after an app update), check the connection (when asked, and every 45 seconds while the app is open and the VPN is on) and measure server latency (when asked and for Auto select).";
 "Конфиденциальность" = "Privacy";
 "Что приложение не собирает" = "What the app does not collect";
 "Нет аналитики, телеметрии, рекламы и учётных записей. У приложения нет своего сервера: разработчик ничего не получает." = "No analytics, telemetry, ads or accounts. The app has no server of its own: the developer receives nothing.";
@@ -641,7 +641,7 @@
 "Сервер не сменился без перезапуска (%@), но VPN уже запустился заново на нём." = "The server did not change without a restart (%@), but the VPN has already started again on it.";
 "ПОДПИСКИ" = "SUBSCRIPTIONS";
 "Автообновление подписок" = "Update subscriptions automatically";
-"Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную." = "Subscriptions update themselves once every 24 hours, or every day at the chosen time — the first time the app is opened after it (and while it is open). Off — only by hand.";
+"Подписки обновляются сами раз в 24 часа или каждый день в выбранное время: пока приложение открыто, при следующем открытии или в фоне, когда это разрешит iOS. Выключено — только вручную." = "Subscriptions update themselves once every 24 hours, or every day at the chosen time: while the app is open, the next time it is opened, or in the background when iOS allows it. Off — only by hand.";
 "Конфиг сервера обновлён — переподключиться?" = "Server configuration updated — reconnect?";
 "Соединение прервётся на пару секунд. Без переподключения обновление применится при следующем подключении." = "The connection will drop for a couple of seconds. Without reconnecting, the update takes effect at the next connection.";
 "Переподключиться" = "Reconnect";
@@ -1252,3 +1252,10 @@
 "Как часто VPN ищет сервер быстрее. Пока через него почти ничего не идёт, например ночью, не ищет. Чем реже, тем меньше расход батареи." = "How often the VPN looks for a faster server. While next to nothing goes through it, at night for example, it does not look. The less often, the less battery it takes.";
 "Хранить результаты" = "Keep results";
 "Сколько времени после проверки пинг виден в списках серверов, даже если приложение закрывали. Потом результат исчезает, и сервер нужно проверить снова." = "How long after a test a ping stays in the server lists, even if the app was closed. Then the result goes, and the server has to be tested again.";
+"Сервера «%@» больше нет, а он шёл через другой сервер. Выберите в списке, через какой подключаться." = "The server «%@» is gone, and it went through another server. Choose in the list which one to connect through.";
+"Сервера «%@» больше нет в подписке. После переподключения VPN пойдёт через «%@»." = "The server «%@» is no longer in the subscription. After reconnecting, the VPN will go through «%@».";
+"Сервера «%@» больше нет в подписке. Вместо него выбран «%@»." = "The server «%@» is no longer in the subscription. «%@» is chosen instead.";
+"Файл с подписками повреждён и не прочитался. Добавьте подписки заново или восстановите их из резервной копии." = "The file with the subscriptions is damaged and could not be read. Add the subscriptions again or restore them from a backup.";
+"Ядро не запустилось заново, интернета через VPN нет. Выключите и снова включите VPN." = "The core did not start again, and nothing goes through the VPN. Turn the VPN off and on again.";
+"Автовыбор продолжит работать, но настроить его в «Классике» нельзя. Чтобы выключить его, выберите сервер вручную." = "Auto select goes on working, but it cannot be set up in Classic. To turn it off, choose a server by hand.";
+"«Сервер для каждой сети» в «Классике» не действует." = "“Server for each network” does not work in Classic.";

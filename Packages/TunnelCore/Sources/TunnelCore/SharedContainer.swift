@@ -137,6 +137,10 @@ public enum SharedKey {
     public static let networkTurn = "pt.tunnel.networkTurn"
     /// 5.0 beta 8: whether the extension can read the names of Wi-Fi networks; absent: it has not tried yet.
     public static let networkNames = "pt.tunnel.networkNames"
+    /// 5.0: the core did not start again and the VPN carries nothing; gone as soon as one runs.
+    public static let coreDown = "pt.tunnel.coreDown"
+    /// 5.0: the app's interface is in Russian: the extension's notifications are in the same language.
+    public static let russian = "pt.tunnel.russian"
 }
 
 /// What the extension tells the app at once, if it runs (Darwin notifications: a name and nothing else).
@@ -145,6 +149,8 @@ public enum TunnelNotice {
     public static var autoMoved: String { AppGroup.identifier + ".autoMoved" }
     /// `SharedKey.networkTurn` has another network.
     public static var networkMoved: String { AppGroup.identifier + ".networkMoved" }
+    /// 5.0: `SharedKey.coreDown` is set.
+    public static var coreDown: String { AppGroup.identifier + ".coreDown" }
 }
 
 /// Start options and messages the app sends to the packet tunnel.

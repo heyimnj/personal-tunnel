@@ -286,6 +286,9 @@ final class TunnelController {
         return Date(timeIntervalSince1970: TimeInterval(time.tv_sec) + TimeInterval(time.tv_usec) / 1_000_000)
     }
 
+    /// 5.0: not with no servers: iOS would try over and over.
+    private static var startsItself: Bool { Prefs.autoConnect && App.shared.library.activeSubscription != nil }
+
     /// Writes the app's routing choices into the system configuration.
     /// `keepAlive`: the VPN is on by the owner's wish (being started, or running).
     private func configure(_ manager: NETunnelProviderManager, keepAlive: Bool) {
@@ -314,7 +317,7 @@ final class TunnelController {
             any.interfaceTypeMatch = .any
             manager.onDemandRules = [any]
             manager.isOnDemandEnabled = true
-        } else if Prefs.autoConnect {
+        } else if Self.startsItself {
             manager.onDemandRules = Self.unknownWiFiRules()
             manager.isOnDemandEnabled = true
         } else {
@@ -491,7 +494,7 @@ final class TunnelController {
             stopTunnel(manager)
             return
         }
-        guard Prefs.autoConnect else {
+        guard Self.startsItself else {
             // Otherwise on-demand brings the tunnel straight back.
             manager.isOnDemandEnabled = false
             manager.saveToPreferences { [weak self] _ in

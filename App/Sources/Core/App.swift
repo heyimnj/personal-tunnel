@@ -206,6 +206,13 @@ final class App {
         tunnel.lastError.observe(self, fireNow: false) { [weak self] message in
             if let message { self?.notice.value = message }
         }
+        // 5.0: the lists are empty for a reason.
+        if LibraryStore.spoiled {
+            // Once there is a window to say it in.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.notice.value = L("Файл с подписками повреждён и не прочитался. Добавьте подписки заново или восстановите их из резервной копии.")
+            }
+        }
         if paths == nil {
             notice.value = Lf("Нет доступа к общей группе приложения (%@). Туннель не запустится: проверьте подпись.", "\(AppGroup.identifier)")
         }
@@ -489,7 +496,9 @@ final class App {
         let current = library.activeSubscription
         let previousNode: String? = current.flatMap { library.selectedNodeID(in: $0) }
         let wasAuto = Prefs.autoSelect
-        var changed = current?.id != subscription || previousNode != node
+        // 5.0: the one chosen before is gone, and the tunnel may still run it: the one in its place is a choice too.
+        let wasLost = current.map { library.lostNode(in: $0) != nil } ?? false
+        var changed = current?.id != subscription || previousNode != node || wasLost
         // 5.0 beta 8: the network's own server, in use already: the usual one is not lost by a tap on it.
         if byHand, !changed, case .server? = networks.way { return }
         if byHand {
@@ -655,6 +664,7 @@ final class App {
                     let device = try sendsDeviceData ? SubscriptionService.device(hwid: probe.hwid(device: DeviceIdentity.current())) : nil
                     let fetched = try await SubscriptionService.fetch(url: trimmed, device: device)
                     self.logImport(fetched, name: fetched.title ?? SubscriptionHeaders.fallbackName(url: trimmed))
+                    let wasEmpty = self.library.activeSubscription == nil
                     self.store.update { library in
                         let id = library.allocateID()
                         library.subscriptions.append(Subscription(id: id, name: fetched.title ?? SubscriptionHeaders.fallbackName(url: trimmed), url: trimmed,
@@ -662,6 +672,7 @@ final class App {
                                                                   sendsDeviceIdentity: sendsDeviceData, hwidPerHost: true))
                         if library.activeSubscriptionID == nil { library.activeSubscriptionID = id }
                     }
+                    if wasEmpty { self.firstServersCame() }
                     completion(App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)))
                 } catch {
                     completion(error.localizedDescription)
@@ -672,16 +683,24 @@ final class App {
         do {
             let result = try ContentImporter.parse(trimmed)
             let nodes = NodeAssembler.assemble(result.nodes)
+            let wasEmpty = library.activeSubscription == nil
             store.update { library in
                 let id = library.allocateID()
                 let name = result.suggestedName ?? nodes.first?.name ?? L("Серверы")
                 library.subscriptions.append(Subscription(id: id, name: nodes.count == 1 ? name : Lf("Серверы (%@)", "\(nodes.count)"), nodes: nodes, updatedAt: Date()))
                 if library.activeSubscriptionID == nil { library.activeSubscriptionID = id }
             }
+            if wasEmpty { firstServersCame() }
             completion(App.joined(result.summary, CertificateCheck.summary(nodes)))
         } catch {
             completion(error.localizedDescription)
         }
+    }
+
+    /// 5.0: there is something for iOS to start the VPN on again (`TunnelController.startsItself`).
+    private func firstServersCame() {
+        _ = try? store.writeActiveConfig()
+        if Prefs.autoConnect { tunnel.applySettings() }
     }
 
     /// Messages of an import, one after another (nil when there are none).
@@ -766,6 +785,9 @@ final class App {
                 self.logImport(fetched, name: subscription.name)
                 let running = self.tunnelUses(id)
                 let previous = running ? self.activeFingerprint() : nil
+                // On a network with a server of its own the usual one takes its place by itself.
+                var byNetwork = false
+                if case .server? = self.networks.way { byNetwork = true }
                 self.store.update { library in
                     guard var current = library.subscription(id) else { return }
                     current.nodes = fetched.nodes
@@ -779,6 +801,7 @@ final class App {
                 if let summary = App.joined(fetched.summary, CertificateCheck.summary(fetched.nodes)) { say(summary, 3) }
                 self.noteLostRuleServer(before: subscription)
                 self.noteLostFirstServer(before: subscription)
+                if !byNetwork { self.noteLostServer(before: subscription) }
             } catch let error as URLError where self.tunnel.state.value == .connecting {
                 // 3.3 beta 4: the VPN is coming up under the download: again once it is up.
                 self.retryThroughTunnel.insert(id)
@@ -913,6 +936,27 @@ final class App {
         notice.value = text
     }
 
+    /// 5.0: an update took away the very server in use. Another one is in its place, and that is said on screen; not for a
+    /// server that went through another one first (`Library.lostChained`): there the owner chooses, and nothing goes till then.
+    private func noteLostServer(before: Subscription) {
+        guard let active = library.activeSubscription, active.id == before.id,
+              let lost = library.lostNode(in: active), let was = before.node(lost), let now = library.activeNode else { return }
+        let name = store.label(of: was, in: before).text
+        let text: String
+        if library.lostChained(in: active, by: Prefs.chains) != nil {
+            text = Lf("Сервера «%@» больше нет, а он шёл через другой сервер. Выберите в списке, через какой подключаться.", name)
+        } else if Prefs.autoSelect {
+            // «Автовыбор» chooses, and shows whom.
+            return
+        } else if tunnel.state.value.isOn {
+            text = Lf("Сервера «%@» больше нет в подписке. После переподключения VPN пойдёт через «%@».", name, store.label(of: now, in: active).text)
+        } else {
+            text = Lf("Сервера «%@» больше нет в подписке. Вместо него выбран «%@».", name, store.label(of: now, in: active).text)
+        }
+        core.note(Redactor.redact(text), level: 3)
+        notice.value = text
+    }
+
     /// 5.0 beta 8: or knows a server of it to go over to by itself.
     private func tunnelKnows(_ id: Int64) -> Bool {
         tunnelUses(id) || runningStandbys?.servers.contains { RuleServers.key(ofTag: $0)?.subscription == id } == true
@@ -939,6 +983,8 @@ final class App {
             _ = try? store.writeActiveConfig()
             return
         }
+        // 5.0: nothing can be made until the owner has chosen a server; the VPN goes on as it is.
+        if let active = library.activeSubscription, library.lostChained(in: active, by: Prefs.chains) != nil { return withdrawServerUpdate() }
         guard let now = activeFingerprint() else { return }
         if now == (runningServers ?? previous) {
             if offeredServers != nil { withdrawServerUpdate() }
@@ -1057,7 +1103,17 @@ final class App {
         store.update { $0.remove(subscription: id) }
         forgetOwn { $0.subscription == id }
         networks.serversChanged()
-        if wasActive, tunnel.state.value.isOn { tunnel.stop() } else if knew { reloadTunnel() } else { storeForNextStart() }
+        // 5.0: what is stored for iOS to start by itself must not hold the servers deleted.
+        if library.activeSubscription == nil {
+            store.removeActiveConfig()
+        } else if wasActive, (try? store.writeActiveConfig()) == nil {
+            store.removeActiveConfig()
+        }
+        if wasActive, tunnel.state.value.isOn {
+            tunnel.stop()
+        } else if library.activeSubscription == nil {
+            if Prefs.autoConnect { tunnel.applySettings() }
+        } else if knew { reloadTunnel() } else { storeForNextStart() }
         if let before {
             noteLostRuleServer(before: before)
             noteLostFirstServer(before: before)

@@ -1164,7 +1164,7 @@ final class SubscriptionsViewController: FormViewController {
     }
 
     private var updateNote: FormRow {
-        .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную."))
+        .note(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время: пока приложение открыто, при следующем открытии или в фоне, когда это разрешит iOS. Выключено — только вручную."))
     }
 
     private var updateTime: FormRow {
@@ -1312,6 +1312,8 @@ final class BackupViewController: FormViewController {
                     App.shared.store.update { $0 = library }
                     if let settings {
                         Prefs.settle()
+                        // 5.0: what was not set then goes back to its default.
+                        for key in SettingsBackup.absent(from: settings, of: Prefs.defaults.dictionaryRepresentation()) { Prefs.defaults.removeObject(forKey: key) }
                         for (key, value) in settings { Prefs.defaults.set(value, forKey: key) }
                         Language.apply()
                         Prefs.appearanceChanged.fire()
@@ -1334,7 +1336,7 @@ final class NetworkActivityViewController: FormViewController {
     init() { super.init(title: L("Сетевая активность")) }
 
     override func build() -> [FormSection] {
-        [FormSection(footer: L("У приложения нет своего сервера. Само оно выходит в сеть только чтобы обновить подписки (по команде, после подключения VPN и один раз после обновления приложения), проверить соединение по кнопке и измерить задержку серверов."), [
+        [FormSection(footer: L("У приложения нет своего сервера. Само оно выходит в сеть только чтобы обновить подписки (по команде, по расписанию, после подключения VPN и один раз после обновления приложения), проверить соединение (по кнопке и раз в 45 секунд, пока приложение открыто и VPN включён) и измерить задержку серверов (по команде и для автовыбора)."), [
             .value(title: L("Обновление подписок"), detail: { L("по запросу") }),
             .value(title: L("Проверка соединения"), detail: { "www.gstatic.com" }),
             .value(title: L("Пинг серверов"), detail: { L("URL-тест через сервер") }),

@@ -301,6 +301,17 @@ public struct Library: Codable, Hashable, Sendable {
         return subscription.nodes.first?.id
     }
 
+    /// 5.0: the server chosen in a subscription that is in it no more; nil: it is there, or none was chosen.
+    public func lostNode(in subscription: Subscription) -> String? {
+        selectedNodes[String(subscription.id)].flatMap { subscription.node($0) == nil ? $0 : nil }
+    }
+
+    /// 5.0: the same of one that went through another server first. The one in its place would see the address it was not
+    /// to see: nothing goes until the owner chooses.
+    public func lostChained(in subscription: Subscription, by chains: ServerChains) -> String? {
+        lostNode(in: subscription).flatMap { chains[.init(subscription: subscription.id, server: $0)] == nil ? nil : $0 }
+    }
+
     public var activeNode: ServerNode? {
         guard let subscription = activeSubscription, let id = selectedNodeID(in: subscription) else { return nil }
         return subscription.node(id)

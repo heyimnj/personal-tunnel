@@ -501,7 +501,7 @@ final class ClassicSettingsViewController: ClassicPage {
             menu(L("Время обновления"), Prefs.subscriptionUpdateOptions, String(Prefs.subscriptionUpdateHour)) {
                 Prefs.subscriptionUpdateHour = Int($0) ?? SubscriptionSchedule.everyDay
             },
-            Classic.body(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время — при первом открытии приложения после него (и пока оно открыто). Выключено — только вручную."), 12, .regular, .secondaryLabel, lines: 0),
+            Classic.body(L("Подписки обновляются сами раз в 24 часа или каждый день в выбранное время: пока приложение открыто, при следующем открытии или в фоне, когда это разрешит iOS. Выключено — только вручную."), 12, .regular, .secondaryLabel, lines: 0),
         ], spacing: 14))
         content.addArrangedSubview(section(L("ПОДКЛЮЧЕНИЕ"), ([
             toggle(L("Автоподключение в неизвестных Wi-Fi"), Prefs.autoConnect) { Prefs.autoConnect = $0; App.shared.tunnel.applySettings() },

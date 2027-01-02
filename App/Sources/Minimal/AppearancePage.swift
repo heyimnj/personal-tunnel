@@ -290,6 +290,16 @@ class LookPage: FormViewController {
 }
 
 final class LookViewController: LookPage {
+    /// 5.0: the classic style has no pages for «Автовыбор» and «Сервер для каждой сети»: said as it comes on.
+    private static func change(to style: InterfaceStyle) {
+        let hadPlan = style == .classic && Prefs.style != .classic && !App.shared.store.plan.set.isEmpty
+        let hadAuto = style == .classic && Prefs.style != .classic && Prefs.autoSelect
+        Prefs.style = style
+        let text = App.joined(hadAuto ? L("Автовыбор продолжит работать, но настроить его в «Классике» нельзя. Чтобы выключить его, выберите сервер вручную.") : nil,
+                              hadPlan ? L("«Сервер для каждой сети» в «Классике» не действует.") : nil)
+        if let text { DispatchQueue.main.async { App.shared.notice.value = text } }
+    }
+
     init() { super.init(title: L("Внешний вид"), draft: LookDraft(), dark: Prefs.editingDark, width: 132) }
 
     override func build() -> [FormSection] {
@@ -298,7 +308,7 @@ final class LookViewController: LookPage {
         return [
             FormSection(L("Раскладка"), [
                 .symbol("rectangle.on.rectangle", .picker(title: L("Интерфейс"), options: [("modern", L("Современный")), ("classic", L("Классика"))], get: { Prefs.style.rawValue },
-                                                          set: { Prefs.style = InterfaceStyle(rawValue: $0) ?? .minimal })),
+                                                          set: { Self.change(to: InterfaceStyle(rawValue: $0) ?? .minimal) })),
                 .symbol("list.bullet", .picker(title: L("Панель серверов"), options: [("header", L("Заголовок слева")), ("bottom", L("Действия снизу")), ("search", L("Поиск в шапке"))],
                                                get: { Prefs.serversLayout }, set: { Prefs.serversLayout = $0 })),
                 .note(L("«Заголовок слева» — заголовок и кнопки сверху; «Действия снизу» — кнопки в панели внизу; «Поиск в шапке» — поиск сверху, сортировка сегментами.")),

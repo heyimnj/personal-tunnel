@@ -516,6 +516,37 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(restored["personal.glassOpacity"] as? Double, 0.4)
         XCTAssertNil(SettingsBackup.unpack(library), "a backup from before")
     }
+
+    func testWhatTheCopyDoesNotHaveGoesBackToItsDefault() {
+        let now: [String: Any] = ["pt.autoSelect": true, "personal.theme": "dark", "pt.net.killSwitch": true, "pt.appLock": true, "pt.migrated.v1": true, "AppleLanguages": ["ru"]]
+        XCTAssertEqual(SettingsBackup.absent(from: ["personal.theme": "light"], of: now), ["pt.autoSelect"])
+        XCTAssertEqual(SettingsBackup.absent(from: now, of: now), [])
+    }
+}
+
+final class LostServerTests: XCTestCase {
+    private func node(_ id: String) -> ServerNode {
+        ServerNode(id: id, name: id, outbound: .object(["type": .string("trojan"), "tag": .string(id)]))
+    }
+
+    func testTheChosenServerIsGone() {
+        var library = Library()
+        library.subscriptions = [Subscription(id: 1, name: "S", nodes: [node("a"), node("b")])]
+        XCTAssertNil(library.lostNode(in: library.subscriptions[0]), "none was chosen")
+        library.select(node: "b", in: 1)
+        XCTAssertNil(library.lostNode(in: library.subscriptions[0]))
+        library.replace(Subscription(id: 1, name: "S", nodes: [node("a"), node("c")]))
+        let now = library.subscriptions[0]
+        XCTAssertEqual(library.lostNode(in: now), "b")
+        XCTAssertEqual(library.selectedNodeID(in: now), "a")
+        var chains = ServerChains()
+        XCTAssertNil(library.lostChained(in: now, by: chains))
+        chains[.init(subscription: 1, server: "b")] = .init(subscription: 1, server: "c")
+        XCTAssertEqual(library.lostChained(in: now, by: chains), "b")
+        // Chosen by hand, the one in its place too.
+        library.select(node: "a", in: 1)
+        XCTAssertNil(library.lostChained(in: now, by: chains))
+    }
 }
 
 final class KeptPingsTests: XCTestCase {

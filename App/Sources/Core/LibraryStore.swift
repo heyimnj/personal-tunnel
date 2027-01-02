@@ -19,6 +19,8 @@ final class LibraryStore {
     /// empty library over the real one. Now nothing is written until it is read; it is
     /// read again as soon as the phone is unlocked or the app comes forward.
     private(set) var unread = false
+    /// 5.0: the file was there and is not a library: kept aside, and the lists begin empty. Said on screen.
+    private(set) static var spoiled = false
 
     init(paths: SharedPaths?) {
         self.paths = paths
@@ -64,6 +66,7 @@ final class LibraryStore {
             let aside = paths.library.deletingLastPathComponent().appendingPathComponent("library-unreadable.json")
             try? files.removeItem(at: aside)
             try? files.moveItem(at: paths.library, to: aside)
+            spoiled = true
             return .missing
         }
         return .loaded(value)
@@ -353,6 +356,7 @@ final class LibraryStore {
 
     private func isChained(in current: Library) -> Bool {
         guard let subscription = current.activeSubscription, let node = current.selectedNodeID(in: subscription) else { return false }
+        if current.lostChained(in: subscription, by: Prefs.chains) != nil { return true }
         return Prefs.chains[.init(subscription: subscription.id, server: node)] != nil
     }
 
@@ -393,6 +397,9 @@ final class LibraryStore {
         guard let subscription = current.activeSubscription else {
             throw ImportError(L("Сначала добавьте сервер или подписку."))
         }
+        if way != .direct, let lost = current.lostChained(in: subscription, by: Prefs.chains) {
+            throw ImportError(Lf("Сервера «%@» больше нет, а он шёл через другой сервер. Выберите в списке, через какой подключаться.", lost))
+        }
         var options = tunnelOptions(on: subscription, in: current, way: way)
         let selected = current.selectedNodeID(in: subscription)
         if choosesItself(in: current, way: way) {
@@ -405,6 +412,13 @@ final class LibraryStore {
         // kill switch is on; the extension drops it when iOS holds the switch off.
         let made = try ConfigBuilder.tunnel(subscription: running, selected: selected, options: options, probeExit: Prefs.probeExit)
         return (made.config, made.xray, options.rules)
+    }
+
+    /// 5.0: there is nothing for the tunnel to run any more: iOS must not start it on servers that were deleted.
+    func removeActiveConfig() {
+        guard let paths else { return }
+        for url in [paths.activeConfig, paths.activeXrayConfig] { try? FileManager.default.removeItem(at: url) }
+        NetworkWays.remove(from: paths)
     }
 
     /// Writes it for the tunnel. Returns its text.

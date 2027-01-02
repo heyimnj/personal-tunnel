@@ -4,7 +4,9 @@ import Foundation
 import Libbox
 import Network
 import NetworkExtension
+import notify
 import TunnelCore
+import UserNotifications
 
 /// Runs the sing-box core inside the Network Extension.
 ///
@@ -100,6 +102,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                 self.event("запуск, ядро \(core), сборка \(build)")
                 self.log("ядро расширения: \(core)")
                 self.startMemoryLog()
+                self.watchDisplay()
                 completionHandler(nil)
             } catch {
                 let message = Redactor.redact(error.localizedDescription)
@@ -233,6 +236,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         queue.async { if !self.stopping { self.networks?.woke() } }
     }
 
+    /// 5.0 (as sing-box's own client does): iOS says «sleep» far more often than «wake», and the core went on as if the iPhone
+    /// slept: the provider's groups hardly tested their servers. The display coming on tells it otherwise.
+    private func watchDisplay() {
+        guard displayToken == NOTIFY_TOKEN_INVALID else { return }
+        notify_register_dispatch("com.apple.iokit.hid.displayStatus", &displayToken, queue) { [weak self] token in
+            var state: UInt64 = 0
+            guard notify_get_state(token, &state) == UInt32(NOTIFY_STATUS_OK), state == 1, let self, !self.stopping else { return }
+            self.commandServer?.wakeNow()
+        }
+    }
+
+    private func stopWatchingDisplay() {
+        guard displayToken != NOTIFY_TOKEN_INVALID else { return }
+        notify_cancel(displayToken)
+        displayToken = NOTIFY_TOKEN_INVALID
+    }
+
     // MARK: Core
 
     private func start(options: [String: NSObject]?) throws {
@@ -357,6 +377,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     /// What the running core was loaded from: the configuration, Xray's part, the
     /// diagnostic log's state and the kill switch (4.0.3).
     private var loadedKey: Int?
+    /// 5.0: a reload has closed the core and none runs.
+    private var coreDown = false
+    /// 5.0: the display's state (`watchDisplay`).
+    private var displayToken: Int32 = NOTIFY_TOKEN_INVALID
 
     private func key(of read: Stored.Read) -> Int {
         var hasher = Hasher()
@@ -370,6 +394,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func loaded(_ configuration: Configuration) {
         loadedKey = configuration.key
+        coreDown = false
+        AppGroup.defaults.removeObject(forKey: SharedKey.coreDown)
         networks?.loaded = configuration.ground
     }
 
@@ -387,6 +413,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let message = Redactor.redact(error.localizedDescription)
         AppGroup.defaults.set(message, forKey: SharedKey.lastTunnelError)
         event("перезагрузка не удалась: \(message)")
+        tell(.networkFailed)
         cancelTunnelWithError(TunnelError(message).bridged)
     }
 
@@ -554,10 +581,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
                     return
                 }
                 self?.queue.async {
-                    guard let self, !self.stopping, self.xray != nil, name != self.xrayInterface, let name else { return }
+                    // 5.0: nor is one that did not start left at that.
+                    guard let self, !self.stopping, self.xrayRuntime != nil, name != self.xrayInterface || self.xray == nil, let name else { return }
                     self.xrayInterface = name
                     self.event("сеть сменилась (\(name)): перезапуск Xray-core")
-                    try? self.startXray(paths)
+                    self.restartXray(paths)
                 }
             }
             monitor.start(queue: DispatchQueue(label: "personaltunnel.xray-path", qos: .utility))
@@ -565,6 +593,20 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             _ = first.wait(timeout: .now() + 2)
         }
         return xrayInterface ?? xrayPath.map { PacketTunnelProvider.physical($0.currentPath) } ?? nil
+    }
+
+    /// 5.0: one that did not start is tried again twice, and at the next change of the network (`watchPath`).
+    private func restartXray(_ paths: SharedPaths, left: Int = 2) {
+        do {
+            try startXray(paths)
+        } catch {
+            event(error.localizedDescription)
+            guard left > 0 else { return }
+            queue.asyncAfter(deadline: .now() + 5) { [weak self] in
+                guard let self, !self.stopping, self.xrayRuntime != nil, self.xray == nil else { return }
+                self.restartXray(paths, left: left - 1)
+            }
+        }
     }
 
     private func stopWatchingPath() {
@@ -591,7 +633,14 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         reasserting = true
         defer { reasserting = false }
         let configuration = try configuration(read)
-        try run(configuration, paths: paths)
+        do {
+            try run(configuration, paths: paths)
+        } catch {
+            // 5.0: no core runs now. The same configuration asked for again must not pass for the running one.
+            loadedKey = nil
+            coreDown = true
+            throw error
+        }
         loaded(configuration)
         // What the previous instance held goes back to the system now, not at the
         // next collection: every reload added about 2 MiB on the device.
@@ -599,6 +648,41 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         PtbridgeFreeMemory()
         #endif
         return true
+    }
+
+    /// 5.0: a reload nobody asked for (`endDiagnosticLogIfDue`, `idleBurn`). When it leaves no core, one more try a moment
+    /// later, and then the owner is told; the VPN stays on, or everything would go past it. False: it failed.
+    private func reloadByItself(_ failed: (String) -> String) -> Bool {
+        do {
+            try reload()
+            return true
+        } catch {
+            log(failed(error.localizedDescription), level: .warn)
+            guard coreDown else { return false }
+            event("перезагрузка не удалась: \(error.localizedDescription)")
+            queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let self, !self.stopping, self.coreDown else { return }
+                do {
+                    try self.reload()
+                    self.event("перезагрузка конфигурации")
+                } catch {
+                    self.event("перезагрузка не удалась: \(error.localizedDescription)")
+                    AppGroup.defaults.set(true, forKey: SharedKey.coreDown)
+                    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(TunnelNotice.coreDown as CFString), nil, nil, true)
+                    self.tell(.coreDown)
+                }
+            }
+            return false
+        }
+    }
+
+    /// 5.0: by a notification, as the app may be closed.
+    private func tell(_ alert: TunnelAlert) {
+        let russian = AppGroup.defaults.object(forKey: SharedKey.russian) as? Bool ?? true
+        let content = UNMutableNotificationContent()
+        content.title = alert.title(russian: russian)
+        content.body = alert.body(russian: russian)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: alert.rawValue, content: content, trigger: nil))
     }
 
     /// Called by the core when it stops itself.
@@ -613,6 +697,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
 
     private func shutDown() {
         networks?.stop()
+        stopWatchingDisplay()
         memoryTimer?.cancel()
         memoryTimer = nil
         earlyTrafficTimer?.cancel()
@@ -687,12 +772,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard logLevel == "info" else { return }
         let until = AppGroup.defaults.double(forKey: SharedKey.diagnosticLogUntil)
         guard until <= Date().timeIntervalSince1970 else { return }
-        do {
-            try reload()
-            event("подробный отчёт выключен: прошло 30 минут")
-        } catch {
-            log("подробный отчёт: \(error.localizedDescription)", level: .warn)
-        }
+        if reloadByItself({ "подробный отчёт: \($0)" }) { event("подробный отчёт выключен: прошло 30 минут") }
     }
 
     /// 3.12.1 (battery): once an hour, on the memory timer (no wake-up of its own),
@@ -772,11 +852,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         let line = load.line(fault, details: details)
         event(line)
         log(line, level: .warn)
-        do {
-            try reload()
-        } catch {
-            log(CoreText.f("перезапуск ядра: %@", error.localizedDescription), level: .warn)
-        }
+        _ = reloadByItself { "перезапуск ядра: \($0)" }
         // 4.0.2: the old core's memory handed back at once, so the runtime is under its
         // soft limit again (in the owner's log the restart left it above, still collecting).
         #if TUNNEL_XRAY
