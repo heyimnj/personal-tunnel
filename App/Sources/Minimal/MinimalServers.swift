@@ -1747,7 +1747,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
             row.tileColor = filled ? SurfaceView.blend(tint, .black, 0.18, traits: row.traitCollection) : SurfaceView.container
             row.card.layer.borderWidth = picked && Trial.servers == .strip ? 2 : 0
             let lit = list.isLit(subscription.id, node.id)
-            row.card.layer.borderColor = (lit ? SurfaceView.liveColour : tint).resolvedColor(with: list.traitCollection).cgColor
+            // 5.0 beta 12 (the owner): in the accent as it is chosen, as the subscription's edge.
+            row.card.layer.borderColor = (lit ? Theme.accent : tint).resolvedColor(with: list.traitCollection).cgColor
             let ink: UIColor = filled ? .white : .label
             if row.name.textColor != ink { row.name.textColor = ink }
             if picked { row.check.tintColor = filled ? .white : lit ? SurfaceView.liveColour : Theme.accentInk }

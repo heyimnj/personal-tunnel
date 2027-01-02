@@ -94,7 +94,7 @@ final class AutoSelectCard: UIView {
     private func paint() {
         let ink = live ? SurfaceView.liveColour : Self.tint
         card.layer.borderWidth = shownOn == true ? 2 : 0
-        card.layer.borderColor = ink.resolvedColor(with: traitCollection).cgColor
+        card.layer.borderColor = (live ? Theme.accent : Self.tint).resolvedColor(with: traitCollection).cgColor
         check.tintColor = ink
     }
 
