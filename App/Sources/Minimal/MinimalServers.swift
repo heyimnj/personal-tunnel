@@ -1656,8 +1656,8 @@ final class MinimalServersViewController: UIViewController, UIScrollViewDelegate
                     text = Lf("%@ из %@", "\(section.nodes.count)", text)
                 }
                 if let best = Self.bestPing(subscription) { text += " · " + L("лучший") + " \(best) ms" }
-                // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge.
-                let tint = self?.list.isBarLit(id) == true ? SurfaceView.liveColour : Trial.tint(id)
+                // PTLab 3.32: the VPN goes through it — its bar is in the accent, as its edge. 5.0 beta 12 (the owner): as chosen.
+                let tint = self?.list.isBarLit(id) == true ? Theme.accent : Trial.tint(id)
                 header.showSummary(text, tint: tint, share: Self.trafficShare(subscription.info), line: Self.headLine(subscription))
             case .tinted:
                 header.showSummary(Self.headLine(subscription) ?? L("Без лимита"), tint: Trial.tint(id), share: nil, line: nil)
