@@ -1,6 +1,36 @@
+diff --git a/daemon/log_line_lx.go b/daemon/log_line_lx.go
+index c4f4ad4..b93e674 100644
+--- a/daemon/log_line_lx.go
++++ b/daemon/log_line_lx.go
+@@ -24,7 +24,7 @@ type logLine struct {
+ // WriteLogEntry receives the lines of the core. The glued string is built here, at
+ // the moment of the line: it counts the age of the connection.
+ func (s *StartedService) WriteLogEntry(entry log.PlatformEntry) {
+-	glued := entry.GluedMessage()
++	glued := stampLx(entry.Time, entry.GluedMessage()) // lx: Personal Tunnel, see log_time_lx.go
+ 	line := &logLine{
+ 		Entry:           log.Entry{Level: entry.Level, Message: glued},
+ 		message:         entry.Message,
+@@ -45,10 +45,13 @@ func (s *StartedService) WriteLogEntry(entry log.PlatformEntry) {
+ // newLogLine makes a line of a text that did not come through the log of the core:
+ // the error of a start, a line of the application.
+ func newLogLine(level log.Level, message string) *logLine {
++	// lx: Personal Tunnel, see log_time_lx.go; the text stays a part of the stamped line.
++	now := time.Now()
++	stamped := stampLx(now, message)
+ 	return &logLine{
+-		Entry:         log.Entry{Level: level, Message: message},
+-		message:       strings.TrimRight(message, "\r\n"),
+-		timeUnixMilli: time.Now().UnixMilli(),
++		Entry:         log.Entry{Level: level, Message: stamped},
++		message:       strings.TrimRight(stamped[len(stamped)-len(message):], "\r\n"),
++		timeUnixMilli: now.UnixMilli(),
+ 	}
+ }
+ 
 diff --git a/daemon/log_time_lx.go b/daemon/log_time_lx.go
 new file mode 100644
-index 0000000..ce8ffee
+index 0000000..2d66b2d
 --- /dev/null
 +++ b/daemon/log_time_lx.go
 @@ -0,0 +1,14 @@
@@ -15,8 +45,8 @@ index 0000000..ce8ffee
 +// Personal Tunnel reads the saved lines long after they were written, and they carried only
 +// the seconds since their own core instance began, which starts again with every reload: the
 +// owner's log had no time on most of its lines, and what had happened when could not be told.
-+func stampLx(message string) string {
-+	return strconv.FormatInt(time.Now().UnixMilli(), 10) + " " + message
++func stampLx(at time.Time, message string) string {
++	return strconv.FormatInt(at.UnixMilli(), 10) + " " + message
 +}
 diff --git a/daemon/log_time_lx_test.go b/daemon/log_time_lx_test.go
 new file mode 100644
@@ -53,16 +83,3 @@ index 0000000..5247761
 +		t.Fatalf("the line itself changed: %q", message)
 +	}
 +}
-diff --git a/daemon/started_service.go b/daemon/started_service.go
-index aa0da95..e385952 100644
---- a/daemon/started_service.go
-+++ b/daemon/started_service.go
-@@ -2140,7 +2140,7 @@ func (s *StartedService) mustEmbedUnimplementedStartedServiceServer() {
- }
- 
- func (s *StartedService) WriteMessage(level log.Level, message string) {
--	item := &log.Entry{Level: level, Message: message}
-+	item := &log.Entry{Level: level, Message: stampLx(message)} // lx: Personal Tunnel, see log_time_lx.go
- 	s.logAccess.Lock()
- 	s.logLines.push(item)
- 	s.logAccess.Unlock()

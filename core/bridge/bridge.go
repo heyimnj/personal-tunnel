@@ -99,8 +99,6 @@ func (p *Prober) test(tag string, link string, timeoutMs int32) (int32, error) {
 	var dialer N.Dialer
 	if outbound, found := p.instance.Outbound().Outbound(tag); found {
 		dialer = outbound
-	} else if endpoint, found := p.instance.Endpoint().Get(tag); found {
-		dialer = endpoint
 	} else {
 		return 0, errors.New("outbound not found: " + tag)
 	}

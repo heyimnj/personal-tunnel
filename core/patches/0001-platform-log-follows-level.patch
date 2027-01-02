@@ -1,5 +1,5 @@
 diff --git a/log/observable.go b/log/observable.go
-index ab50e56..8e4aad4 100644
+index 64c24a6..53013c8 100644
 --- a/log/observable.go
 +++ b/log/observable.go
 @@ -161,7 +161,7 @@ func (f *defaultFactory) output(ctx context.Context, level Level, tag string, me
@@ -7,11 +7,11 @@ index ab50e56..8e4aad4 100644
  	}
  	platformWriters := f.loadPlatformWriters()
 -	if len(platformWriters) > 0 {
-+	if len(platformWriters) > 0 && level <= f.level {
- 		platformMessage := f.platformFormatter.Format(ctx, level, tag, message, timestamp)
- 		for _, platformWriter := range platformWriters {
- 			platformWriter.WriteMessage(level, platformMessage)
-@@ -178,8 +178,9 @@ type observableLogger struct {
++	if len(platformWriters) > 0 && level <= f.level { // Personal Tunnel: the platform log follows the level
+ 		// lx:begin platform-log-entry — each receiver gets the form it takes, see platform_entry_lx.go
+ 		f.writePlatform(platformWriters, ctx, level, tag, message, timestamp)
+ 		// lx:end platform-log-entry
+@@ -177,8 +177,9 @@ type observableLogger struct {
  
  func (l *observableLogger) Log(ctx context.Context, level Level, args []any) {
  	level = OverrideLevelFromContext(level, ctx)

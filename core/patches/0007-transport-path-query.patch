@@ -1,5 +1,5 @@
 diff --git a/transport/v2rayhttp/client.go b/transport/v2rayhttp/client.go
-index b831086..1455dd2 100644
+index 39ae111..7c2783a 100644
 --- a/transport/v2rayhttp/client.go
 +++ b/transport/v2rayhttp/client.go
 @@ -71,8 +71,14 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
@@ -20,10 +20,10 @@ index b831086..1455dd2 100644
  		return nil, E.Cause(err, "parse path")
  	}
 diff --git a/transport/v2rayhttpupgrade/client.go b/transport/v2rayhttpupgrade/client.go
-index 207c4eb..9473229 100644
+index d5afd59..f61036a 100644
 --- a/transport/v2rayhttpupgrade/client.go
 +++ b/transport/v2rayhttpupgrade/client.go
-@@ -56,8 +56,14 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
+@@ -58,8 +58,14 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
  		requestURL.Scheme = "https"
  	}
  	requestURL.Host = serverAddr.String()
@@ -41,10 +41,10 @@ index 207c4eb..9473229 100644
  		return nil, E.Cause(err, "parse path")
  	}
 diff --git a/transport/v2raywebsocket/client.go b/transport/v2raywebsocket/client.go
-index 54d748f..cd514d4 100644
+index 55a31b0..1f770eb 100644
 --- a/transport/v2raywebsocket/client.go
 +++ b/transport/v2raywebsocket/client.go
-@@ -47,8 +47,14 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
+@@ -45,8 +45,14 @@ func NewClient(ctx context.Context, dialer N.Dialer, serverAddr M.Socksaddr, opt
  		requestURL.Scheme = "wss"
  	}
  	requestURL.Host = serverAddr.String()

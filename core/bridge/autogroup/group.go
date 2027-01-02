@@ -285,11 +285,11 @@ func (g *Group) Selected(string) adapter.Outbound {
 }
 
 // References: only the server in use keeps its idle connections.
-func (g *Group) References() []string {
+func (g *Group) References() (outbounds []string, dnsServers []string) {
 	if _, server := g.now(); server != nil {
-		return []string{server.Tag()}
+		return []string{server.Tag()}, nil
 	}
-	return g.tags[:1]
+	return g.tags[:1], nil
 }
 
 // SelectsPerConnectionLx: the router hands each connection to DialContext (route/group_resolve_lx.go).

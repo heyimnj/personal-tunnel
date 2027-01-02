@@ -1,5 +1,5 @@
 diff --git a/submodules/sing-tun/internal/fdbased_darwin/endpoint.go b/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
-index b3292a2..2a635cf 100644
+index a99b587..d2f7822 100644
 --- a/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
 +++ b/submodules/sing-tun/internal/fdbased_darwin/endpoint.go
 @@ -58,6 +58,7 @@ import (
@@ -23,10 +23,10 @@ index b3292a2..2a635cf 100644
  	}
  	defer e.mu.Unlock()
 diff --git a/submodules/sing-tun/stack_gvisor.go b/submodules/sing-tun/stack_gvisor.go
-index c226d05..5b22a16 100644
+index b09ec30..92212d9 100644
 --- a/submodules/sing-tun/stack_gvisor.go
 +++ b/submodules/sing-tun/stack_gvisor.go
-@@ -160,6 +160,14 @@ func (t *GVisor) Close() error {
+@@ -162,6 +162,14 @@ func (t *GVisor) Close() error {
  	for _, endpoint := range t.stack.CleanupEndpoints() {
  		endpoint.Abort()
  	}

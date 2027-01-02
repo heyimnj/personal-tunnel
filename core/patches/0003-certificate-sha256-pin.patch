@@ -1,9 +1,9 @@
 diff --git a/common/tls/certificate_pin_lx.go b/common/tls/certificate_pin_lx.go
 new file mode 100644
-index 0000000..554c69b
+index 0000000..7b9351e
 --- /dev/null
 +++ b/common/tls/certificate_pin_lx.go
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,105 @@
 +package tls
 +
 +// lx:begin certificate-sha256
@@ -24,25 +24,32 @@ index 0000000..554c69b
 +	"bytes"
 +	"crypto/sha256"
 +	"crypto/x509"
-+	"encoding/hex"
-+	"strings"
++	"errors"
 +	"time"
 +
++	"github.com/sagernet/sing-box/option"
 +	E "github.com/sagernet/sing/common/exceptions"
 +)
 +
-+// ParseCertificateSHA256 reads hex hashes; colons and spaces are ignored.
-+func ParseCertificateSHA256(values []string) ([][]byte, error) {
-+	hashes := make([][]byte, 0, len(values))
-+	for _, value := range values {
-+		clean := strings.NewReplacer(":", "", " ", "", "-", "").Replace(strings.TrimSpace(value))
-+		decoded, err := hex.DecodeString(clean)
-+		if err != nil || len(decoded) != sha256.Size {
-+			return nil, E.New("invalid certificate_sha256: ", value)
++var errUnrecognizedLx = E.New("certificate pin: unrecognized server certificate")
++
++// verifyPinsLx: the pin of a certificate (the leaf, or a CA that issued it), or of the leaf's
++// public key.
++func verifyPinsLx(certificates []option.CertificateHash, publicKeys [][]byte, rawCerts [][]byte, serverName string) error {
++	if len(publicKeys) > 0 {
++		if err := VerifyPinnedCertificate(nil, publicKeys, rawCerts); err == nil || len(certificates) == 0 {
++			return err
 +		}
-+		hashes = append(hashes, decoded)
 +	}
-+	return hashes, nil
++	known := make([][]byte, 0, len(certificates))
++	for _, hash := range certificates {
++		known = append(known, hash)
++	}
++	err := VerifyCertificateSHA256(known, rawCerts, serverName, time.Now())
++	if errors.Is(err, errUnrecognizedLx) {
++		return VerifyPinnedCertificate(known, publicKeys, rawCerts) // the core's own words
++	}
++	return err
 +}
 +
 +func pinned(known [][]byte, raw []byte) bool {
@@ -65,11 +72,9 @@ index 0000000..554c69b
 +	if pinned(known, rawCerts[0]) {
 +		return nil
 +	}
-+	leafHash := sha256.Sum256(rawCerts[0])
-+	unrecognized := E.New("certificate pin: unrecognized server certificate ", hex.EncodeToString(leafHash[:]))
 +	leaf, err := x509.ParseCertificate(rawCerts[0])
 +	if err != nil {
-+		return unrecognized
++		return errUnrecognizedLx
 +	}
 +	for index, raw := range rawCerts[1:] {
 +		if !pinned(known, raw) {
@@ -100,19 +105,20 @@ index 0000000..554c69b
 +			return E.Cause(err, "certificate pin: the pinned CA did not issue the server certificate")
 +		}
 +	}
-+	return unrecognized
++	return errUnrecognizedLx
 +}
 +
 +// lx:end
 diff --git a/common/tls/certificate_pin_lx_test.go b/common/tls/certificate_pin_lx_test.go
 new file mode 100644
-index 0000000..56bec2b
+index 0000000..6acca7f
 --- /dev/null
 +++ b/common/tls/certificate_pin_lx_test.go
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,222 @@
 +package tls
 +
 +import (
++	"bytes"
 +	"context"
 +	"crypto/ecdsa"
 +	"crypto/elliptic"
@@ -121,10 +127,10 @@ index 0000000..56bec2b
 +	stdtls "crypto/tls"
 +	"crypto/x509"
 +	"crypto/x509/pkix"
++	"encoding/base64"
 +	"encoding/hex"
 +	"math/big"
 +	"net"
-+	"strings"
 +	"testing"
 +	"time"
 +
@@ -188,9 +194,18 @@ index 0000000..56bec2b
 +		}
 +		colons += hex.EncodeToString([]byte{b})
 +	}
-+	known, err := ParseCertificateSHA256([]string{colons})
++	read := func(text string) ([][]byte, error) {
++		var hash option.CertificateHash
++		err := hash.UnmarshalJSON([]byte(`"` + text + `"`))
++		return [][]byte{hash}, err
++	}
++	known, err := read(colons)
 +	if err != nil {
 +		t.Fatal(err)
++	}
++	// As upstream writes it.
++	if same, err := read(base64.StdEncoding.EncodeToString(hash[:])); err != nil || !bytes.Equal(same[0], known[0]) {
++		t.Fatal("the same hash in base64 was read otherwise:", err)
 +	}
 +	if err := VerifyCertificateSHA256(known, [][]byte{genuine.der}, "example.internal", now); err != nil {
 +		t.Fatal("leaf pin rejected:", err)
@@ -220,10 +235,10 @@ index 0000000..56bec2b
 +	if err := VerifyCertificateSHA256(known, nil, "", now); err == nil {
 +		t.Fatal("empty chain accepted")
 +	}
-+	if _, err := ParseCertificateSHA256([]string{"abcd"}); err == nil {
++	if _, err := read("abcd"); err == nil {
 +		t.Fatal("short hash accepted")
 +	}
-+	if _, err := ParseCertificateSHA256([]string{"zz"}); err == nil {
++	if _, err := read("zz"); err == nil {
 +		t.Fatal("non-hex hash accepted")
 +	}
 +}
@@ -282,9 +297,9 @@ index 0000000..56bec2b
 +	middle := startTLSServer(t, [][]byte{attacker.der, genuine.der}, attacker.key)
 +	panel := startTLSServer(t, [][]byte{issued.der, authority.der}, issued.key)
 +	forged := startTLSServer(t, [][]byte{attacker.der, authority.der}, attacker.key)
-+	good := hex.EncodeToString(pinOf(genuine.der)[0])
-+	caPin := hex.EncodeToString(pinOf(authority.der)[0])
-+	bad := strings.Repeat("00", 32)
++	good := pinOf(genuine.der)[0]
++	caPin := pinOf(authority.der)[0]
++	bad := make([]byte, 32)
 +
 +	for _, fingerprint := range []string{"", "chrome"} {
 +		base := option.OutboundTLSOptions{Enabled: true, ServerName: "example.internal"}
@@ -292,7 +307,7 @@ index 0000000..56bec2b
 +			base.UTLS = &option.OutboundUTLSOptions{Enabled: true, Fingerprint: fingerprint}
 +		}
 +		pinned := base
-+		pinned.CertificateSHA256 = []string{good}
++		pinned.CertificateSHA256 = []option.CertificateHash{good}
 +		if err := pinHandshake(t, server, pinned); err != nil {
 +			t.Fatalf("pinned handshake (%q) failed: %v", fingerprint, err)
 +		}
@@ -300,7 +315,7 @@ index 0000000..56bec2b
 +			t.Fatalf("(%q) a man in the middle with the pinned certificate appended was accepted", fingerprint)
 +		}
 +		withCA := base
-+		withCA.CertificateSHA256 = []string{caPin}
++		withCA.CertificateSHA256 = []option.CertificateHash{caPin}
 +		if err := pinHandshake(t, panel, withCA); err != nil {
 +			t.Fatalf("(%q) leaf of the pinned CA rejected: %v", fingerprint, err)
 +		}
@@ -308,7 +323,7 @@ index 0000000..56bec2b
 +			t.Fatalf("(%q) a leaf the pinned CA did not issue was accepted", fingerprint)
 +		}
 +		wrong := base
-+		wrong.CertificateSHA256 = []string{bad}
++		wrong.CertificateSHA256 = []option.CertificateHash{bad}
 +		if err := pinHandshake(t, server, wrong); err == nil {
 +			t.Fatalf("wrong pin (%q) accepted", fingerprint)
 +		}
@@ -322,88 +337,129 @@ index 0000000..56bec2b
 +		}
 +	}
 +}
+diff --git a/common/tls/pinned_certificate_test.go b/common/tls/pinned_certificate_test.go
+index 69b12ca..f880f97 100644
+--- a/common/tls/pinned_certificate_test.go
++++ b/common/tls/pinned_certificate_test.go
+@@ -85,23 +85,23 @@ func TestClientCertificateSHA256(t *testing.T) {
+ 	require.NoError(t, dialPinnedTestServer(t, serverConfig, option.OutboundTLSOptions{
+ 		Enabled:           true,
+ 		ServerName:        "localhost",
+-		CertificateSHA256: badoption.Listable[[]byte]{certificateHash[:]},
++		CertificateSHA256: badoption.Listable[option.CertificateHash]{certificateHash[:]},
+ 	}))
+ 	require.NoError(t, dialPinnedTestServer(t, serverConfig, option.OutboundTLSOptions{
+ 		Enabled:                    true,
+ 		ServerName:                 "localhost",
+-		CertificateSHA256:          badoption.Listable[[]byte]{wrongHash[:]},
++		CertificateSHA256:          badoption.Listable[option.CertificateHash]{wrongHash[:]},
+ 		CertificatePublicKeySHA256: badoption.Listable[[]byte]{publicKeyHash[:]},
+ 	}))
+ 	require.Error(t, dialPinnedTestServer(t, serverConfig, option.OutboundTLSOptions{
+ 		Enabled:           true,
+ 		ServerName:        "localhost",
+-		CertificateSHA256: badoption.Listable[[]byte]{wrongHash[:]},
++		CertificateSHA256: badoption.Listable[option.CertificateHash]{wrongHash[:]},
+ 	}))
+ 	require.Error(t, dialPinnedTestServer(t, serverConfig, option.OutboundTLSOptions{
+ 		Enabled:                    true,
+ 		ServerName:                 "localhost",
+-		CertificateSHA256:          badoption.Listable[[]byte]{wrongHash[:]},
++		CertificateSHA256:          badoption.Listable[option.CertificateHash]{wrongHash[:]},
+ 		CertificatePublicKeySHA256: badoption.Listable[[]byte]{wrongHash[:]},
+ 	}))
+ }
 diff --git a/common/tls/std_client.go b/common/tls/std_client.go
-index 99e2427..a8b46ad 100644
+index 2f5e4e1..7f8c6e6 100644
 --- a/common/tls/std_client.go
 +++ b/common/tls/std_client.go
-@@ -145,6 +145,21 @@ func newSTDClient(ctx context.Context, logger logger.ContextLogger, serverAddres
- 			return VerifyPublicKeySHA256(options.CertificatePublicKeySHA256, rawCerts)
+@@ -136,7 +136,7 @@ func newSTDClient(ctx context.Context, logger logger.ContextLogger, serverAddres
+ 		}
+ 		tlsConfig.InsecureSkipVerify = true
+ 		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+-			return VerifyPinnedCertificate(options.CertificateSHA256, options.CertificatePublicKeySHA256, rawCerts) // lx: SPEC 217
++			return verifyPinsLx(options.CertificateSHA256, options.CertificatePublicKeySHA256, rawCerts, serverName) // lx: SPEC 217; a pinned CA too (Personal Tunnel, PT-03)
  		}
  	}
-+	// lx:begin certificate-sha256
-+	if len(options.CertificateSHA256) > 0 {
-+		if len(options.CertificatePublicKeySHA256) > 0 || len(options.Certificate) > 0 || options.CertificatePath != "" {
-+			return nil, E.New("certificate_sha256 is conflict with certificate_public_key_sha256, certificate or certificate_path")
-+		}
-+		pins, err := ParseCertificateSHA256(options.CertificateSHA256)
-+		if err != nil {
-+			return nil, err
-+		}
-+		tlsConfig.InsecureSkipVerify = true
-+		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
-+			return VerifyCertificateSHA256(pins, rawCerts, serverName, time.Now()) // lx: certificate-sha256 (PT-03)
-+		}
-+	}
-+	// lx:end
  	if len(options.ALPN) > 0 {
- 		tlsConfig.NextProtos = options.ALPN
- 	}
-@@ -238,7 +253,7 @@ func newSTDClient(ctx context.Context, logger logger.ContextLogger, serverAddres
- 		config:                &tlsConfig,
- 		serverName:            serverName,
- 		disableSNI:            options.DisableSNI,
--		verifyServerName:      options.DisableSNI && !options.Insecure,
-+		verifyServerName:      options.DisableSNI && !options.Insecure && len(options.CertificateSHA256) == 0, // lx: certificate-sha256
- 		handshakeTimeout:      handshakeTimeout,
- 		fragment:              options.Fragment,
- 		fragmentFallbackDelay: time.Duration(options.FragmentFallbackDelay),
 diff --git a/common/tls/utls_client.go b/common/tls/utls_client.go
-index c6bf5dc..5e33a43 100644
+index 2f00ed8..21e4f8e 100644
 --- a/common/tls/utls_client.go
 +++ b/common/tls/utls_client.go
-@@ -229,6 +229,21 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
- 			return VerifyPublicKeySHA256(options.CertificatePublicKeySHA256, rawCerts)
+@@ -247,7 +247,7 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
+ 		}
+ 		tlsConfig.InsecureSkipVerify = true
+ 		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
+-			return VerifyPinnedCertificate(options.CertificateSHA256, options.CertificatePublicKeySHA256, rawCerts) // lx: SPEC 217
++			return verifyPinsLx(options.CertificateSHA256, options.CertificatePublicKeySHA256, rawCerts, serverName) // lx: SPEC 217; a pinned CA too (Personal Tunnel, PT-03)
  		}
  	}
-+	// lx:begin certificate-sha256
-+	if len(options.CertificateSHA256) > 0 {
-+		if len(options.CertificatePublicKeySHA256) > 0 || len(options.Certificate) > 0 || options.CertificatePath != "" {
-+			return nil, E.New("certificate_sha256 is conflict with certificate_public_key_sha256, certificate or certificate_path")
-+		}
-+		pins, err := ParseCertificateSHA256(options.CertificateSHA256)
-+		if err != nil {
-+			return nil, err
-+		}
-+		tlsConfig.InsecureSkipVerify = true
-+		tlsConfig.VerifyPeerCertificate = func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
-+			return VerifyCertificateSHA256(pins, rawCerts, serverName, time.Now()) // lx: certificate-sha256 (PT-03)
-+		}
-+	}
-+	// lx:end
  	if len(options.ALPN) > 0 {
- 		tlsConfig.NextProtos = options.ALPN
- 	}
-@@ -323,7 +338,7 @@ func newUTLSClient(ctx context.Context, logger logger.ContextLogger, serverAddre
- 		config:                &tlsConfig,
- 		serverName:            serverName,
- 		disableSNI:            options.DisableSNI,
--		verifyServerName:      options.DisableSNI && !options.Insecure,
-+		verifyServerName:      options.DisableSNI && !options.Insecure && len(options.CertificateSHA256) == 0, // lx: certificate-sha256
- 		handshakeTimeout:      handshakeTimeout,
- 		id:                    id,
- 		fragment:              options.Fragment,
+diff --git a/option/certificate_hash_lx.go b/option/certificate_hash_lx.go
+new file mode 100644
+index 0000000..34537dc
+--- /dev/null
++++ b/option/certificate_hash_lx.go
+@@ -0,0 +1,36 @@
++package option
++
++import (
++	"encoding/base64"
++	"encoding/hex"
++	"strings"
++
++	E "github.com/sagernet/sing/common/exceptions"
++	"github.com/sagernet/sing/common/json"
++)
++
++// CertificateHash (Personal Tunnel) is a certificate's SHA-256, written in base64 as
++// upstream takes it, or in hex (colons, spaces and dashes are ignored), as share links and
++// Xray give it and as the servers the app has stored carry it. 64 hex digits are base64 as
++// well, of 48 bytes: read that way the pin would match nothing.
++type CertificateHash []byte
++
++const certificateHashSizeLx = 32
++
++func (h *CertificateHash) UnmarshalJSON(content []byte) error {
++	var text string
++	if err := json.Unmarshal(content, &text); err != nil {
++		return err
++	}
++	clean := strings.NewReplacer(":", "", " ", "", "-", "").Replace(strings.TrimSpace(text))
++	if decoded, err := hex.DecodeString(clean); err == nil && len(decoded) == certificateHashSizeLx {
++		*h = decoded
++		return nil
++	}
++	decoded, err := base64.StdEncoding.DecodeString(text)
++	if err != nil || len(decoded) != certificateHashSizeLx {
++		return E.New("invalid certificate_sha256: ", text)
++	}
++	*h = decoded
++	return nil
++}
 diff --git a/option/tls.go b/option/tls.go
-index 6349ee6..90033a6 100644
+index fd8d0e4..20833be 100644
 --- a/option/tls.go
 +++ b/option/tls.go
-@@ -133,6 +133,10 @@ type OutboundTLSOptions struct {
- 	ECH                        *OutboundECHOptions                 `json:"ech,omitempty"`
- 	UTLS                       *OutboundUTLSOptions                `json:"utls,omitempty"`
- 	Reality                    *OutboundRealityOptions             `json:"reality,omitempty"`
-+
-+	// lx:begin certificate-sha256
-+	CertificateSHA256 badoption.Listable[string] `json:"certificate_sha256,omitempty"`
-+	// lx:end
- }
- 
- type OutboundTLSOptionsContainer struct {
+@@ -117,7 +117,7 @@ type OutboundTLSOptions struct {
+ 	CurvePreferences           badoption.Listable[CurvePreference] `json:"curve_preferences,omitempty"`
+ 	Certificate                badoption.Listable[string]          `json:"certificate,omitempty"`
+ 	CertificatePath            string                              `json:"certificate_path,omitempty"`
+-	CertificateSHA256          badoption.Listable[[]byte]          `json:"certificate_sha256,omitempty"` // lx: SPEC 217 — upstream 1.15
++	CertificateSHA256          badoption.Listable[CertificateHash] `json:"certificate_sha256,omitempty"` // lx: SPEC 217 — upstream 1.15; in hex too (Personal Tunnel)
+ 	CertificatePublicKeySHA256 badoption.Listable[[]byte]          `json:"certificate_public_key_sha256,omitempty"`
+ 	ClientCertificate          badoption.Listable[string]          `json:"client_certificate,omitempty"`
+ 	ClientCertificatePath      string                              `json:"client_certificate_path,omitempty"`
+diff --git a/protocol/masque/certificate_sha256_lx_test.go b/protocol/masque/certificate_sha256_lx_test.go
+index 2233312..4c88578 100644
+--- a/protocol/masque/certificate_sha256_lx_test.go
++++ b/protocol/masque/certificate_sha256_lx_test.go
+@@ -12,7 +12,7 @@ import (
+ func TestLxMASQUECertificateSHA256Rejected(t *testing.T) {
+ 	t.Parallel()
+ 	options := standardOptions("h3", "https://example.com/.well-known/masque/ip/*/*/")
+-	options.TLS = &option.OutboundTLSOptions{CertificateSHA256: [][]byte{make([]byte, 32)}}
++	options.TLS = &option.OutboundTLSOptions{CertificateSHA256: []option.CertificateHash{make([]byte, 32)}}
+ 	err := buildMASQUEOutbound(t, options)
+ 	if err == nil || !strings.Contains(err.Error(), "`tls.certificate_sha256` is not supported") {
+ 		t.Fatalf("expected the certificate_sha256 error, got %v", err)

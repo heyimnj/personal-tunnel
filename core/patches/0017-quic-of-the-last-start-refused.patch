@@ -1,8 +1,8 @@
 diff --git a/protocol/tun/inbound.go b/protocol/tun/inbound.go
-index 9b295b2..cf46e1c 100644
+index 1d65a61..ba91f1d 100644
 --- a/protocol/tun/inbound.go
 +++ b/protocol/tun/inbound.go
-@@ -492,6 +492,7 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
+@@ -484,6 +484,7 @@ func (t *Inbound) Start(stage adapter.StartStage, scope *adapter.Scope) error {
  		}
  		scope.Add(tunStack.Close)
  		t.tunStack = tunStack
@@ -10,18 +10,18 @@ index 9b295b2..cf46e1c 100644
  		t.logger.Info("started at ", t.tunOptions.Name)
  	case adapter.StartStatePostStart:
  		monitor := taskmonitor.New(t.logger, C.StartTimeout)
-@@ -558,7 +559,18 @@ func (t *Inbound) JudgeFlow(network uint8, source netip.AddrPort, destination ne
+@@ -556,7 +557,18 @@ func (t *Inbound) judgeFlowLx(router adapter.Router, network uint8, source netip
  		}
  		return tun.FlowVerdict{Action: tun.ActionAccept}
  	}
--	return adapter.JudgeFlow(t.router, t.tag, C.TypeTun, network, source, destination, firstPacket)
+-	return adapter.JudgeFlow(router, adapter.InboundContext{Inbound: t.tag, InboundType: C.TypeTun}, network, source, destination, firstPacket) // lx: SPEC 167 — router
 +	// lx:begin a QUIC connection begun with the configuration before this one (Personal Tunnel)
 +	isQUIC := network == uint8(header.UDPProtocolNumber) && destination.Port() == quicPortLx
 +	if isQUIC && quicLx.isBefore(source, destination, firstPacket, time.Now()) {
 +		t.logger.Info("refused a QUIC connection opened before the last start, to ", destination)
 +		return tun.FlowVerdict{Action: tun.ActionReject}
 +	}
-+	verdict := adapter.JudgeFlow(t.router, t.tag, C.TypeTun, network, source, destination, firstPacket)
++	verdict := adapter.JudgeFlow(router, adapter.InboundContext{Inbound: t.tag, InboundType: C.TypeTun}, network, source, destination, firstPacket) // lx: SPEC 167 — router
 +	if isQUIC && verdict.Action == tun.ActionAccept {
 +		quicLx.opened(source, destination, firstPacket, time.Now())
 +	}

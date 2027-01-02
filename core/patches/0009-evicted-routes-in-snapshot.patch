@@ -1,16 +1,29 @@
 diff --git a/common/trafficcontrol/manager.go b/common/trafficcontrol/manager.go
-index 1b88b4e..7223e3c 100644
+index bdf3030..c3feefa 100644
 --- a/common/trafficcontrol/manager.go
 +++ b/common/trafficcontrol/manager.go
-@@ -42,6 +42,7 @@ type Manager struct {
- 	closedConnections       list.List[TrackerMetadata]
+@@ -27,7 +27,11 @@ type ConnectionEvent struct {
+ 	ClosedAt time.Time
+ }
+ 
+-const closedConnectionsLimit = 1000
++// lx (Personal Tunnel 3.13): 1000 closed connections with their whole metadata held
++// megabytes of heap in an iOS extension capped near 50 MiB, so Go collected
++// almost without pause (battery). Their traffic is kept by route and site
++// (manager_evicted_lx.go), so a shorter list loses only old rows of the list.
++const closedConnectionsLimit = 200
+ 
+ var (
+ 	_ adapter.ConnectionTracker = (*Manager)(nil)
+@@ -43,6 +47,7 @@ type Manager struct {
  	closedUploadTotal       int64
  	closedDownloadTotal     int64
-+	evictedLx               CarriedLx // lx: Personal Tunnel, see manager_evicted_lx.go
+ 	ruleTrafficLx           ruleTrafficLx // lx: SPEC 167 — per-rule bytes of closed connections
++	evictedLx               CarriedLx     // lx: Personal Tunnel, see manager_evicted_lx.go
  
  	eventSubscriber *observable.Subscriber[ConnectionEvent]
  	eventObserver   *observable.Observer[ConnectionEvent]
-@@ -103,6 +104,7 @@ func (m *Manager) leave(tracker Tracker) {
+@@ -105,6 +110,7 @@ func (m *Manager) leave(tracker Tracker) {
  		evicted := m.closedConnections.PopFront()
  		m.closedUploadTotal += evicted.Upload.Load()
  		m.closedDownloadTotal += evicted.Download.Load()
@@ -18,7 +31,7 @@ index 1b88b4e..7223e3c 100644
  	}
  	m.closedConnections.PushBack(metadataCopy)
  	m.closedConnectionsAccess.Unlock()
-@@ -180,6 +182,7 @@ func (m *Manager) Clear() {
+@@ -182,6 +188,7 @@ func (m *Manager) Clear() {
  	for element := m.closedConnections.Front(); element != nil; element = element.Next() {
  		m.closedUploadTotal += element.Value.Upload.Load()
  		m.closedDownloadTotal += element.Value.Download.Load()
@@ -621,18 +634,18 @@ index 0000000..04d7325
 +	return events
 +}
 diff --git a/daemon/started_service.go b/daemon/started_service.go
-index 8bb9b29..aa0da95 100644
+index 8e1c144..21d566c 100644
 --- a/daemon/started_service.go
 +++ b/daemon/started_service.go
-@@ -71,6 +71,7 @@ type StartedService struct {
- 	logSubscriber           *observable.Subscriber[*log.Entry]
- 	logObserver             *observable.Observer[*log.Entry]
+@@ -72,6 +72,7 @@ type StartedService struct {
+ 	logSubscriber           *observable.Subscriber[*logLine] // lx: SPEC 192
+ 	logObserver             *observable.Observer[*logLine]   // lx: SPEC 192
  	instance                *Instance
 +	carriedLx               trafficcontrol.CarriedLx // lx: Personal Tunnel, see traffic_carry_lx.go
  	startedAt               time.Time
  	urlTestSubscriber       *observable.Subscriber[struct{}]
  	urlTestObserver         *observable.Observer[struct{}]
-@@ -272,6 +273,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+@@ -273,6 +274,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
  			defer oomRecorder.EndReload()
  		}
  		_ = oldInstance.Close()
@@ -640,7 +653,7 @@ index 8bb9b29..aa0da95 100644
  		runtimeDebug.FreeOSMemory()
  		s.serviceAccess.Lock()
  	}
-@@ -288,6 +290,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+@@ -289,6 +291,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
  		s.serviceAccess.Unlock()
  		return err
  	}
@@ -648,7 +661,7 @@ index 8bb9b29..aa0da95 100644
  	instance.urlTestHistoryStorage.AddUpdateHook(s.urlTestSubscriber)
  	if instance.clashMode != nil {
  		instance.clashMode.AddUpdateHook(s.clashModeSubscriber)
-@@ -316,6 +319,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
+@@ -317,6 +320,7 @@ func (s *StartedService) StartOrReloadService(ctx context.Context, profileConten
  	s.startedAt = time.Now()
  	s.updateStatus(ServiceStatus_STARTED)
  	s.serviceAccess.Unlock()
@@ -656,7 +669,7 @@ index 8bb9b29..aa0da95 100644
  	runtimeDebug.FreeOSMemory()
  	return nil
  }
-@@ -347,6 +351,7 @@ func (s *StartedService) CloseService() error {
+@@ -348,6 +352,7 @@ func (s *StartedService) CloseService() error {
  	if instance != nil {
  		_ = instance.Close()
  	}
@@ -664,7 +677,7 @@ index 8bb9b29..aa0da95 100644
  	s.serviceAccess.Lock()
  	s.startedAt = time.Time{}
  	s.updateStatus(ServiceStatus_IDLE)
-@@ -934,6 +939,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
+@@ -946,6 +951,7 @@ func (s *StartedService) buildInitialConnectionState(manager *trafficcontrol.Man
  		})
  	}
  

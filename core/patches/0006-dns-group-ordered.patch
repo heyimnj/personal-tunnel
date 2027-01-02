@@ -1,5 +1,5 @@
 diff --git a/dns/transport/group/group.go b/dns/transport/group/group.go
-index 9b64c53..d2f9c55 100644
+index bdd0a5b..219b62e 100644
 --- a/dns/transport/group/group.go
 +++ b/dns/transport/group/group.go
 @@ -51,6 +51,14 @@ const (
@@ -26,7 +26,7 @@ index 9b64c53..d2f9c55 100644
  	default:
  		return nil, E.New("group[", tag, "]: unknown mode: ", mode, " (expected ", ModeStable, ", ", ModeFastest, " or ", ModeParallel, ")")
  	}
-@@ -353,6 +361,10 @@ func (t *Transport) selectTarget() (selection, error) {
+@@ -358,6 +366,10 @@ func (t *Transport) selectTarget() (selection, error) {
  	switch t.mode {
  	case ModeParallel:
  		return selection{fan: append([]*member(nil), clean...), gen: t.gen}, nil

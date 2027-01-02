@@ -1,8 +1,8 @@
 diff --git a/include/registry.go b/include/registry.go
-index a5b9a82..0d08244 100644
+index f8ca787..20d4c60 100644
 --- a/include/registry.go
 +++ b/include/registry.go
-@@ -115,10 +115,23 @@ func OutboundRegistry() *outbound.Registry {
+@@ -118,10 +118,23 @@ func OutboundRegistry() *outbound.Registry {
  
  	registerQUICOutbounds(registry)
  	registerStubForRemovedOutbounds(registry)

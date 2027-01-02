@@ -228,6 +228,9 @@ final class TunnelPlatform: NSObject, LibboxPlatformInterfaceProtocol, LibboxCom
 
     func underNetworkExtension() -> Bool { true }
 
+    /// Asked only about `loopback_address` of the tun inbound, which the app does not write.
+    func underAppStore() -> Bool { false }
+
     func includeAllNetworks() -> Bool {
         (provider.protocolConfiguration as? NETunnelProviderProtocol)?.includeAllNetworks ?? false
     }

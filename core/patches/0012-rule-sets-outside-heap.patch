@@ -529,21 +529,21 @@ index 0000000..b7f1dc1
 +	return unix.Munmap(data)
 +}
 diff --git a/route/rule/rule_set_local.go b/route/rule/rule_set_local.go
-index 9d5d21e..07adb93 100644
+index f0aeadb..8fcb166 100644
 --- a/route/rule/rule_set_local.go
 +++ b/route/rule/rule_set_local.go
-@@ -109,12 +109,8 @@ func (s *LocalRuleSet) reloadFile(path string) error {
+@@ -97,12 +97,8 @@ func (s *LocalRuleSet) reloadFile() error {
  		}
  
  	case C.RuleSetFormatBinary:
--		setFile, err := filemanager.Open(s.ctx, path)
+-		setFile, err := filemanager.Open(s.ctx, s.path)
 -		if err != nil {
 -			return err
 -		}
 -		defer setFile.Close()
 -		ruleSet, err = srs.Read(setFile, false)
 +		var err error
-+		ruleSet, err = srs.ReadFileLx(s.ctx, path) // lx: the lists outside the heap, read once per process
++		ruleSet, err = srs.ReadFileLx(s.ctx, s.path) // lx: the lists outside the heap, read once per process
  		if err != nil {
  			return err
  		}

@@ -161,6 +161,10 @@ func (s servers) Create(context.Context, adapter.Router, log.ContextLogger, stri
 	return errors.ErrUnsupported
 }
 
+func (s servers) CreateEndpoint(context.Context, adapter.Router, log.ContextLogger, string, string, any) error {
+	return errors.ErrUnsupported
+}
+
 // stand is a group of the servers a, b, c… They answer in 50, 60, 70 ms…
 type stand struct {
 	*Group
